@@ -1,0 +1,19 @@
+name: Problem / Problema
+description: Something doesn't work / Algo no funciona
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Check your logs before attaching them: they may contain your Windows user name and your phone's name.
+        Las incidencias son públicas. Revisa los registros antes de adjuntarlos: pueden contener tu usuario de Windows y el nombre de tu móvil.
+  - type: dropdown
+    attributes: { label: App, options: [Windows, Android, Both / Ambas] }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Version / Versión, placeholder: 1.6.1 }
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: What happened and what did you expect? / ¿Qué pasó y qué esperabas? }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Windows or Android version, and phone model / Versión de Windows o Android, y modelo del móvil }

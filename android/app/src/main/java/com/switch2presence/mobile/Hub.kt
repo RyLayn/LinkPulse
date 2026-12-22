@@ -1,0 +1,253 @@
+package com.switch2presence.mobile
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+
+class App : Application() {
+    val hub by lazy { Hub(this) }
+}
+
+val Context.hub get() = (applicationContext as App).hub
+
+data class Pairing(val link: PairingLink, val working: Boolean = false, val error: String? = null)
+
+/** Decide quién publica (el PC o este móvil) y se asegura de que nunca lo hagan los dos a la vez. */
+class Hub(private val context: Context) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val store = Store(context)
+    val pc = PcLink(store, scope)
+    val games = MutableStateFlow<List<Game>?>(null)
+    private var loading = false
+    private var marks = store.marks
+    val favorites = MutableStateFlow(favoriteIds())
+    /** Versión de los favoritos del PC que ya tiene este móvil. */
+    private var syncedRevision = -1
+    val look = MutableStateFlow(store.look)
+    /** Lo que se cuenta en Ajustes sobre la última búsqueda de juegos nuevos. */
+    val catalogNote = MutableStateFlow<String?>(null)
+    private var checking = false
+    val recent = MutableStateFlow(store.recent)
+    val target = MutableStateFlow(store.target)
+    val busy = MutableStateFlow(false)
+    val message = MutableStateFlow<String?>(null)
+    /** Partida que publica este móvil. */
+    val local = MutableStateFlow<Playing?>(null)
+    /** Lo que se enseña en pantalla: la partida del móvil o, si no hay, la del PC. */
+    val shown = combine(local, pc.playing) { phone, remote -> phone ?: remote }.stateIn(scope, SharingStarted.Eagerly, null)
+    /** Vinculación pendiente de confirmar. Vive aquí para que girar el móvil no la cierre. */
+    val pairing = MutableStateFlow<Pairing?>(null)
+    private var uid = ""
+    private var began = 0L
+
+    init {
+        pc.onConnected = { syncedRevision = -1; syncHistory(); syncFavorites() }
+        scope.launch { pc.favoritesRevision.collect { if (it >= 0 && it != syncedRevision) syncFavorites() } }
+        // Si el PC empieza una partida mientras el móvil publica otra, se queda la más reciente.
+        scope.launch {
+            pc.playing.collect { remote ->
+                val mine = local.value ?: return@collect
+                if (busy.value || remote?.status != Status.PLAYING || mine.status != Status.PLAYING) return@collect
+                if (remote.since > mine.since) stopLocal() else runCatching { pc.ask("stop") }
+            }
+        }
+    }
+
+    /** Lo pide la pantalla. El servicio en segundo plano no necesita los 20.000 juegos en memoria. */
+    fun loadGames() {
+        if (loading) return
+        loading = true
+        scope.launch { games.value = withContext(Dispatchers.Default) { store.loadGames() }; checkCatalog() }
+    }
+
+    /** Busca juegos nuevos o cambiados dos veces al día como mucho; son unas decenas de fichas. Sin Internet no molesta: ya se probará luego. */
+    fun checkCatalog(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (checking || games.value == null || (!force && now - store.catalogChecked in 0..12 * 3_600_000L)) return
+        checking = true
+        catalogNote.value = "Buscando juegos nuevos…"
+        scope.launch {
+            val before = games.value.orEmpty()
+            runCatching {
+                val since = if (store.catalogChecked > 0) Instant.ofEpochMilli(store.catalogChecked) else Instant.parse(BuildConfig.CATALOG_DATE + "T00:00:00Z")
+                val received = withContext(Dispatchers.IO) { store.updates.download(since.minus(2, ChronoUnit.DAYS)) }
+                store.catalogChecked = now
+                if (received > 0) games.value = withContext(Dispatchers.Default) { merge(games.value.orEmpty(), store.updates.games()) }
+            }.onSuccess {
+                val added = games.value.orEmpty().size - before.size
+                catalogNote.value = if (added > 0) "Se han añadido $added juegos nuevos." else "Tu lista está al día."
+            }.onFailure { catalogNote.value = if (force) "No se pudo consultar la web de Nintendo. Comprueba tu conexión." else null }
+            checking = false
+        }
+    }
+
+    fun setLook(l: Look) { look.value = l; store.look = l }
+
+    fun usesPhone() = target.value == Target.PHONE || (target.value == Target.AUTO && pc.connection.value != PcConnection.CONNECTED)
+
+    fun play(game: Game) = act {
+        remember(game)
+        if (!usesPhone()) {
+            pc.ask("play") { put("game", game.toJson()); put("handheld", true) }
+            stopLocal()
+        } else {
+            if (pc.playing.value?.status == Status.PLAYING) pc.ask("stop")
+            startLocal(game)
+        }
+    }
+
+    fun pause() = act { if (local.value != null) pauseLocal() else pc.ask("pause") }
+    fun resume() = act {
+        if (local.value != null) {
+            if (pc.playing.value?.status == Status.PLAYING) pc.ask("stop") // Nunca publican los dos.
+            resumeLocal()
+        } else pc.ask("resume") { put("handheld", true) }
+    }
+    fun stop() = act { if (local.value != null) stopLocal() else pc.ask("stop") }
+
+    /** Pasa la partida del móvil al PC, o al revés, sin perder de vista el juego. */
+    fun move() = act {
+        val now = shown.value ?: return@act
+        if (now.source == Source.PHONE) {
+            pc.ask("play") { put("game", now.game.toJson()); put("handheld", true) }
+            stopLocal()
+        } else {
+            pc.ask("stop")
+            startLocal(now.game)
+        }
+    }
+
+    private fun act(block: suspend () -> Unit) {
+        if (busy.value) return
+        busy.value = true
+        scope.launch {
+            try { block() }
+            catch (e: kotlinx.coroutines.TimeoutCancellationException) { message.value = "El PC no responde." }
+            catch (e: java.io.IOException) { message.value = e.message ?: "No se pudo completar." }
+            finally { busy.value = false }
+        }
+    }
+
+    private fun startLocal(game: Game) {
+        closeSession()
+        val now = System.currentTimeMillis()
+        uid = UUID.randomUUID().toString()
+        began = now
+        local.value = Playing(Source.PHONE, Status.PLAYING, game, now, 0)
+        save()
+        publish()
+        ContextCompat.startForegroundService(context, Intent(context, PresenceService::class.java))
+    }
+
+    fun pauseLocal() {
+        val p = local.value?.takeIf { it.status == Status.PLAYING } ?: return
+        local.value = p.copy(status = Status.PAUSED, elapsed = p.elapsedNow())
+        DiscordDirect.clear()
+        save()
+    }
+
+    fun resumeLocal() {
+        val p = local.value?.takeIf { it.status == Status.PAUSED } ?: return
+        local.value = p.copy(status = Status.PLAYING, since = System.currentTimeMillis() - p.elapsed)
+        publish()
+        save()
+    }
+
+    fun stopLocal() {
+        if (local.value == null) return
+        closeSession()
+        local.value = null
+        store.active = null
+        DiscordDirect.clear()
+        scope.launch { syncHistory() }
+    }
+
+    fun publish() { local.value?.let { if (it.status == Status.PLAYING) DiscordDirect.publish(context, scope, it.game, store.platformText, it.since) } }
+
+    private fun session(p: Playing) = System.currentTimeMillis().let { now -> Session(uid, p.game, began / 1000, now / 1000, p.elapsedNow(now) / 1000).sane() }
+    private fun closeSession() { local.value?.let { store.saveSession(session(it), closed = true) } }
+
+    /** Guarda el progreso; lo llama el servicio cada minuto y en cada cambio. */
+    fun save() {
+        val p = local.value ?: return
+        store.saveSession(session(p), closed = false)
+        store.active = JSONObject().put("uid", uid).put("began", began).put("game", p.game.toJson()).put("status", p.status.name).put("since", p.since).put("elapsed", p.elapsed).put("saved", System.currentTimeMillis()).toString()
+    }
+
+    /** Recupera la partida si Android cerró la app. Con la pantalla apagada se guarda cada cuarto de hora, a veces más tarde: hasta 40 minutos se considera la misma. */
+    fun restore(): Boolean {
+        if (local.value != null) return true
+        val o = store.active?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (o == null || System.currentTimeMillis() - o.getLong("saved") > 40 * 60_000) {
+            store.closeInterrupted(null)
+            store.active = null
+            return false
+        }
+        uid = o.getString("uid")
+        began = o.getLong("began")
+        local.value = Playing(Source.PHONE, Status.valueOf(o.getString("status")), Game.fromJson(o.getJSONObject("game")), o.getLong("since"), o.getLong("elapsed"))
+        store.closeInterrupted(uid)
+        publish()
+        return true
+    }
+
+    private suspend fun syncHistory() {
+        if (pc.connection.value != PcConnection.CONNECTED) return
+        runCatching {
+            // Por partes: un envío muy grande lo rechaza el PC.
+            withContext(Dispatchers.IO) { store.sessions("closed=1 AND sent=0", 5000) }.chunked(100).forEach { part ->
+                pc.send(part.map { it.sane() })
+                withContext(Dispatchers.IO) { store.markSent(part) }
+            }
+        }
+    }
+
+    fun pair() {
+        val p = pairing.value?.takeIf { !it.working } ?: return
+        pairing.value = p.copy(working = true)
+        scope.launch { pc.pair(p.link).onSuccess { message.value = "Vinculado con $it"; pairing.value = null }.onFailure { pairing.value = p.copy(error = it.message ?: "No se pudo vincular.") } }
+    }
+
+    fun toggleFavorite(game: Game) {
+        saveMarks(marks + (game.id to Mark(game.id !in favorites.value, System.currentTimeMillis())))
+        scope.launch { syncFavorites() }
+    }
+
+    private fun favoriteIds() = marks.filterValues { it.favorite }.keys
+    private fun saveMarks(m: Map<String, Mark>) { marks = m; store.marks = m; favorites.value = favoriteIds() }
+
+    private suspend fun syncFavorites() {
+        if (pc.connection.value != PcConnection.CONNECTED || pc.favoritesRevision.value < 0) return
+        // Los juegos propios del móvil no existen en el PC.
+        runCatching { pc.favorites(marks.filterKeys { it.startsWith("n:") }) }.onSuccess { (remote, revision) ->
+            syncedRevision = revision
+            val merged = mergeMarks(marks, remote)
+            if (merged != marks) saveMarks(merged)
+        }
+    }
+
+    private fun remember(game: Game) { recent.value = (listOf(game.id) + (recent.value - game.id)).take(20); store.recent = recent.value }
+
+    fun setTarget(t: Target) { target.value = t; store.target = t }
+
+    fun addCustom(title: String, platform: Int, cover: String?) {
+        val game = store.addCustom(title, platform, cover)
+        games.value = withGame(games.value.orEmpty(), game)
+    }
+
+    fun deleteCustom(game: Game) { store.deleteCustom(game); games.value = games.value?.filter { it.id != game.id } }
+}

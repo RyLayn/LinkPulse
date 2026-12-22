@@ -1,0 +1,190 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using Switch2Presence.Core.Infrastructure;
+
+namespace Switch2Presence.Core.Covers;
+
+public sealed record CoverCheck(bool Ok, string? Problem = null);
+
+/// <summary>Descarga, valida y conserva las portadas en disco. Una misma imagen nunca se descarga dos veces a la vez.</summary>
+public sealed class CoverCache(HttpClient http, string folder)
+{
+    public const int MaxBytes = 10 * 1024 * 1024;
+    /// <summary>Longitud máxima prudente: Discord no publica un límite; el catálogo no pasa de 240 caracteres.</summary>
+    public const int MaxUrlLength = 256;
+    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
+    private const int Parallel = 8;
+    private readonly Stack<TaskCompletionSource> _waiting = new();
+    private int _downloading;
+    private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _running = new();
+    private readonly ConcurrentDictionary<string, (DateTime When, string Problem)> _failed = new();
+
+    /// <summary>Devuelve la ruta local de la imagen, o null si no se puede obtener.</summary>
+    public Task<string?> GetAsync(string? url)
+    {
+        if (url is null || ValidateUrl(url) is { Ok: false }) return Task.FromResult<string?>(null);
+        var file = FileFor(url);
+        if (File.Exists(file)) return Task.FromResult<string?>(file);
+        if (_failed.TryGetValue(url, out var f) && DateTime.UtcNow - f.When < RetryAfter) return Task.FromResult<string?>(null);
+        return _running.GetOrAdd(url, u => new Lazy<Task<string?>>(() => DownloadAsync(u, file))).Value;
+    }
+
+    /// <summary>Comprueba en la red que la URL sigue sirviendo una imagen válida (Discord la leerá de ahí, no de la caché).</summary>
+    public async Task<CoverCheck> CheckOnlineAsync(string url, CancellationToken ct = default)
+    {
+        if (ValidateUrl(url) is { Ok: false } invalid) return invalid;
+        try
+        {
+            var bytes = await ReadAsync(url, ct);
+            await StoreAsync(FileFor(url), bytes);
+            _failed.TryRemove(url, out _);
+            return new CoverCheck(true);
+        }
+        catch (Exception ex) when (IsExpected(ex)) { return new CoverCheck(false, Describe(ex)); }
+    }
+
+    /// <summary>true/false si el servidor responde con claridad; null si no se puede saber (sin red, por ejemplo).</summary>
+    public async Task<bool?> IsAvailableAsync(string url, CancellationToken ct = default)
+    {
+        if (ValidateUrl(url) is { Ok: false }) return false;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, url);
+            using var r = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (r.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone or HttpStatusCode.Forbidden) return false;
+            return r.IsSuccessStatusCode ? true : null;
+        }
+        catch (Exception ex) when (IsExpected(ex)) { return null; }
+    }
+
+    public string? LastProblem(string url) => _failed.TryGetValue(url, out var f) ? f.Problem : null;
+
+    public static CoverCheck ValidateUrl(string? url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return new(false, "La dirección no es una URL válida.");
+        if (u.Scheme != Uri.UriSchemeHttps) return new(false, "La URL debe empezar por https://");
+        if (url!.Length > MaxUrlLength) return new(false, $"La URL supera los {MaxUrlLength} caracteres.");
+        if (u.IsLoopback || !u.Host.Contains('.') || (IPAddress.TryParse(u.Host.Trim('[', ']'), out var ip) && IsPrivate(ip)))
+            return new(false, "La imagen debe estar en un servidor público; Discord no puede leer direcciones de tu red.");
+        return new(true);
+    }
+
+    private static bool IsPrivate(IPAddress ip)
+    {
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        var b = ip.GetAddressBytes();
+        return IPAddress.IsLoopback(ip) || ip.IsIPv6LinkLocal || ip.IsIPv6UniqueLocal ||
+               (b.Length == 4 && (b[0] is 10 or 0 or 127 || (b[0] == 192 && b[1] == 168) || (b[0] == 172 && b[1] is >= 16 and < 32) || (b[0] == 169 && b[1] == 254)));
+    }
+
+    /// <summary>Identifica el formato por su contenido, no por la extensión.</summary>
+    public static string? DetectFormat(ReadOnlySpan<byte> b)
+    {
+        if (b.Length < 12) return null;
+        if (b[..3].SequenceEqual((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF])) return "JPEG";
+        if (b[..4].SequenceEqual((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47])) return "PNG";
+        if (b[..4].SequenceEqual("GIF8"u8)) return "GIF";
+        if (b[..4].SequenceEqual("RIFF"u8) && b[8..12].SequenceEqual("WEBP"u8)) return "WebP";
+        if (b[4..8].SequenceEqual("ftyp"u8) && b[8..12].SequenceEqual("avif"u8)) return "AVIF";
+        return null;
+    }
+
+    public long SizeBytes() => new DirectoryInfo(folder).EnumerateFiles().Sum(f => f.Length);
+
+    public void Clear()
+    {
+        foreach (var f in Directory.EnumerateFiles(folder)) TryDelete(f);
+        _failed.Clear();
+    }
+
+    /// <summary>Elimina las portadas más antiguas hasta quedar por debajo del límite.</summary>
+    public void Trim(int limitMb)
+    {
+        var files = new DirectoryInfo(folder).GetFiles().OrderBy(f => f.LastWriteTimeUtc).ToList();
+        var size = files.Sum(f => f.Length);
+        foreach (var f in files)
+        {
+            if (size <= limitMb * 1024L * 1024) break;
+            size -= f.Length;
+            TryDelete(f.FullName);
+        }
+    }
+
+    /// <summary>Al desplazarse deprisa se acumulan peticiones: se atiende antes la última, que es la que está a la vista.</summary>
+    private Task EnterAsync()
+    {
+        lock (_waiting)
+        {
+            if (_downloading < Parallel) { _downloading++; return Task.CompletedTask; }
+            var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiting.Push(turn);
+            return turn.Task;
+        }
+    }
+
+    private void Leave()
+    {
+        lock (_waiting) if (_waiting.TryPop(out var next)) next.SetResult(); else _downloading--;
+    }
+
+    private async Task<string?> DownloadAsync(string url, string file)
+    {
+        await EnterAsync();
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+            await StoreAsync(file, await ReadAsync(url, timeout.Token));
+            _failed.TryRemove(url, out _);
+            return file;
+        }
+        catch (Exception ex) when (IsExpected(ex))
+        {
+            _failed[url] = (DateTime.UtcNow, Describe(ex));
+            Log.Warn($"Portada no disponible ({Describe(ex)}): {url}");
+            return null;
+        }
+        finally
+        {
+            Leave();
+            _running.TryRemove(url, out _);
+        }
+    }
+
+    private async Task<byte[]> ReadAsync(string url, CancellationToken ct)
+    {
+        using var r = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        r.EnsureSuccessStatusCode();
+        if (r.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException("La imagen supera los 10 MB.");
+        await using var stream = await r.Content.ReadAsStreamAsync(ct);
+        using var memory = new MemoryStream();
+        var buffer = new byte[81920];
+        int n;
+        while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            memory.Write(buffer, 0, n);
+            if (memory.Length > MaxBytes) throw new InvalidDataException("La imagen supera los 10 MB.");
+        }
+        var bytes = memory.ToArray();
+        return DetectFormat(bytes) is null ? throw new InvalidDataException("El contenido no es una imagen JPEG, PNG, WebP, GIF o AVIF.") : bytes;
+    }
+
+    private static async Task StoreAsync(string file, byte[] bytes)
+    {
+        var temp = $"{file}.{Guid.NewGuid():N}.tmp";
+        await File.WriteAllBytesAsync(temp, bytes);
+        File.Move(temp, file, overwrite: true);
+    }
+
+    private string FileFor(string url) => Path.Combine(folder, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..40] + ".img");
+    private static bool IsExpected(Exception ex) => ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or UnauthorizedAccessException;
+    private static string Describe(Exception ex) => ex switch
+    {
+        HttpRequestException { StatusCode: { } s } => $"el servidor respondió {(int)s}",
+        HttpRequestException => "sin conexión con el servidor",
+        OperationCanceledException => "tiempo de espera agotado",
+        _ => ex.Message
+    };
+    private static void TryDelete(string f) { try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+}

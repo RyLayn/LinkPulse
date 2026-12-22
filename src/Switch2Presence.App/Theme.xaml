@@ -1,0 +1,102 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:m="clr-namespace:Switch2Presence.App">
+  <!-- Los colores los pone ThemeManager según el tema elegido. -->
+
+  <Style x:Key="H1" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="26"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource Text}"/>
+  </Style>
+  <Style x:Key="H2" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="16"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource Text}"/>
+  </Style>
+  <Style x:Key="Body" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="14"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="Note" TargetType="TextBlock">
+    <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="TextWrapping" Value="Wrap"/>
+  </Style>
+  <Style x:Key="Panel" TargetType="Border">
+    <Setter Property="Background" Value="{DynamicResource Surface}"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="20"/>
+  </Style>
+
+  <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
+    <Rectangle Margin="-3" RadiusX="10" RadiusY="10" Stroke="{DynamicResource Text}" StrokeThickness="2"/>
+  </ControlTemplate></Setter.Value></Setter></Style>
+
+  <Style x:Key="Btn" TargetType="Button">
+    <Setter Property="m:Motion.Lift" Value="1.03"/><Setter Property="BorderBrush" Value="{DynamicResource Hover}"/>
+    <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="16,9"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Tag" Value="{DynamicResource Hover}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value="0.45"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="BtnPrimary" TargetType="Button" BasedOn="{StaticResource Btn}">
+    <Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/><Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="Tag" Value="{DynamicResource AccentHover}"/>
+  </Style>
+  <Style x:Key="BtnGhost" TargetType="Button" BasedOn="{StaticResource Btn}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
+
+  <Style x:Key="Nav" TargetType="RadioButton">
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="0,2"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Padding" Value="12,10"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+      <Border x:Name="b" CornerRadius="8" Padding="{TemplateBinding Padding}" Background="Transparent">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="17" Width="30" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
+          <ContentPresenter VerticalAlignment="Center"/>
+        </StackPanel>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <Style x:Key="Chip" TargetType="RadioButton"><Setter Property="Background" Value="{DynamicResource Surface}"/>
+    <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="0,0,8,8"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+      <Border x:Name="b" CornerRadius="8" Padding="13,7" Background="{TemplateBinding Background}"><ContentPresenter/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <!-- Tarjeta de juego: toda la portada es el botón que publica -->
+  <Style x:Key="Card" TargetType="Button">
+    <Setter Property="m:Motion.Lift" Value="1.045"/>
+    <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border x:Name="b" CornerRadius="12" Padding="8" Background="Transparent"><ContentPresenter/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/></Trigger>
+        <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <!-- Muestra de color: círculo con los dos tonos del tema -->
+  <Style x:Key="Dot" TargetType="RadioButton">
+    <Setter Property="Width" Value="44"/><Setter Property="Height" Value="44"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="m:Motion.Lift" Value="1.12"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+      <Grid Background="Transparent">
+        <Ellipse x:Name="ring" StrokeThickness="3" Stroke="Transparent"/>
+        <Ellipse Margin="6" Fill="{TemplateBinding Background}"/>
+      </Grid>
+      <ControlTemplate.Triggers><Trigger Property="IsChecked" Value="True"><Setter TargetName="ring" Property="Stroke" Value="{DynamicResource Text}"/></Trigger></ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Link" TargetType="Button" BasedOn="{StaticResource Btn}">
+    <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource AccentText}"/><Setter Property="Padding" Value="6,4"/><Setter Property="FontSize" Value="13"/>
+  </Style>
+</ResourceDictionary>

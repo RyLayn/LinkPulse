@@ -1,0 +1,291 @@
+using System.Net;
+using Switch2Presence.Core.Capture;
+using Switch2Presence.Core.Covers;
+using Switch2Presence.Core.Data;
+using Switch2Presence.Core.Discord;
+using Switch2Presence.Core.Infrastructure;
+using Switch2Presence.Core.Library;
+using Switch2Presence.Core.Sessions;
+
+namespace Switch2Presence.Tests;
+
+public class LibraryAndSessionTests
+{
+    private static readonly CatalogEntry Mk = new("1", "Mario Kart World", 2, "https://www.nintendo.com/mk.jpg", "https://www.nintendo.com/mk2.jpg", "Nintendo", "2025-06-05", null);
+    private static readonly CatalogEntry Pk = new("2", "Pokémon™ Escarlata", 1, "https://www.nintendo.com/pk.jpg", null, "Nintendo", "2022-11-18", null);
+
+    [Fact]
+    public void El_catalogo_inicial_carga_y_busca()
+    {
+        using var t = new TempFolder();
+        var lib = new GameLibrary(new Database(t.File("a.db")));
+        lib.Load(Path.Combine(AppContext.BaseDirectory, "data", "catalog.json.gz"));
+        Assert.True(lib.Count > 20000);
+        var first = lib.Query("mario kart world", LibraryFilter.All, LibrarySort.TitleAscending)[0];
+        Assert.Equal("Mario Kart World", first.Title);
+        Assert.Equal(GamePlatform.Switch2, first.Platform);
+        Assert.StartsWith("https://www.nintendo.com/", first.CoverUrl);
+        Assert.All(lib.Query("", LibraryFilter.All, LibrarySort.TitleAscending).Where(g => g.CoverUrl is not null), g => Assert.True(CoverCache.ValidateUrl(g.CoverUrl).Ok, g.CoverUrl));
+    }
+
+    [Fact]
+    public void Actualizar_el_catalogo_conserva_ediciones_y_favoritos()
+    {
+        using var t = new TempFolder();
+        var db = new Database(t.File("a.db"));
+        var lib = new GameLibrary(db);
+        lib.Import([Mk, Pk], "2026-01-01");
+        Assert.Single(lib.Query("pokemon escarlata", LibraryFilter.All, LibrarySort.TitleAscending));
+        var mk = lib.Find("n:1")!;
+        lib.SetFavorite(mk, true);
+        lib.Edit(mk, "MK World", GamePlatform.Switch2, "https://ejemplo.com/x.png", null);
+        var own = lib.AddCustom("Mi juego", GamePlatform.Switch, null, null);
+        lib.Import([Mk with { Publisher = "Otro" }], "2026-02-01");
+        mk = lib.Find("n:1")!;
+        Assert.Equal(("MK World", "https://ejemplo.com/x.png", true, true, "Otro"), (mk.Title, mk.CoverUrl, mk.IsFavorite, mk.IsEdited, mk.Publisher));
+        lib.RestoreOriginal(mk);
+        Assert.Equal("Mario Kart World", lib.Find("n:1")!.Title);
+        lib.Edit(lib.Find("n:1")!, "Mario Kart World", GamePlatform.Switch2, "", null);
+        Assert.Equal((null, null, true), (lib.Find("n:1")!.CoverUrl, lib.Find("n:1")!.AltCoverUrl, lib.Find("n:1")!.IsEdited)); // Portada quitada a propósito.
+        lib.RestoreOriginal(lib.Find("n:1")!);
+        Assert.NotNull(lib.Find("n:1")!.CoverUrl);
+        lib.DeleteCustom(lib.Find(own.Id)!);
+        Assert.Null(lib.Find(own.Id));
+        Assert.Throws<InvalidOperationException>(() => lib.DeleteCustom(lib.Find("n:1")!));
+    }
+
+    [Fact]
+    public void La_busqueda_rapida_da_las_mismas_claves_que_la_completa()
+    {
+        using var t = new TempFolder();
+        var lib = new GameLibrary(new Database(t.File("a.db")));
+        lib.Load(Path.Combine(AppContext.BaseDirectory, "data", "catalog.json.gz"));
+        Assert.All(lib.Query("", LibraryFilter.All, LibrarySort.TitleAscending), g => Assert.Equal(TextKey.NormalizeAny(g.Title), g.SearchKey));
+        foreach (var x in new[] { "", " ", "'", "--A--b", "ZELDA: Breath_of [1]", "a'b", "É ñ ™" }) Assert.Equal(TextKey.NormalizeAny(x), TextKey.Normalize(x));
+    }
+
+    [Fact]
+    public void Cambiar_un_juego_deja_la_biblioteca_igual_que_leerla_entera()
+    {
+        using var t = new TempFolder();
+        var db = new Database(t.File("a.db"));
+        var lib = new GameLibrary(db);
+        lib.Import([Mk, Pk, Mk with { Id = "3", Title = "Animal Crossing" }, Mk with { Id = "4" }], "2026-01-01");
+        void Same()
+        {
+            var full = new GameLibrary(db);
+            full.Load();
+            Assert.Equal(full.Query("", LibraryFilter.All, LibrarySort.TitleAscending).Select(g => (g.Id, g.Title, g.SearchKey, g.IsEdited, g.IsCustom)),
+                lib.Query("", LibraryFilter.All, LibrarySort.TitleAscending).Select(g => (g.Id, g.Title, g.SearchKey, g.IsEdited, g.IsCustom)));
+        }
+        var own = lib.AddCustom("Zelda mío", GamePlatform.Switch, null, null); Same();
+        lib.AddCustom("Aaa", GamePlatform.Switch, null, null); Same();
+        lib.Edit(lib.Find("n:1")!, "Zzz", GamePlatform.Switch, null, "texto"); Same();
+        lib.RestoreOriginal(lib.Find("n:1")!); Same();
+        lib.DeleteCustom(own); Same();
+    }
+
+    [Fact]
+    public async Task Las_portadas_a_la_vista_se_descargan_antes_que_las_que_ya_pasaron()
+    {
+        using var t = new TempFolder();
+        var gate = new TaskCompletionSource();
+        var order = new List<string>();
+        using var http = new HttpClient(new SlowHandler(async r => { lock (order) order.Add(r.RequestUri!.Segments[^1]); await gate.Task; return new(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, .. new byte[20]]) }; }));
+        var covers = new CoverCache(http, t.File(""));
+        var all = Enumerable.Range(0, 20).Select(i => covers.GetAsync($"https://ejemplo.com/{i}")).ToArray();
+        gate.SetResult();
+        Assert.All(await Task.WhenAll(all), Assert.NotNull);
+        Assert.Equal(20, order.Count);
+        Assert.Equal("19", order[8]); // Las 8 primeras ya estaban en marcha.
+    }
+
+    private sealed class SlowHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) => answer(r);
+    }
+
+    private sealed class Rig : IDisposable
+    {
+        public readonly TempFolder Folder = new();
+        public readonly FakeTime Time = new();
+        public readonly SettingsStore Settings;
+        public readonly HistoryRepository History;
+        public readonly GameLibrary Library;
+        public readonly List<Presence?> Published = [];
+        public readonly ActivityController Activity;
+        public Rig()
+        {
+            var db = new Database(Folder.File("a.db"));
+            Settings = new(Folder.File("c.json"));
+            History = new(db);
+            Library = new(db);
+            Library.Import([Mk, Pk], "2026-01-01");
+            Activity = new(Settings, History, Published.Add, null, Time);
+        }
+        public void Dispose() { Activity.Dispose(); Folder.Dispose(); }
+    }
+
+    [Fact]
+    public void Cambiar_de_juego_guarda_la_sesion_y_reinicia_el_cronometro()
+    {
+        using var r = new Rig();
+        r.Activity.Play(r.Library.Find("n:1")!);
+        r.Time.Advance(TimeSpan.FromHours(30));
+        r.Activity.Play(r.Library.Find("n:2")!);
+        Assert.Equal(TimeSpan.Zero, r.Activity.Elapsed);
+        r.Time.Advance(TimeSpan.FromMinutes(5));
+        r.Activity.Stop();
+        var s = r.History.Sessions();
+        Assert.Equal(["Pokémon™ Escarlata", "Mario Kart World"], s.Select(x => x.Title));
+        Assert.Equal([TimeSpan.FromMinutes(5), TimeSpan.FromHours(30)], s.Select(x => x.Duration));
+        Assert.Equal("30:00:00", PlayClock.Format(s[1].Duration));
+        Assert.Equal(["Mario Kart World", "Pokémon™ Escarlata", null], r.Published.Select(p => p?.GameTitle));
+        Assert.Equal(2, r.History.Summary().Games);
+        Assert.Equal("Mario Kart World", r.History.TopGames()[0].Title);
+        Assert.Equal("Pokémon™ Escarlata", r.Library.Query("", LibraryFilter.Recent, LibrarySort.TitleAscending)[0].Title);
+        r.Activity.Resume(); // Volver a publicar.
+        Assert.Equal(ActivityStatus.Playing, r.Activity.Status);
+        Assert.Equal("Pokémon™ Escarlata", r.Published[^1]!.GameTitle);
+    }
+
+    [Fact]
+    public void La_pausa_no_cuenta_y_Discord_ve_el_mismo_tiempo()
+    {
+        using var r = new Rig();
+        r.Activity.Play(r.Library.Find("n:1")!);
+        r.Time.Advance(TimeSpan.FromMinutes(10));
+        r.Activity.Pause();
+        Assert.Null(r.Published[^1]);
+        r.Time.Advance(TimeSpan.FromHours(1));
+        r.Activity.Resume();
+        Assert.Equal(TimeSpan.FromMinutes(10), r.Time.GetUtcNow() - r.Published[^1]!.Start);
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        r.Activity.Stop();
+        Assert.Equal(TimeSpan.FromMinutes(11), r.History.Sessions()[0].Duration);
+    }
+
+    [Fact]
+    public void La_suspension_del_PC_no_suma_tiempo()
+    {
+        using var r = new Rig();
+        r.Activity.Play(r.Library.Find("n:1")!);
+        r.Time.Advance(TimeSpan.FromMinutes(20));
+        r.Activity.OnSystemSleep();
+        r.Time.Advance(TimeSpan.FromHours(8));
+        r.Activity.OnSystemWake();
+        Assert.Equal((ActivityStatus.Playing, TimeSpan.FromMinutes(20)), (r.Activity.Status, r.Activity.Elapsed));
+        r.Activity.Pause();
+        r.Activity.OnSystemSleep();
+        r.Activity.OnSystemWake();
+        Assert.Equal(ActivityStatus.Paused, r.Activity.Status); // Una pausa manual se respeta.
+    }
+
+    [Fact]
+    public void La_senal_detiene_y_recupera_pero_no_cambia_el_juego()
+    {
+        using var r = new Rig();
+        r.Activity.Play(r.Library.Find("n:1")!);
+        r.Activity.OnSignal(SignalTransition.DeviceRemoved);
+        Assert.Equal(ActivityStatus.Playing, r.Activity.Status); // Quitar el USB no apaga la consola.
+        r.Activity.OnSignal(SignalTransition.Lost);
+        Assert.Equal(ActivityStatus.Stopped, r.Activity.Status);
+        Assert.Single(r.History.Sessions());
+        r.Activity.OnSignal(SignalTransition.Restored);
+        Assert.Equal((ActivityStatus.Playing, "Mario Kart World"), (r.Activity.Status, r.Activity.Game!.Title));
+        r.Activity.Stop();
+        r.Activity.OnSignal(SignalTransition.Restored);
+        Assert.Equal(ActivityStatus.Stopped, r.Activity.Status); // Parada manual: no se reactiva sola.
+    }
+
+    [Fact]
+    public void Un_cierre_inesperado_conserva_la_sesion()
+    {
+        using var r = new Rig();
+        var id = r.History.Begin(r.Library.Find("n:1")!, r.Time.GetUtcNow());
+        r.History.Save(id, r.Time.GetUtcNow().AddMinutes(42), TimeSpan.FromMinutes(42), closed: false);
+        Assert.Empty(r.History.Sessions());
+        Assert.Equal(1, r.History.RecoverUnclosed());
+        Assert.Equal(TimeSpan.FromMinutes(42), r.History.Sessions()[0].Duration);
+    }
+
+    [Theory]
+    [InlineData("http://ejemplo.com/a.png", false)]
+    [InlineData("https://192.168.1.5/a.png", false)]
+    [InlineData("https://localhost/a.png", false)]
+    [InlineData("C:\\foto.png", false)]
+    [InlineData("https://ejemplo.com/a.png", true)]
+    public void Valida_las_URL_de_portada(string url, bool ok) => Assert.Equal(ok, CoverCache.ValidateUrl(url).Ok);
+
+    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> f) : HttpMessageHandler
+    {
+        public int Calls;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            await Task.Delay(30, ct);
+            return f(r);
+        }
+    }
+
+    [Fact]
+    public async Task Las_portadas_se_descargan_una_vez_y_se_rechaza_lo_que_no_es_imagen()
+    {
+        using var t = new TempFolder();
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        var h = new Handler(r => r.RequestUri!.AbsolutePath switch
+        {
+            "/ok.png" => new(HttpStatusCode.OK) { Content = new ByteArrayContent(png) },
+            "/html.png" => new(HttpStatusCode.OK) { Content = new StringContent("<html>no es una imagen</html>") },
+            _ => new(HttpStatusCode.NotFound)
+        });
+        var cache = new CoverCache(new HttpClient(h), t.Path);
+        var files = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => cache.GetAsync("https://e.com/ok.png")));
+        Assert.All(files, f => Assert.True(File.Exists(f)));
+        await cache.GetAsync("https://e.com/ok.png");
+        Assert.Equal(1, h.Calls);
+        Assert.Null(await cache.GetAsync("https://e.com/html.png"));
+        Assert.Null(await cache.GetAsync("https://e.com/404.png"));
+        await cache.GetAsync("https://e.com/404.png");
+        Assert.Equal(3, h.Calls);
+        Assert.False(await cache.IsAvailableAsync("https://e.com/404.png"));
+        cache.Clear();
+        Assert.Equal(0, cache.SizeBytes());
+    }
+
+    [Fact]
+    public void Una_configuracion_danada_no_impide_arrancar()
+    {
+        using var t = new TempFolder();
+        File.WriteAllText(t.File("c.json"), "{ roto");
+        Assert.Equal(new AppSettings().DiscordApplicationId, new SettingsStore(t.File("c.json")).Current.DiscordApplicationId);
+        Assert.True(File.Exists(t.File("c.json.danado")));
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"DiscordApplicationId\":null}")]
+    [InlineData("{\"DiscordApplicationId\":\"INCLUIDO\"}")] // Así lo guardaban las versiones anteriores.
+    public void Discord_funciona_sin_configurar_nada(string json)
+    {
+        using var t = new TempFolder();
+        File.WriteAllText(t.File("c.json"), json.Replace("INCLUIDO", AppSettings.LinkPulseApplicationId));
+        var s = new SettingsStore(t.File("c.json")).Current;
+        Assert.Equal(("", AppSettings.LinkPulseApplicationId), (s.DiscordApplicationId, s.ActiveApplicationId));
+    }
+
+    [Fact]
+    public void Corregir_la_hora_de_Windows_no_cambia_el_tiempo_jugado()
+    {
+        var time = new FakeTime();
+        var clock = new PlayClock(time);
+        clock.Restart();
+        time.Advance(TimeSpan.FromMinutes(10));
+        time.Correct(TimeSpan.FromHours(2));
+        Assert.Equal(TimeSpan.FromMinutes(10), clock.Elapsed);
+        time.Correct(TimeSpan.FromHours(-5));
+        time.Advance(TimeSpan.FromMinutes(1));
+        Assert.Equal(TimeSpan.FromMinutes(11), clock.Elapsed);
+        Assert.Equal(time.GetUtcNow() - TimeSpan.FromMinutes(11), clock.VirtualStart);
+    }
+}

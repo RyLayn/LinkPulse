@@ -1,0 +1,175 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Threading;
+using Switch2Presence.App.Views;
+using Switch2Presence.Core.Appearance;
+using Switch2Presence.Core.Sessions;
+
+namespace Switch2Presence.App;
+
+/// <summary>Página que se refresca con los avisos del núcleo y, si lo necesita, cada segundo.</summary>
+public interface IPage { void Refresh(); void Tick(); }
+
+public partial class MainWindow : Window
+{
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private LibraryPage? _library;
+    private bool _refreshQueued;
+    private long _navigatedAt;
+    private int _beat;
+    private bool _rail;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        var h = App.Host;
+        Place(h.Settings.Current.Window);
+        if (h.Settings.Current.WindowMaximized) WindowState = WindowState.Maximized;
+        SizeChanged += (_, _) => Adapt();
+        Closing += (_, _) => SavePlace();
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplay;
+        h.Discord.Changed += QueueRefresh;
+        h.Activity.Changed += QueueRefresh;
+        h.Capture.Changed += QueueRefresh;
+        h.Library.Changed += OnLibraryChanged;
+        h.Library.FavoritesChanged += OnLibraryChanged;
+        ThemeManager.Changed += OnTheme;
+        _timer.Tick += (_, _) => Tick();
+        // El reloj solo corre con la ventana a la vista.
+        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) _timer.Stop(); else { _timer.Start(); Tick(); } };
+        Closed += (_, _) =>
+        {
+            _timer.Stop();
+            h.Discord.Changed -= QueueRefresh;
+            h.Activity.Changed -= QueueRefresh;
+            h.Capture.Changed -= QueueRefresh;
+            h.Library.Changed -= OnLibraryChanged;
+            h.Library.FavoritesChanged -= OnLibraryChanged;
+            ThemeManager.Changed -= OnTheme;
+            Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplay;
+        };
+        // Con doble clic en un juego, el segundo clic caería sobre "DETENER ACTIVIDAD" de la página recién abierta.
+        PreviewMouseLeftButtonDown += (_, e) => e.Handled = Environment.TickCount64 - _navigatedAt < System.Windows.Forms.SystemInformation.DoubleClickTime;
+        _timer.Start();
+        NavHome.IsChecked = true;
+        Loaded += (_, _) => MoveMark();
+        OnTheme();
+    }
+
+    private void Place(Area? saved)
+    {
+        // Windows da los monitores en píxeles; WPF mide en unidades del monitor principal.
+        var primary = System.Windows.Forms.Screen.PrimaryScreen!;
+        var scale = primary.Bounds.Width / SystemParameters.PrimaryScreenWidth;
+        var screens = System.Windows.Forms.Screen.AllScreens.OrderByDescending(s => s.Primary)
+            .Select(s => new Area(s.WorkingArea.X / scale, s.WorkingArea.Y / scale, s.WorkingArea.Width / scale, s.WorkingArea.Height / scale)).ToList();
+        (Left, Top, Width, Height) = WindowFit.Place(saved, screens, 1180, 780);
+    }
+
+    private void SavePlace()
+    {
+        var b = RestoreBounds;
+        if (b.IsEmpty) return;
+        App.Host.Settings.Update(s => (s.Window, s.WindowMaximized) = (new Area(b.X, b.Y, b.Width, b.Height), WindowState == WindowState.Maximized));
+    }
+
+    /// <summary>Al cambiar de resolución o quitar un monitor, la ventana no debe quedar fuera ni ser mayor que la pantalla.</summary>
+    private void OnDisplay(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    {
+        if (WindowState == WindowState.Normal) Place(new Area(Left, Top, ActualWidth, ActualHeight));
+    });
+
+    /// <summary>En ventanas estrechas la barra lateral se queda en los iconos.</summary>
+    private void Adapt()
+    {
+        var rail = ActualWidth < 900;
+        NowPanel.Tag = ActualHeight < 470;
+        if (rail != _rail)
+        {
+            _rail = rail;
+            SideColumn.Width = new GridLength(rail ? 64 : 220);
+            Side.Margin = rail ? new Thickness(8, 14, 8, 14) : new Thickness(14, 18, 14, 18);
+            Brand.Margin = rail ? new Thickness(3, 0, 0, 14) : new Thickness(6, 0, 0, 22);
+            Logo.Width = Logo.Height = rail ? 42 : 46;
+            BrandText.Visibility = AuthorText.Visibility = NowState.Visibility = NowTitle.Visibility = NowTime.Visibility = rail ? Visibility.Collapsed : Visibility.Visible;
+            AuthorIcon.Visibility = rail ? Visibility.Visible : Visibility.Collapsed;
+            NowPanel.Margin = rail ? new Thickness(19, 0, 0, 6) : default;
+            foreach (var b in Nav.Children.OfType<System.Windows.Controls.RadioButton>())
+            {
+                var name = AutomationProperties.GetName(b);
+                b.Content = rail ? null : name;
+                b.ToolTip = rail ? name : null;
+                b.Padding = rail ? new Thickness(15, 10, 0, 10) : new Thickness(12, 10, 12, 10);
+            }
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, MoveMark);
+        }
+        ShowNow();
+    }
+
+    private void ShowNow()
+    {
+        var a = App.Host.Activity;
+        NowPanel.Visibility = a.Game is null || a.Status == ActivityStatus.Stopped || NowPanel.Tag is true ? Visibility.Collapsed : Visibility.Visible;
+        NowState.Text = a.Status == ActivityStatus.Paused ? "En pausa" : "Jugando ahora";
+        NowPanel.ToolTip = _rail ? $"{NowState.Text}: {a.Game?.Title}" : null;
+    }
+
+    /// <summary>Fondo según el ajuste. La portada va muy tenue para que el texto siga siendo legible.</summary>
+    private void OnTheme()
+    {
+        var style = App.Host.Settings.Current.Backdrop;
+        Backdrop.Visibility = style == BackdropStyle.Plain ? Visibility.Collapsed : Visibility.Visible;
+        var cover = style == BackdropStyle.Cover ? ThemeManager.TinyCover : null;
+        if (!ReferenceEquals(BackCover.Source, cover)) { BackCover.Source = cover; Motion.Fade(Backdrop, 0.2, 500); }
+        BackCover.Opacity = ThemeManager.Palette.IsLight ? 0.13 : 0.18;
+        QueueRefresh();
+    }
+
+    private void MoveMark()
+    {
+        if (Nav.Children.OfType<System.Windows.Controls.RadioButton>().FirstOrDefault(b => b.IsChecked == true) is { ActualHeight: > 0 } b)
+            Motion.SlideTo(NavMark, b.TranslatePoint(new Point(0, (b.ActualHeight - NavMark.Height) / 2), Nav).Y);
+    }
+
+    private void OpenAuthor(object s, RoutedEventArgs e) => OpenAuthor();
+    public static void OpenAuthor() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/RyLayn") { UseShellExecute = true });
+
+    public void OpenLibrary() => NavLibrary.IsChecked = true;
+    public void OpenSettings() => NavSettings.IsChecked = true;
+    public void OpenHome() => NavHome.IsChecked = true;
+
+    private void Navigate(object sender, RoutedEventArgs e)
+    {
+        _navigatedAt = Environment.TickCount64;
+        Page.Content = sender == NavLibrary ? _library ??= new LibraryPage() : sender == NavHistory ? new HistoryPage() : sender == NavSettings ? new SettingsPage() : new HomePage();
+        Refresh();
+        Motion.Enter((FrameworkElement)Page.Content);
+        MoveMark();
+    }
+
+    private void OnLibraryChanged() => Dispatcher.BeginInvoke(() => { _library?.Reload(); Refresh(); });
+
+    private void QueueRefresh()
+    {
+        if (_refreshQueued) return;
+        _refreshQueued = true;
+        Dispatcher.BeginInvoke(() => { _refreshQueued = false; Refresh(); });
+    }
+
+    private void Refresh()
+    {
+        var a = App.Host.Activity;
+        ShowNow();
+        NowDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, a.Status == ActivityStatus.Paused ? "Warn" : "Good");
+        NowTitle.Text = a.Game?.Title;
+        (Page.Content as IPage)?.Refresh();
+        Tick();
+    }
+
+    private void Tick()
+    {
+        NowTime.Text = PlayClock.Format(App.Host.Activity.Elapsed);
+        if (IsActive && App.Host.Activity.Status == ActivityStatus.Playing && ++_beat % 2 == 0) Motion.Beat(NowRing);
+        (Page.Content as IPage)?.Tick();
+    }
+}

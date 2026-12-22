@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Switch2Presence.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <!-- Las condiciones de Discord no permiten incluir el Application ID en código abierto: se añade al compilar desde un archivo privado. -->
+  <PropertyGroup>
+    <DiscordAppIdFile>$(USERPROFILE)/.switch2presence/discord-app-id.txt</DiscordAppIdFile>
+    <DiscordAppId Condition="'$(DiscordAppId)' == '' and Exists('$(DiscordAppIdFile)')">$([System.IO.File]::ReadAllText('$(DiscordAppIdFile)').Trim())</DiscordAppId>
+  </PropertyGroup>
+  <ItemGroup><AssemblyMetadata Include="DiscordAppId" Value="$(DiscordAppId)" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Switch2Presence.Tests" /></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.*" />
+    <None Include="../../data/catalog.json.gz" Link="data/catalog.json.gz" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

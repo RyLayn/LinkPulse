@@ -1,0 +1,4 @@
+-keep class com.discord.** { *; }
+-dontwarn com.discord.**
+-keepclasseswithmembernames class * { native <methods>; }
+-keepclassmembers class com.switch2presence.mobile.DiscordDirect { void onNativeResult(...); }

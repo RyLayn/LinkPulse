@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><AssemblyName>Diagnostico</AssemblyName><RootNamespace>Switch2Presence.Diagnostics</RootNamespace></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../Switch2Presence.Core/Switch2Presence.Core.csproj" /></ItemGroup>
+</Project>

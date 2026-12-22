@@ -1,0 +1,107 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using Switch2Presence.Core.Library;
+using Switch2Presence.Core.Sessions;
+
+namespace Switch2Presence.App.Views;
+
+public partial class HistoryPage : UserControl, IPage
+{
+    private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-ES");
+
+    public sealed record Row(long Id, string Title, string? CoverUrl, string Detail, string Duration, double Share, Visibility BarVisibility, Visibility DeleteVisibility);
+
+    private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(150) };
+
+    public HistoryPage()
+    {
+        InitializeComponent();
+        Loaded += (_, _) => Load();
+        SizeChanged += (_, _) => Adapt();
+        _typing.Tick += (_, _) => { _typing.Stop(); Load(); };
+    }
+
+    private ActivityStatus _lastStatus = App.Host.Activity.Status;
+    private string? _lastGame = App.Host.Activity.Game?.Id;
+
+    public void Refresh()
+    {
+        var a = App.Host.Activity;
+        if (a.Status == _lastStatus && a.Game?.Id == _lastGame) return;
+        (_lastStatus, _lastGame) = (a.Status, a.Game?.Id);
+        Load();
+    }
+
+    public void Tick() { }
+
+    private void Adapt()
+    {
+        var (narrow, low) = (ActualWidth < 620, ActualHeight < 560);
+        Root.Margin = new Thickness(narrow ? 20 : 32, low ? 16 : 28, narrow ? 10 : 20, 0);
+        Header.Margin = new Thickness(0, 0, 0, low ? 8 : 16);
+        Bar.Margin = new Thickness(0, low ? 12 : 20, 0, low ? 4 : 10);
+        Stats.Columns = ActualWidth < 440 ? 2 : ActualWidth < 760 ? 3 : 5;
+        // Con poca altura solo queda la primera fila de datos, para que se vea la lista.
+        for (var i = 0; i < Stats.Children.Count; i++) Stats.Children[i].Visibility = low && i >= Stats.Columns ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetRow(SearchPanel, narrow ? 1 : 0);
+        Grid.SetColumn(SearchPanel, narrow ? 0 : 1);
+        Grid.SetColumnSpan(SearchPanel, narrow ? 2 : 1);
+        SearchPanel.Width = narrow ? double.NaN : 240;
+    }
+
+    private void Load()
+    {
+        if (!IsLoaded) return;
+        var h = App.Host.History;
+        var s = h.Summary();
+        Stats.Children.Clear();
+        AddStat("Tiempo total", PlayClock.Format(s.Total));
+        AddStat("Últimos 7 días", PlayClock.Format(s.LastSevenDays));
+        AddStat("Sesiones", s.Sessions.ToString("N0", Es));
+        AddStat("Juegos distintos", s.Games.ToString("N0", Es));
+        AddStat("Sesión más larga", PlayClock.Format(s.Longest));
+        Adapt();
+
+        List<Row> rows;
+        if (TabGames.IsChecked == true)
+        {
+            var words = TextKey.Normalize(Search.Text);
+            var top = h.TopGames(500);
+            var max = Math.Max(1, top.Count > 0 ? top[0].Total.TotalSeconds : 1);
+            rows = [.. top.Where(g => TextKey.Normalize(g.Title).Contains(words)).Select(g => new Row(0, g.Title, g.CoverUrl,
+                $"{(g.Sessions == 1 ? "1 sesión" : $"{g.Sessions} sesiones")}, última el {g.LastPlayed.LocalDateTime.ToString("d MMM yyyy", Es)}",
+                PlayClock.Format(g.Total), g.Total.TotalSeconds / max, Visibility.Visible, Visibility.Collapsed))];
+        }
+        else rows = [.. h.Sessions(Search.Text).Select(x => new Row(x.Id, x.Title, x.CoverUrl,
+                $"{(x.Platform == GamePlatform.Switch2 ? "Nintendo Switch 2" : "Nintendo Switch")}, {x.Started.LocalDateTime.ToString("ddd d MMM yyyy", Es)}, de {x.Started.LocalDateTime:HH:mm} a {x.Ended.LocalDateTime:HH:mm}",
+                PlayClock.Format(x.Duration), 0, Visibility.Collapsed, Visibility.Visible))];
+        List.ItemsSource = rows;
+        Empty.Text = rows.Count > 0 ? "" : Search.Text.Length > 0 ? "No hay sesiones de ese juego." : "Cuando detengas o cambies de juego, la sesión aparecerá aquí.";
+    }
+
+    private void AddStat(string label, string value)
+    {
+        var p = new StackPanel { Margin = new Thickness(0, 3, 10, 3) };
+        p.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Note") });
+        p.Children.Add(new TextBlock { Text = value, Style = (Style)FindResource("H2"), FontSize = 20, Margin = new Thickness(0, 2, 0, 0) });
+        Stats.Children.Add(p);
+    }
+
+    private void OnTab(object s, RoutedEventArgs e) => Load();
+    private void OnSearch(object s, TextChangedEventArgs e)
+    {
+        SearchHint.Visibility = Search.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _typing.Stop();
+        _typing.Start();
+    }
+
+    private void Delete(object s, RoutedEventArgs e)
+    {
+        var row = (Row)((FrameworkElement)s).DataContext;
+        if (MessageBox.Show(Window.GetWindow(this)!, $"¿Eliminar esta sesión de «{row.Title}»? No se puede deshacer.", "Eliminar sesión", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        App.Host.History.Delete(row.Id);
+        Load();
+    }
+}

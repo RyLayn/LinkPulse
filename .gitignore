@@ -1,0 +1,16 @@
+# Compilación
+bin/
+obj/
+dist/
+.vs/
+*.user
+
+# Privado: claves, credenciales y archivos que no se pueden redistribuir
+*.jks
+*.keystore
+*.aar
+firma.properties
+discord-app-id.txt
+local.properties
+.env*
+.claude/

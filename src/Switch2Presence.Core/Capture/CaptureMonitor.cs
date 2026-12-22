@@ -1,0 +1,201 @@
+using System.Runtime.InteropServices;
+using Switch2Presence.Core.Infrastructure;
+
+namespace Switch2Presence.Core.Capture;
+
+/// <summary>Vigila la capturadora con comprobaciones breves y espaciadas. No mantiene el vídeo abierto.</summary>
+public sealed class CaptureMonitor : IAsyncDisposable
+{
+    private static readonly TimeSpan ProbeDuration = TimeSpan.FromMilliseconds(600);
+    private readonly SettingsStore _settings;
+    private readonly Func<IReadOnlyList<CaptureDevice>> _enumerate;
+    private readonly Func<string, CancellationToken, Task<ProbeResult>> _probe;
+    private readonly SignalStateMachine _machine;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    private readonly SemaphoreSlim _device = new(1);
+    private int _formatsHash;
+    private bool _refreshDevices = true;
+    private bool _hadCard;
+    /// <summary>Último modo avisado; null hasta la primera comprobación, que no genera aviso.</summary>
+    private bool? _cardAnnounced;
+    private Task? _loop;
+
+    public CaptureMonitor(SettingsStore settings, Func<IReadOnlyList<CaptureDevice>>? enumerate = null,
+        Func<string, CancellationToken, Task<ProbeResult>>? probe = null, TimeProvider? time = null)
+    {
+        _settings = settings;
+        _enumerate = enumerate ?? CaptureEnumerator.Enumerate;
+        _probe = probe ?? ((path, ct) => SignalProbe.RunAsync(path, ProbeDuration, ct));
+        _machine = new SignalStateMachine(time ?? TimeProvider.System);
+    }
+
+    public IReadOnlyList<CaptureDevice> Devices { get; private set; } = [];
+    public CaptureDevice? Selected { get; private set; }
+    public SignalState State { get; private set; } = SignalState.Checking;
+    public ProbeResult? LastProbe { get; private set; }
+    public DateTime? LastFormatChange { get; private set; }
+    public event Action? Changed;
+    public event Action<SignalTransition>? Transition;
+    /// <summary>La capturadora se conectó (true) o se desconectó (false) con la aplicación en marcha.</summary>
+    public event Action<bool>? CardChanged;
+
+    public OperatingMode Mode => State == SignalState.Disabled ? OperatingMode.Manual
+        : Selected is null || State is SignalState.Checking or SignalState.DeviceDisconnected ? OperatingMode.WithoutCard : OperatingMode.WithCard;
+
+    public void Start() => _loop ??= Task.Run(() => RunAsync(_stop.Token));
+
+    /// <summary>Windows avisó de un cambio de hardware.</summary>
+    public void NotifyDevicesChanged() { _refreshDevices = true; Wake(); }
+    public void CheckNow() => Wake();
+
+    public void Select(CaptureDevice device)
+    {
+        _settings.Update(s => s.CaptureDevicePath = device.Path);
+        _machine.Reset();
+        NotifyDevicesChanged();
+    }
+
+    /// <summary>Una vuelta completa: dispositivos, medida, estado y transición. Público para poder probarlo.</summary>
+    public async Task StepAsync(CancellationToken ct)
+    {
+        var s = _settings.Current;
+        if (!s.CaptureEnabled) { (_hadCard, _cardAnnounced) = (false, null); _machine.Reset(); Set(SignalState.Disabled, null); return; }
+
+        if (_refreshDevices || Selected is null)
+        {
+            _refreshDevices = false;
+            Devices = _enumerate();
+            var chosen = CaptureEnumerator.Choose(Devices, s.CaptureDevicePath);
+            if (chosen is not null && !chosen.Path.Equals(s.CaptureDevicePath, StringComparison.OrdinalIgnoreCase))
+            {
+                Log.Info($"Capturadora seleccionada: {chosen.DisplayName} [{chosen.Vid}:{chosen.Pid}]");
+                _settings.Update(x => x.CaptureDevicePath = chosen.Path);
+                _machine.DeviceChanged();
+            }
+            Selected = chosen;
+        }
+
+        SignalState state;
+        if (Selected is null)
+        {
+            LastProbe = null;
+            // Arrancar sin la capturadora de otro día es normal; solo es una desconexión si estaba conectada.
+            state = _hadCard ? SignalState.DeviceDisconnected
+                : Devices.Any(d => d.IsCaptureCard) ? SignalState.ChoiceRequired : SignalState.NoDevice;
+        }
+        else
+        {
+            _hadCard = true;
+            var profile = ProfileFor(Selected);
+            if (profile?.Criterion == SignalCriterion.NotDetectable) state = SignalState.NotDetectable; // Abrirla no aportaría nada.
+            else
+            {
+                await _device.WaitAsync(ct);
+                try { LastProbe = await _probe(Selected.Path, ct); }
+                finally { _device.Release(); }
+                if (!s.CaptureEnabled) return; // Se pasó a manual durante la medida: ya no cuenta.
+                state = SignalEvaluator.Evaluate(LastProbe, profile);
+                if (LastProbe.FormatsHash != 0)
+                {
+                    if (LastProbe.FormatChanged || (_formatsHash != 0 && _formatsHash != LastProbe.FormatsHash)) { LastFormatChange = DateTime.Now; Log.Info("La capturadora cambió de formato o resolución."); }
+                    _formatsHash = LastProbe.FormatsHash;
+                }
+            }
+            if (state is SignalState.DeviceDisconnected or SignalState.Error) _refreshDevices = true;
+        }
+
+        var transition = _machine.Update(state, TimeSpan.FromSeconds(s.SignalLostDelaySeconds));
+        Set(state, Selected);
+        if (transition == SignalTransition.DeviceRemoved) _hadCard = false;
+        var card = Mode == OperatingMode.WithCard;
+        if (_cardAnnounced is null) _cardAnnounced = card;
+        else if (transition == SignalTransition.DeviceRemoved || (card && _cardAnnounced == false))
+        {
+            _cardAnnounced = card;
+            CardChanged?.Invoke(card);
+        }
+        if (transition != SignalTransition.None)
+        {
+            Log.Info($"Señal HDMI: {transition}");
+            Transition?.Invoke(transition);
+        }
+    }
+
+    /// <summary>Medida larga para calibrar.</summary>
+    public async Task<ProbeResult> MeasureAsync(CancellationToken ct = default)
+    {
+        var device = Selected ?? throw new InvalidOperationException("No hay ninguna capturadora seleccionada.");
+        await _device.WaitAsync(ct);
+        try { return await SignalProbe.RunAsync(device.Path, TimeSpan.FromSeconds(4), ct); }
+        finally { _device.Release(); }
+    }
+
+    public SignalProfile Calibrate(ProbeResult on, ProbeResult off)
+    {
+        var profile = SignalEvaluator.Calibrate(on, off);
+        var key = ProfileKey(Selected ?? throw new InvalidOperationException("No hay ninguna capturadora seleccionada."));
+        _settings.Update(s => s.SignalProfiles = new(s.SignalProfiles) { [key] = profile });
+        Log.Info($"Calibración de {key}: {profile.Criterion}");
+        _machine.Reset();
+        Wake();
+        return profile;
+    }
+
+    public void ForgetCalibration()
+    {
+        if (Selected is null) return;
+        var key = ProfileKey(Selected);
+        _settings.Update(s => s.SignalProfiles = s.SignalProfiles.Where(p => p.Key != key).ToDictionary());
+        _machine.Reset();
+        Wake();
+    }
+
+    public SignalProfile? ProfileFor(CaptureDevice d) => _settings.Current.SignalProfiles.GetValueOrDefault(ProfileKey(d));
+    private static string ProfileKey(CaptureDevice d) => d.Vid is null ? d.Path : $"{d.Vid}:{d.Pid}";
+
+    private async Task RunAsync(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            var retry = false;
+            try { await StepAsync(ct); }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                // La captura es un complemento: ningún fallo suyo (ni la falta de Media Foundation en Windows N) afecta al resto.
+                Log.Error("Comprobación de la capturadora", ex);
+                _refreshDevices = true;
+                retry = ex is not (DllNotFoundException or EntryPointNotFoundException);
+                Set(Selected is null ? SignalState.NoDevice : SignalState.Error, Selected);
+            }
+            var idle = !_machine.IsConfirming && State is SignalState.Disabled or SignalState.NoDevice or SignalState.ChoiceRequired or SignalState.NotDetectable
+                || !_machine.IsConfirming && State == SignalState.DeviceDisconnected && Selected is null;
+            // Sin nada que medir se espera al aviso de Windows; mientras se confirma una pérdida se comprueba más a menudo.
+            var wait = idle ? retry ? TimeSpan.FromMinutes(1) : Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_machine.IsConfirming ? Math.Min(5, _settings.Current.ProbeIntervalSeconds) : _settings.Current.ProbeIntervalSeconds);
+            try { await _wake.WaitAsync(wait, ct); }
+            catch (OperationCanceledException) { break; }
+        }
+    }
+
+    private void Set(SignalState state, CaptureDevice? selected)
+    {
+        Selected = selected;
+        if (State != state) Log.Info($"Estado de captura: {State} -> {state}");
+        State = state;
+        Changed?.Invoke();
+    }
+
+    private void Wake()
+    {
+        try { _wake.Release(); }
+        catch (SemaphoreFullException) { }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _stop.CancelAsync();
+        if (_loop is not null) await _loop;
+        _stop.Dispose();
+    }
+}

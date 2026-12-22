@@ -1,0 +1,2 @@
+HSPLcom/switch2presence/mobile/**->**(**)**
+Lcom/switch2presence/mobile/**;

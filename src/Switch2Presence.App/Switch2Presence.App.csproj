@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- El nombre visible es LinkPulse. El del ejecutable no cambia: lo usan el instalador, el inicio con Windows y el cortafuegos al actualizar. -->
+    <AssemblyName>Switch2DiscordPresence</AssemblyName>
+    <AssemblyTitle>LinkPulse</AssemblyTitle>
+    <RootNamespace>Switch2Presence.App</RootNamespace>
+    <ApplicationIcon>Assets/app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+    <ConserveMemory>5</ConserveMemory>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Switch2Presence.Core/Switch2Presence.Core.csproj" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
+    <Resource Include="Assets/app.ico" />
+    <Resource Include="Assets/app.png" />
+    <!-- Windows Forms solo aporta el icono de la bandeja; sin sus "using" globales no choca con WPF. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+</Project>

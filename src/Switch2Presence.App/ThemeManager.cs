@@ -1,0 +1,137 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Microsoft.Win32;
+using Switch2Presence.Core.Appearance;
+using Switch2Presence.Core.Infrastructure;
+using Switch2Presence.Core.Library;
+
+namespace Switch2Presence.App;
+
+/// <summary>Convierte los ajustes de apariencia en recursos de la interfaz. Se aplican en vivo, sin reiniciar.</summary>
+public static class ThemeManager
+{
+    private static Swatch? _ofGame;
+    private static string? _gameCover;
+    private static (ThemeTone, Swatch, BackdropStyle)? _applied;
+
+    public static Palette Palette { get; private set; } = null!;
+    /// <summary>Portada del juego elegido reducida a unos píxeles: ampliada queda desenfocada sin ningún filtro costoso.</summary>
+    public static BitmapSource? TinyCover { get; private set; }
+    public static event Action? Changed;
+
+    public static void Start()
+    {
+        Apply();
+        App.Host.Settings.Changed += () => Application.Current?.Dispatcher.BeginInvoke(() => { Apply(); _ = FollowGameAsync(); });
+        App.Host.Activity.Changed += () => Application.Current?.Dispatcher.BeginInvoke(() => _ = FollowGameAsync());
+        SystemEvents.UserPreferenceChanged += (_, e) => { if (e.Category == UserPreferenceCategory.General) Application.Current?.Dispatcher.BeginInvoke(Apply); };
+        _ = FollowGameAsync();
+    }
+
+    public static Swatch Current(AppSettings s) => s.ThemeColor switch
+    {
+        Swatch.OfGame => _ofGame ?? Swatch.All[0],
+        Swatch.Custom => Swatch.FromHue(s.CustomHue),
+        _ => Swatch.Find(s.ThemeColor)
+    };
+
+    private static ThemeTone SystemTone() =>
+        Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 0) is 1 ? ThemeTone.Light : ThemeTone.Dark;
+
+    private static void Apply()
+    {
+        var s = App.Host.Settings.Current;
+        var tone = s.Tone == ThemeTone.System ? SystemTone() : s.Tone;
+        var swatch = Current(s);
+        if (_applied == (tone, swatch, s.Backdrop)) return;
+        _applied = (tone, swatch, s.Backdrop);
+        var p = Palette = Palette.Create(tone, swatch);
+        var app = Application.Current;
+        var mode = p.IsLight ? ThemeMode.Light : ThemeMode.Dark;
+        if (app.ThemeMode != mode) app.ThemeMode = mode;
+        void Set(string key, Rgb c, double alpha = 1) => app.Resources[key] = Frozen(new SolidColorBrush(ToColor(c, alpha)));
+        Set("Bg", p.Bg); Set("Surface", p.Surface); Set("Raised", p.Raised); Set("Hover", p.Hover); Set("Line", p.Line);
+        Set("Text", p.Text); Set("Muted", p.Muted); Set("Accent", p.Accent); Set("AccentHover", p.AccentHover); Set("OnAccent", p.OnAccent);
+        Set("AccentText", p.AccentText); Set("AccentSoft", p.AccentSoft); Set("Good", p.Good); Set("Warn", p.Warn); Set("Bad", p.Bad); Set("WarnSoft", p.WarnSoft);
+        Set("Sidebar", p.Surface, s.Backdrop == BackdropStyle.Plain ? 1 : 0.82);
+        // Casillas, deslizadores y listas de Windows usan el mismo color.
+        foreach (var key in new[] { SystemColors.AccentColorKey, SystemColors.AccentColorLight1Key, SystemColors.AccentColorLight2Key, SystemColors.AccentColorLight3Key, SystemColors.AccentColorDark1Key, SystemColors.AccentColorDark2Key, SystemColors.AccentColorDark3Key })
+            app.Resources[key] = ToColor(p.AccentText);
+        // Las casillas ya creadas no siguen a los colores anteriores.
+        foreach (var state in new[] { "", "PointerOver", "Pressed" })
+        {
+            Set("CheckBoxCheckBackgroundFillChecked" + state, state == "" ? p.Accent : p.AccentHover);
+            Set("CheckBoxCheckBackgroundStrokeChecked" + state, state == "" ? p.Accent : p.AccentHover);
+        }
+        Set("CheckBoxCheckGlyphForeground", p.OnAccent); Set("CheckBoxCheckGlyphForegroundPressed", p.OnAccent);
+        app.Resources["AccentGradient"] = Frozen(new LinearGradientBrush(ToColor(p.Accent), ToColor(p.Second), 0));
+        app.Resources["GlowA"] = Glow(p.Accent, new Point(0.85, 0), 0.18);
+        app.Resources["GlowB"] = Glow(p.Second, new Point(0.15, 1), 0.13);
+        Changed?.Invoke();
+    }
+
+    private static Brush Glow(Rgb c, Point center, double alpha) =>
+        Frozen(new RadialGradientBrush(ToColor(c, alpha), ToColor(c, 0)) { Center = center, GradientOrigin = center, RadiusX = 0.75, RadiusY = 0.75 });
+
+    public static Color ToColor(Rgb c, double alpha = 1) => Color.FromArgb((byte)(alpha * 255), c.R, c.G, c.B);
+    private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
+
+    /// <summary>Lee la portada solo si algún ajuste la usa y solo cuando cambia de juego.</summary>
+    private static async Task FollowGameAsync()
+    {
+        try
+        {
+            if (App.Host.Settings.Current is { Backdrop: not BackdropStyle.Cover, ThemeColor: not Swatch.OfGame }) return;
+            var game = App.Host.Activity.Game;
+            var url = App.Host.Activity.PublishedCover ?? game?.CoverUrl;
+            if (url == _gameCover) return;
+            _gameCover = url;
+            var file = await App.Host.Covers.GetAsync(url);
+            if (url != _gameCover) return;
+            var (tiny, swatch) = file is null ? (null, null) : await Task.Run(() => Read(file));
+            if (url != _gameCover) return;
+            (TinyCover, _ofGame) = (tiny, swatch);
+            Apply();
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { Log.Warn("Color del juego: " + ex.Message); }
+    }
+
+    private static (BitmapSource, Swatch?) Read(string file)
+    {
+        var b = new BitmapImage();
+        b.BeginInit();
+        b.CacheOption = BitmapCacheOption.OnLoad;
+        b.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+        b.DecodePixelWidth = 32;
+        b.UriSource = new Uri(file);
+        b.EndInit();
+        var flat = new FormatConvertedBitmap(b, PixelFormats.Bgr32, null, 0);
+        flat.Freeze();
+        var data = new byte[flat.PixelWidth * flat.PixelHeight * 4];
+        flat.CopyPixels(data, flat.PixelWidth * 4, 0);
+        var swatch = Swatch.FromPixels(Enumerable.Range(0, data.Length / 4).Select(i => new Rgb(data[i * 4 + 2], data[i * 4 + 1], data[i * 4])));
+        var (w, h) = (flat.PixelWidth, flat.PixelHeight);
+        for (var pass = 0; pass < 3; pass++) data = Soften(data, w, h);
+        var soft = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, data, w * 4);
+        soft.Freeze();
+        return (soft, swatch);
+    }
+
+    /// <summary>Media de cada píxel con sus vecinos. Son mil píxeles: cuesta microsegundos y se hace una vez por juego.</summary>
+    private static byte[] Soften(byte[] from, int w, int h)
+    {
+        var to = new byte[from.Length];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                for (var c = 0; c < 3; c++)
+                {
+                    var (sum, n) = (0, 0);
+                    for (var j = Math.Max(0, y - 2); j <= Math.Min(h - 1, y + 2); j++)
+                        for (var i = Math.Max(0, x - 2); i <= Math.Min(w - 1, x + 2); i++) { sum += from[(j * w + i) * 4 + c]; n++; }
+                    to[(y * w + x) * 4 + c] = (byte)(sum / n);
+                }
+        return to;
+    }
+}

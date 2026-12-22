@@ -1,0 +1,336 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Switch2Presence.Core.Appearance;
+using Switch2Presence.Core.Capture;
+using Switch2Presence.Core.Covers;
+using Switch2Presence.Core.Discord;
+using Switch2Presence.Core.Infrastructure;
+using Switch2Presence.Core.Remote;
+
+namespace Switch2Presence.App.Views;
+
+public partial class SettingsPage : UserControl, IPage
+{
+    private bool _loading = true;
+    private bool _busy;
+    private string _deviceKey = "\0";
+    /// <summary>Se recuerda mientras la aplicación siga abierta.</summary>
+    private static int _section;
+
+    public SettingsPage()
+    {
+        InitializeComponent();
+        (string Icon, string Title, string Note, StackPanel Panel)[] sections =
+        [
+            ("\uE790", "Apariencia", "Tema, colores, fondo y animaciones. Los cambios se ven al momento.", SecLook),
+            ("\uE8BD", "Discord", "La conexión y lo que ven tus amigos.", SecDiscord),
+            ("\uE8EA", "Móvil", "Usa la app de Android como mando a distancia.", SecPhone),
+            ("\uE7F4", "Capturadora", "Opcional. Todo lo demás funciona igual sin ella.", SecCapture),
+            ("\uE7E8", "Inicio y ventana", "Cómo arranca y qué hace al cerrarla.", SecStart),
+            ("\uE8F1", "Biblioteca", "Juegos nuevos y espacio en disco.", SecLibrary),
+            ("\uE946", "Acerca de", "Versión, autor y datos.", SecAbout)
+        ];
+        for (var i = 0; i < sections.Length; i++)
+        {
+            var (index, x) = (i, sections[i]);
+            x.Panel.Visibility = Visibility.Collapsed;
+            var item = new RadioButton { Tag = x.Icon, Content = x.Title, GroupName = "seccion", Style = (Style)FindResource("Nav") };
+            item.Checked += (_, _) =>
+            {
+                _section = index;
+                foreach (var other in sections) other.Panel.Visibility = other.Panel == x.Panel ? Visibility.Visible : Visibility.Collapsed;
+                (SectionTitle.Text, SectionNote.Text) = (x.Title, x.Note);
+                Scroll.ScrollToTop();
+                if (!_loading) Motion.Enter(Root, 10);
+            };
+            Categories.Children.Add(item);
+        }
+        ((RadioButton)Categories.Children[_section]).IsChecked = true;
+        SizeChanged += (_, _) => Adapt();
+        Fill();
+        _loading = false;
+        Loaded += (_, _) => Host.Remote.Changed += OnRemote;
+        Unloaded += (_, _) => Host.Remote.Changed -= OnRemote;
+    }
+
+    private static AppHost Host => App.Host;
+
+    /// <summary>Categorías a la izquierda si hay sitio; si no, arriba en una fila que se parte.</summary>
+    private void Adapt()
+    {
+        var narrow = ActualWidth < 740;
+        var low = ActualHeight < 560;
+        var pad = ActualWidth < 620 ? 20 : 32;
+        ListPanel.Margin = new Thickness(pad, low ? 16 : 28, narrow ? pad : 0, 0);
+        Header.Margin = new Thickness(0, 0, 0, low ? 10 : 16);
+        Header.Visibility = narrow && low ? Visibility.Collapsed : Visibility.Visible;
+        Categories.Width = narrow ? double.NaN : 200;
+        ListColumn.Width = narrow ? new GridLength(0) : GridLength.Auto;
+        Grid.SetColumnSpan(ListPanel, narrow ? 2 : 1);
+        Grid.SetRowSpan(ListPanel, narrow ? 1 : 2);
+        Grid.SetRow(Scroll, narrow ? 1 : 0);
+        Grid.SetRowSpan(Scroll, narrow ? 1 : 2);
+        Root.Margin = narrow ? new Thickness(pad, 8, pad, 10) : new Thickness(28, low ? 16 : 28, 32, 14);
+        SectionTitle.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        var style = (Style)FindResource(narrow ? "Chip" : "Nav");
+        foreach (RadioButton item in Categories.Children) { if (item.Style != style) item.Style = style; item.Width = narrow ? double.NaN : 200; }
+    }
+
+    private void Fill()
+    {
+        var s = Host.Settings.Current;
+        GameAsTitle.IsChecked = s.TitleMode == TitleMode.Automatic;
+        PlatformText.Text = s.PlatformText;
+        SmallImage.Text = s.SmallImage;
+        SmallNote.Text = SmallHelp;
+        (ModeAuto.IsChecked, ModeManual.IsChecked) = (s.CaptureEnabled, !s.CaptureEnabled);
+        StopOnLost.IsChecked = s.StopOnSignalLost;
+        ResumeOnReturn.IsChecked = s.OnSignalReturn == SignalReturnAction.ResumeAutomatically;
+        LostDelay.Text = s.SignalLostDelaySeconds.ToString();
+        ProbeInterval.Text = s.ProbeIntervalSeconds.ToString();
+        StartWithWindows.IsChecked = AutoStart.IsEnabled;
+        RemoteOn.IsChecked = s.RemoteEnabled;
+        Tray.IsChecked = s.MinimizeToTray;
+        ResumeLast.IsChecked = s.ResumeLastGameOnStart;
+        AutoCatalog.IsChecked = s.AutoUpdateCatalog;
+        CacheLimit.Text = s.CoverCacheLimitMb.ToString();
+        Animate.IsChecked = s.Animations;
+        FillLook(s);
+        AboutNote.Text = $"Versión {typeof(App).Assembly.GetName().Version?.ToString(3)}. Aplicación no oficial, sin relación con Nintendo ni Discord. Nombres y portadas: Nintendo.";
+        ShowCache();
+        ShowCatalog();
+    }
+
+    private static void Tint(TextBlock t, string brush) => t.SetResourceReference(TextBlock.ForegroundProperty, brush);
+
+    /// <summary>Cada opción se aplica al pulsarla, para verla en el momento.</summary>
+    private void FillLook(AppSettings s)
+    {
+        void Chips<T>(Panel panel, T current, Action<AppSettings, T> set, params (string Text, T Value)[] options)
+        {
+            foreach (var (text, value) in options)
+            {
+                var chip = new RadioButton { Content = text, Style = (Style)FindResource("Chip"), GroupName = panel.Name, IsChecked = Equals(value, current) };
+                chip.SetResourceReference(BackgroundProperty, "Raised");
+                chip.Checked += (_, _) => { Host.Settings.Update(x => set(x, value)); ShowLook(); };
+                panel.Children.Add(chip);
+            }
+        }
+        Chips(Tones, s.Tone, (x, v) => x.Tone = v, ("Según Windows", ThemeTone.System), ("Claro", ThemeTone.Light), ("Oscuro", ThemeTone.Dark), ("Negro", ThemeTone.Black));
+        foreach (var w in Swatch.All)
+        {
+            var dot = new RadioButton { Style = (Style)FindResource("Dot"), GroupName = "color", ToolTip = w.Name, IsChecked = s.ThemeColor == w.Id, Background = new LinearGradientBrush(ThemeManager.ToColor(w.Main), ThemeManager.ToColor(w.Second), 45) };
+            System.Windows.Automation.AutomationProperties.SetName(dot, w.Name);
+            dot.Checked += (_, _) => { Host.Settings.Update(x => x.ThemeColor = w.Id); ShowLook(); };
+            (w.FromGames ? Games : Plain).Children.Add(dot);
+        }
+        foreach (var (text, id) in new[] { ("Color del juego", Swatch.OfGame), ("A tu gusto", Swatch.Custom) })
+        {
+            var chip = new RadioButton { Content = text, Style = (Style)FindResource("Chip"), GroupName = "color", IsChecked = s.ThemeColor == id };
+            chip.SetResourceReference(BackgroundProperty, "Raised");
+            chip.Checked += (_, _) => { Host.Settings.Update(x => x.ThemeColor = id); ShowLook(); };
+            Special.Children.Add(chip);
+        }
+        Chips(Backdrops, s.Backdrop, (x, v) => x.Backdrop = v, ("Liso", BackdropStyle.Plain), ("Degradado", BackdropStyle.Gradient), ("Portada del juego", BackdropStyle.Cover));
+        Chips(Scales, s.CoverScale, (x, v) => x.CoverScale = v, ("Pequeñas", CoverScale.Small), ("Medianas", CoverScale.Medium), ("Grandes", CoverScale.Large));
+        Hue.Value = s.CustomHue;
+        _hue.Tick += (_, _) => { _hue.Stop(); Host.Settings.Update(x => x.CustomHue = (int)Hue.Value); };
+        ShowLook();
+    }
+
+    private void ShowLook()
+    {
+        var id = Host.Settings.Current.ThemeColor;
+        HuePanel.Visibility = id == Swatch.Custom ? Visibility.Visible : Visibility.Collapsed;
+        ColorNote.Text = id switch { Swatch.OfGame => "Cambia solo con la portada del juego que elijas.", Swatch.Custom => "Mueve el tono hasta que te guste.", _ => $"Elegido: {Swatch.Find(id).Name}." };
+    }
+
+    private readonly System.Windows.Threading.DispatcherTimer _hue = new() { Interval = TimeSpan.FromMilliseconds(120) };
+    private void OnHue(object s, RoutedPropertyChangedEventArgs<double> e) { if (!_loading) { _hue.Stop(); _hue.Start(); } }
+    private const string SmallHelp = "Dirección https de una imagen. Aparece en la esquina de la portada.";
+    private void OpenAuthor(object s, RoutedEventArgs e) => MainWindow.OpenAuthor();
+
+    public void Tick() { }
+
+    public void Refresh()
+    {
+        var info = StatusText.Discord(Host.Discord);
+        (DiscordNote.Text, DiscordNote.Foreground) = ($"{info.Title}. {info.Detail}", info.Color);
+
+        OwnApp.Visibility = Host.Settings.Current.DiscordApplicationId.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        ShowRemote();
+
+        var c = Host.Capture;
+        var mode = StatusText.Mode(c);
+        ModeNote.Text = $"Ahora: {mode.Title.ToLowerInvariant()}. {mode.Detail}";
+        CardPanel.Visibility = Host.Settings.Current.CaptureEnabled ? Visibility.Visible : Visibility.Collapsed;
+        var key = string.Join('|', c.Devices.Select(d => d.Path)) + "#" + c.Selected?.Path;
+        if (key != _deviceKey)
+        {
+            _deviceKey = key;
+            _loading = true;
+            DeviceBox.Items.Clear();
+            foreach (var d in c.Devices) DeviceBox.Items.Add(new ComboBoxItem { Tag = d, Content = d.IsCaptureCard ? d.DisplayName : $"{d.DisplayName} (no parece una capturadora)" });
+            DeviceBox.SelectedItem = DeviceBox.Items.Cast<ComboBoxItem>().FirstOrDefault(i => ((CaptureDevice)i.Tag).Path == c.Selected?.Path);
+            Formats.Visibility = Visibility.Collapsed;
+            _loading = false;
+        }
+        var signal = StatusText.Signal(c);
+        var profile = c.Selected is { } dev ? c.ProfileFor(dev) : null;
+        DeviceNote.Text = c.Selected is null
+            ? c.Devices.Count == 0 ? "No hay ninguna conectada. Si conectas una por USB, se detectará sola." : "No se ha elegido ninguna. Las cámaras web nunca se abren si no las eliges tú."
+            : $"{signal.Title}. {signal.Detail} " + (profile is null ? "Sin calibrar." : $"Calibrada el {profile.CalibratedUtc.ToLocalTime():d}: {Describe(profile.Criterion)}");
+        CalibrateButton.IsEnabled = FormatsButton.IsEnabled = c.Selected is not null && !_busy;
+        ForgetButton.Visibility = profile is null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    public static string Describe(SignalCriterion c) => c switch
+    {
+        SignalCriterion.FramesStop => "deja de enviar vídeo cuando no hay señal.",
+        SignalCriterion.FormatsChange => "cambia sus formatos cuando no hay señal.",
+        SignalCriterion.CompressedSize => "envía una pantalla fija reconocible por su tamaño cuando no hay señal.",
+        _ => "se comporta igual con y sin señal, así que no se puede detectar."
+    };
+
+    private void OnChange(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        int Number(TextBox box, int min, int max, int current)
+        {
+            var value = int.TryParse(box.Text, out var n) ? Math.Clamp(n, min, max) : current;
+            box.Text = value.ToString();
+            return value;
+        }
+        var small = SmallImage.Text.Trim();
+        var smallOk = small.Length == 0 || !small.Contains(':') || CoverCache.ValidateUrl(small).Ok;
+        SmallNote.Text = smallOk ? SmallHelp : "No se ha guardado: " + CoverCache.ValidateUrl(small).Problem;
+        Tint(SmallNote, smallOk ? "Muted" : "Bad");
+        if (string.IsNullOrWhiteSpace(PlatformText.Text)) PlatformText.Text = "Jugando en Nintendo Switch 2";
+        Host.Settings.Update(s =>
+        {
+            s.TitleMode = GameAsTitle.IsChecked == true ? TitleMode.Automatic : TitleMode.Compatible;
+            s.PlatformText = PlatformText.Text.Trim();
+            if (smallOk) s.SmallImage = small;
+            s.CaptureEnabled = ModeAuto.IsChecked == true;
+            s.StopOnSignalLost = StopOnLost.IsChecked == true;
+            s.OnSignalReturn = ResumeOnReturn.IsChecked == true ? SignalReturnAction.ResumeAutomatically : SignalReturnAction.DoNothing;
+            s.SignalLostDelaySeconds = Number(LostDelay, 5, 3600, s.SignalLostDelaySeconds);
+            s.ProbeIntervalSeconds = Number(ProbeInterval, 5, 600, s.ProbeIntervalSeconds);
+            s.RemoteEnabled = RemoteOn.IsChecked == true;
+            s.MinimizeToTray = Tray.IsChecked == true;
+            s.ResumeLastGameOnStart = ResumeLast.IsChecked == true;
+            s.AutoUpdateCatalog = AutoCatalog.IsChecked == true;
+            s.Animations = Animate.IsChecked == true;
+            s.CoverCacheLimitMb = Number(CacheLimit, 50, 20000, s.CoverCacheLimitMb);
+        });
+        Refresh();
+    }
+
+    private void ResetDiscord(object s, RoutedEventArgs e) { Host.Settings.Update(x => x.DiscordApplicationId = ""); Refresh(); }
+
+    private void OnRemote() => Dispatcher.BeginInvoke(ShowRemote);
+
+    private void ShowRemote()
+    {
+        var r = Host.Remote;
+        RemotePanel.Visibility = Host.Settings.Current.RemoteEnabled ? Visibility.Visible : Visibility.Collapsed;
+        PairButton.IsEnabled = r.IsRunning;
+        RemoteNote.Text = r.Error ?? (r.IsRunning ? "Activo en tu red local." : "Iniciando…");
+        Tint(RemoteNote, r.Error is null ? "Muted" : "Bad");
+        Devices.Children.Clear();
+        var connected = r.ConnectedDevices;
+        foreach (var d in Host.Settings.Current.RemoteDevices)
+        {
+            var remove = new Button { Content = "Desvincular", Style = (Style)FindResource("BtnGhost"), Padding = new Thickness(10, 4, 10, 4) };
+            System.Windows.Automation.AutomationProperties.SetName(remove, "Desvincular " + d.Name);
+            remove.Click += (_, _) => r.Unpair(d.Id);
+            DockPanel.SetDock(remove, Dock.Right);
+            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            row.Children.Add(remove);
+            row.Children.Add(new TextBlock { Text = d.Name + (connected.Contains(d.Id) ? ", conectado" : $", vinculado el {d.PairedUtc.ToLocalTime():d}"), Style = (Style)FindResource("Body"), VerticalAlignment = VerticalAlignment.Center });
+            Devices.Children.Add(row);
+        }
+    }
+
+    private void Pair(object s, RoutedEventArgs e)
+    {
+        if (Host.Remote.IsRunning) new PairDialog { Owner = Window.GetWindow(this) }.ShowDialog();
+    }
+
+    /// <summary>Regla solo para este programa y solo para la red local. La autoriza el usuario en el aviso de Windows.</summary>
+    private async void AllowFirewall(object s, RoutedEventArgs e)
+    {
+        const string Rule = "LinkPulse (red local)", OldRule = "Switch 2 Discord Presence (red local)";
+        var command = $"/c netsh advfirewall firewall delete rule name=\"{OldRule}\" & netsh advfirewall firewall delete rule name=\"{Rule}\" & netsh advfirewall firewall add rule name=\"{Rule}\" dir=in action=allow program=\"{Environment.ProcessPath}\" remoteip=localsubnet profile=any enable=yes";
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo("cmd.exe", command) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden })!;
+            await p.WaitForExitAsync();
+            RemoteNote.Text = p.ExitCode == 0 ? "Permitido en el cortafuegos para tu red local." : "Windows no pudo crear la regla del cortafuegos.";
+            Tint(RemoteNote, p.ExitCode == 0 ? "Good" : "Bad");
+        }
+        catch (System.ComponentModel.Win32Exception) { } // El usuario canceló el aviso de Windows.
+    }
+
+    private void OnAutoStart(object s, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        try { AutoStart.Set(StartWithWindows.IsChecked == true); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or System.IO.IOException)
+        {
+            Log.Error("Inicio con Windows", ex);
+            _loading = true;
+            StartWithWindows.IsChecked = AutoStart.IsEnabled;
+            _loading = false;
+            MessageBox.Show(Window.GetWindow(this)!, "Windows no permitió cambiar el inicio automático.\n\n" + ex.Message, "Inicio con Windows");
+        }
+    }
+
+    private void OnDevice(object s, SelectionChangedEventArgs e)
+    {
+        if (!_loading && DeviceBox.SelectedItem is ComboBoxItem { Tag: CaptureDevice d }) Host.Capture.Select(d);
+    }
+
+    private void Calibrate(object s, RoutedEventArgs e) { new CalibrationDialog { Owner = Window.GetWindow(this) }.ShowDialog(); Refresh(); }
+    private void Forget(object s, RoutedEventArgs e) { Host.Capture.ForgetCalibration(); Refresh(); }
+
+    private async void ShowFormats(object s, RoutedEventArgs e)
+    {
+        if (Host.Capture.Selected is not { } d) return;
+        _busy = true;
+        Refresh();
+        Formats.Visibility = Visibility.Visible;
+        Formats.Text = "Consultando el dispositivo…";
+        try
+        {
+            var formats = await Task.Run(() => SignalProbe.GetFormats(d.Path));
+            Formats.Text = $"{d.DisplayName}, VID {d.Vid} PID {d.Pid}\nSe usará: {SignalProbe.ChooseLightest(formats)}\n\n" +
+                string.Join("\n", formats.GroupBy(f => f.Name).Select(g => $"{g.Key}: {string.Join(", ", g.Select(f => $"{f.Width}×{f.Height} a {f.Fps:0.##} Hz").Distinct())}"));
+        }
+        catch (Exception ex) { Formats.Text = SignalProbe.FromHResult(ex.HResult).Outcome == ProbeOutcome.InUse ? "Otro programa está usando la capturadora." : SignalProbe.Explain(ex.HResult); }
+        finally { _busy = false; Refresh(); }
+    }
+
+    private async void UpdateCatalog(object s, RoutedEventArgs e)
+    {
+        CatalogButton.IsEnabled = false;
+        try
+        {
+            var (added, _) = await Host.UpdateCatalogAsync(new Progress<string>(t => CatalogNote.Text = t));
+            ShowCatalog();
+            CatalogNote.Text = (added == 0 ? "No hay juegos nuevos. " : added == 1 ? "1 juego nuevo. " : $"{added} juegos nuevos. ") + CatalogNote.Text;
+        }
+        catch (Exception ex) { Log.Error("Actualizar catálogo", ex); CatalogNote.Text = "No se pudo actualizar; la biblioteca sigue igual. " + ex.Message; }
+        finally { CatalogButton.IsEnabled = true; }
+    }
+
+    private void ShowCatalog() => CatalogNote.Text = $"{Host.Library.Count:N0} juegos guardados en este equipo. Datos y portadas de la web de Nintendo Europa." +
+        (Host.Settings.Current.LastCatalogUpdateUtc is { } t ? $" Actualizado el {t.ToLocalTime():d}." : "");
+
+    private async void ShowCache() => CacheNote.Text = $"Ocupa {await Task.Run(Host.Covers.SizeBytes) / 1048576.0:0.0} MB.";
+    private async void ClearCache(object s, RoutedEventArgs e) { await Task.Run(Host.Covers.Clear); ShowCache(); }
+    private void OpenData(object s, RoutedEventArgs e) => Process.Start(new ProcessStartInfo(Host.Paths.Root) { UseShellExecute = true });
+}
