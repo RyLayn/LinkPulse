@@ -10,10 +10,10 @@ body:
     attributes: { label: App, options: [Windows, Android, Both / Ambas] }
     validations: { required: true }
   - type: input
-    attributes: { label: Version / Versión, placeholder: 1.6.1 }
+    attributes: { label: "Version / Versión", placeholder: "1.6.1" }
     validations: { required: true }
   - type: textarea
-    attributes: { label: What happened and what did you expect? / ¿Qué pasó y qué esperabas? }
+    attributes: { label: "What happened and what did you expect? / ¿Qué pasó y qué esperabas?" }
     validations: { required: true }
   - type: input
-    attributes: { label: Windows or Android version, and phone model / Versión de Windows o Android, y modelo del móvil }
+    attributes: { label: "Windows or Android version, and phone model / Versión de Windows o Android, y modelo del móvil" }
