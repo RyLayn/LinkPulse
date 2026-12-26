@@ -34,7 +34,7 @@ class PresenceService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "Partida en curso", NotificationManager.IMPORTANCE_LOW))
         when (intent?.action) {
             PAUSE -> hub.pauseLocal()
-            RESUME -> hub.resumeLocal()
+            RESUME -> { hub.resumeLocal(); hub.releasePc() }
             STOP -> hub.stopLocal()
             SAVE -> { hub.restore(); minute() }
             AGAIN -> hub.again()

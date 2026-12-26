@@ -4,7 +4,8 @@ public sealed record VideoFormat(string Name, int Width, int Height, double Fps,
 {
     /// <summary>Coste relativo de recibir el formato; MJPEG viaja comprimido y no se descomprime nunca.</summary>
     public double Cost => (double)Width * Height * Fps * (Name switch { "MJPEG" => 0.2, "NV12" or "I420" or "YV12" => 1.5, "YUY2" or "UYVY" => 2, "P010" or "RGB24" => 3, _ => 4 });
-    public override string ToString() => $"{Name} {Width}×{Height} @ {Fps:0.##} Hz";
+    /// <summary>También es la clave con la que se guarda: no depende del formato regional de Windows.</summary>
+    public override string ToString() => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Name} {Width}×{Height} @ {Fps:0.##} Hz");
 }
 
 public sealed record CaptureDevice(string Path, string Name, string? Manufacturer, string? Model, string? InstanceId, string? Vid, string? Pid,

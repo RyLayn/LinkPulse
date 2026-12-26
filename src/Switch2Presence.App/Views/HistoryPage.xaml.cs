@@ -81,7 +81,7 @@ public partial class HistoryPage : UserControl, IPage
                 $"{(g.Sessions == 1 ? "1 sesión" : $"{g.Sessions} sesiones")}, última el {g.LastPlayed.LocalDateTime.ToString("d MMM yyyy", Es)}",
                 PlayClock.Words(g.Total), g.Total.TotalSeconds / max, Visibility.Visible, Visibility.Collapsed))];
         }
-        else rows = [.. h.Sessions(Search.Text).Select(x => new Row(x.Id, x.Title, x.CoverUrl,
+        else rows = [.. h.Sessions(Search.Text, 20_000).Select(x => new Row(x.Id, x.Title, x.CoverUrl,
                 $"{(x.Platform == GamePlatform.Switch2 ? "Nintendo Switch 2" : "Nintendo Switch")}, {x.Started.LocalDateTime.ToString("ddd d MMM yyyy", Es)}, de {x.Started.LocalDateTime:HH:mm} a {x.Ended.LocalDateTime:HH:mm}",
                 PlayClock.Words(x.Duration), 0, Visibility.Collapsed, Visibility.Visible))];
         List.ItemsSource = rows;

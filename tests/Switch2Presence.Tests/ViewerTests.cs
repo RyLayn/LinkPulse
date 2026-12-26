@@ -403,6 +403,39 @@ public class ViewerTests
         time.Advance(TimeSpan.FromSeconds(9));
         await m.StepAsync(default);
         Assert.Equal(SignalState.NoSignal, m.State);
+        // Puede ser la resolución elegida: sin calibrar y sin haber visto imagen, no se da la consola por apagada.
+        var seen = new List<SignalTransition>();
+        m.Transition += seen.Add;
+        for (var i = 0; i < 5; i++) { time.Advance(TimeSpan.FromSeconds(60)); await m.StepAsync(default); }
+        Assert.Empty(seen);
+    }
+
+    [Fact]
+    public async Task La_vigilancia_no_se_duerme_mientras_se_abre_la_consola()
+    {
+        using var t = new TempFolder();
+        IReadOnlyList<CaptureDevice> connected = [];
+        await using var m = new CaptureMonitor(new SettingsStore(t.File("c.json")), () => connected, (_, _) => Task.FromResult(new ProbeResult(ProbeOutcome.NoFrames)));
+        m.Start();
+        await Wait.Until(() => m.State == SignalState.NoDevice);
+        connected = [CaptureEnumerator.Classify(@"\\?\usb#vid_1234&pid_0001&mi_00#1", "UGREEN 25173", null, null, @"USB\VID_1234&PID_0001&MI_00\1", true)];
+        var frames = false;
+        using var hold = await m.HoldAsync(() => frames); // El visor la abre antes de que Windows avise a la vigilancia.
+        await Task.Delay(300);
+        frames = true;
+        await Wait.Until(() => m.State == SignalState.Viewing);
+    }
+
+    [Fact]
+    public void La_resolucion_guardada_no_depende_del_formato_regional()
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+            Assert.EndsWith("@ 59.94 Hz", ViewerFormats.Key(F("NV12", 1920, 1080, 59.94)));
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
     }
 
     [Fact]
@@ -624,20 +657,38 @@ public class ViewerTests
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern nint CreateWindowExW(int e, string type, string? name, int style, int x, int y, int w, int h, nint parent, nint menu, nint instance, nint data);
     [DllImport("user32.dll")] private static extern bool DestroyWindow(nint window);
 
+    /// <summary>Ventana oculta en un hilo propio, como en la aplicación. Una creada en un hilo prestado desaparece cuando .NET lo retira.</summary>
+    private sealed class HiddenWindow : IDisposable
+    {
+        private readonly TaskCompletionSource<nint> _made = new();
+        private readonly ManualResetEventSlim _done = new();
+        private readonly Thread _thread;
+        public nint Handle => _made.Task.Result;
+        public HiddenWindow()
+        {
+            _thread = new Thread(() =>
+            {
+                var window = CreateWindowExW(0, "static", null, 0, 0, 0, 320, 240, 0, 0, 0, 0);
+                _made.SetResult(window);
+                _done.Wait();
+                DestroyWindow(window);
+            }) { IsBackground = true };
+            _thread.SetApartmentState(ApartmentState.STA); // Al esperar, .NET atiende los mensajes de la ventana.
+            _thread.Start();
+        }
+        public void Dispose() { _done.Set(); _thread.Join(); }
+    }
+
     private static async Task WithViewer(TempFolder t, Func<int, string?, bool, VideoStream> open, Func<ConsoleViewer, SettingsStore, Task> test)
     {
         var settings = new SettingsStore(t.File("c.json"));
         var device = CaptureEnumerator.Classify(@"\\?\usb#vid_1234&pid_0001&mi_00#1", "UGREEN 25173", null, null, @"USB\VID_1234&PID_0001&MI_00\1", true);
         await using var monitor = new CaptureMonitor(settings, () => [device], (_, _) => Task.FromResult(new ProbeResult(ProbeOutcome.NoFrames)));
-        var window = CreateWindowExW(0, "static", null, 0, 0, 0, 320, 240, 0, 0, 0, 0); // Oculta.
+        using var window = new HiddenWindow();
         var opened = 0;
-        try
-        {
-            await using var viewer = new ConsoleViewer(settings, monitor) { Enumerate = () => [device], OpenVideo = (_, format, hardware, _) => open(++opened, format, hardware) };
-            await viewer.OpenAsync(window);
-            await test(viewer, settings);
-        }
-        finally { DestroyWindow(window); }
+        await using var viewer = new ConsoleViewer(settings, monitor) { Enumerate = () => [device], OpenVideo = (_, format, hardware, _) => open(++opened, format, hardware) };
+        await viewer.OpenAsync(window.Handle);
+        await test(viewer, settings);
     }
 
     private static string Movie(TempFolder t) { var f = t.File("v.avi"); if (!File.Exists(f)) TestVideo.Write(f, "MJPG", 384, 256, 30, 600, _ => Convert.FromBase64String(Jpeg)); return f; }
@@ -676,6 +727,18 @@ public class ViewerTests
     }
 
     [Fact]
+    public async Task Encender_la_consola_despues_de_abrir_no_deja_fuera_a_la_grafica()
+    {
+        using var t = new TempFolder();
+        List<bool> hardware = [];
+        await WithViewer(t, (n, _, h) => { hardware.Add(h); var s = VideoStream.OpenFile(Movie(t), h); return n == 1 ? s.Silence(F("MJPEG", 384, 256, 30)) : s; }, async (v, _) =>
+        {
+            for (var i = 0; i < 900 && !(hardware.Count == 3 && v.Receiving); i++) await Task.Delay(20);
+            Assert.Equal([true, false, true], hardware);
+        });
+    }
+
+    [Fact]
     public async Task De_la_camara_se_puede_pasar_a_la_capturadora()
     {
         using var t = new TempFolder();
@@ -692,8 +755,8 @@ public class ViewerTests
             Enumerate = () => connected,
             OpenVideo = (path, _, hardware, _) => { opened.Add((path, hardware)); return path == "cam" && hardware ? throw new COMException("sin decodificador", unchecked((int)0xC00D5212)) : VideoStream.OpenFile(Movie(t), hardware); }
         };
-        var window = CreateWindowExW(0, "static", null, 0, 0, 0, 320, 240, 0, 0, 0, 0); // Oculta.
-        await viewer.OpenAsync(window);
+        using var window = new HiddenWindow();
+        await viewer.OpenAsync(window.Handle);
         Assert.Equal(camera, viewer.Device);
         monitor.SelectAutomatically();
         await viewer.RestartAsync();
@@ -705,7 +768,6 @@ public class ViewerTests
         Assert.Equal(ViewerState.Failed, viewer.State);
         Assert.Equal(3, opened.Count);
         await viewer.CloseAsync();
-        DestroyWindow(window);
     }
 
     [Fact]

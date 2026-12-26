@@ -102,9 +102,11 @@ public sealed class CaptureMonitor : IAsyncDisposable
             if (frames) _viewingSeen = true;
             else if (!_viewingSeen && _time.GetElapsedTime(_viewingSince) < OpeningTime) return;
             // Si el corte de imagen no demuestra nada en este modelo, tampoco se usa aquí para dar la consola por apagada.
-            var proof = ProfileFor(Selected)?.Criterion is null or SignalCriterion.FramesStop;
+            var criterion = ProfileFor(Selected)?.Criterion;
+            var proof = criterion is null or SignalCriterion.FramesStop;
             state = frames ? SignalState.Viewing : proof ? SignalState.NoSignal : SignalState.InUse;
-            if (!proof) judged = SignalState.InUse;
+            // Sin haber visto ninguna imagen puede ser la resolución elegida, y no la consola: no se detiene la partida por eso.
+            if (!proof || !frames && !_viewingSeen && criterion is null) judged = SignalState.InUse;
         }
         else if (Selected is null)
         {
@@ -223,10 +225,10 @@ public sealed class CaptureMonitor : IAsyncDisposable
                 retry = ex is not (DllNotFoundException or EntryPointNotFoundException);
                 Set(Selected is null ? SignalState.NoDevice : SignalState.Error, Selected);
             }
-            var idle = !_machine.IsConfirming && State is SignalState.Disabled or SignalState.NoDevice or SignalState.ChoiceRequired or SignalState.NotDetectable
-                || !_machine.IsConfirming && State == SignalState.DeviceDisconnected && Selected is null;
+            var idle = _viewing is null && (!_machine.IsConfirming && State is SignalState.Disabled or SignalState.NoDevice or SignalState.ChoiceRequired or SignalState.NotDetectable
+                || !_machine.IsConfirming && State == SignalState.DeviceDisconnected && Selected is null);
             // Sin nada que medir se espera al aviso de Windows; mientras se confirma una pérdida se comprueba más a menudo.
-            var wait = idle ? retry ? TimeSpan.FromMinutes(1) : Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_machine.IsConfirming ? Math.Min(5, _settings.Current.ProbeIntervalSeconds) : _settings.Current.ProbeIntervalSeconds);
+            var wait = idle ? retry ? TimeSpan.FromMinutes(1) : Timeout.InfiniteTimeSpan : _viewing is not null && !_viewingSeen ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(_machine.IsConfirming ? Math.Min(5, _settings.Current.ProbeIntervalSeconds) : _settings.Current.ProbeIntervalSeconds);
             try { await _wake.WaitAsync(wait, ct); }
             catch (OperationCanceledException) { break; }
         }

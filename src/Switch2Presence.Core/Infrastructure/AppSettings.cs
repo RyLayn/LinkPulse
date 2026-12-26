@@ -123,6 +123,7 @@ public sealed class SettingsStore
         Current.AutoStopHours = Math.Clamp(Current.AutoStopHours, 0, 48);
         Current.ViewerVolume = Math.Clamp(Current.ViewerVolume, 0, 100);
         Current.ViewerAudioDelay = Math.Clamp(Current.ViewerAudioDelay, 0, 300);
+        Current.ViewerFormat = (Current.ViewerFormat ?? "").Replace(',', '.'); // Hasta la 1.10.8 dependía del formato regional.
         Current.ViewerPicture = (Current.ViewerPicture ?? new()).Clean();
         Current.CustomHue = Math.Clamp(Current.CustomHue, 0, 359);
     }

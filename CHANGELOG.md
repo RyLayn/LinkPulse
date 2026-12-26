@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.10.9
+
+A full review of every window, option and function, on Windows and Android.
+
+- Fixed in the experimental Console page: turning the console on a few seconds after opening the page could leave compressed modes limited to 1080p 60 Hz until you restarted LinkPulse.
+- Fixed: choosing a resolution that gives no picture could stop your game when the capture card was not calibrated.
+- Fixed: signal checks could go to sleep if the capture card was plugged in while the Console page was waiting for it.
+- Fixed: changing the capture card in Settings now also changes the one you are watching, and "Ver formatos" no longer blames another program while you watch the console.
+- Fixed: a setting you were typing was lost if you closed the window right away. Enter also saves it now.
+- Fixed: a message written for one game could be published with the next one.
+- Fixed: "Detener" now works even if the session cannot be saved, for example with a full disk.
+- Fixed: turning off the new version notice now also hides the current one, on Windows and Android.
+- Fixed: "Iniciar con Windows" now follows the switch in Windows' Task Manager.
+- Fixed: a favorite or an edit made during a catalog update could disappear until the next start.
+- You can now remove the description of a game, and the history lists up to 20,000 sessions instead of 500.
+- Ctrl+4 now opens Console and Ctrl+5 opens Settings, in the same order as the menu.
+- The library's scroll bar is easier to grab.
+- Android: starting or resuming a game from Quick Settings or the notification now stops the one on the PC, so both never show at once.
+- Android: tapping the game you are already playing no longer restarts its time.
+- Android: resuming a game on the PC no longer gets it closed by an older one on the phone.
+- Android: disconnecting your account during a game now closes that connection right away.
+
 ## 1.10.8
 
 - **Compressed modes are much faster** in the experimental Console page: the picture is now decompressed by several processor threads at once instead of one. On the test laptop, compressed 4K went from 39 to 87-90 frames per second.

@@ -37,7 +37,7 @@ Abre **Biblioteca**, escribe el nombre y haz clic en la portada. Se publica al m
 - **DETENER ACTIVIDAD** la quita de Discord y guarda la sesión. **Pausar** la oculta y detiene el tiempo sin cerrar la sesión.
 - Al cerrar la ventana, sigue en la bandeja. Para salir del todo: clic derecho en el icono > **Cerrar**. Ese menú también tiene **Jugar a**, con tus últimos juegos.
 - **Si te olvidas de detenerla**, la partida se detiene sola tras 12 horas seguidas y te avisa. Se cambia en **Configuración > Inicio y ventana** y, en el móvil, en **Ajustes > Partidas**.
-- **Atajos en el PC**: Ctrl+1, 2, 3, 4 y 5 cambian de página y Ctrl+F busca un juego.
+- **Atajos en el PC**: Ctrl+1 a Ctrl+5 cambian de página, en el orden del menú, y Ctrl+F busca un juego.
 - **Historial** muestra los últimos siete días y el tiempo por juego. En el móvil, toca una partida para volver a jugar o eliminarla.
 
 ### Modo dock o portátil, jugadores y mensaje

@@ -29,6 +29,8 @@ internal sealed partial class CatalogJson : JsonSerializerContext;
 public sealed class GameLibrary(Database db)
 {
     private readonly Lock _gate = new();
+    /// <summary>Evita que una lectura completa, empezada antes, pise un cambio recién hecho.</summary>
+    private readonly Lock _reading = new();
     private Dictionary<string, Game> _games = [];
     private Game[] _sorted = [];
 
@@ -111,9 +113,8 @@ public sealed class GameLibrary(Database db)
 
     private void SaveFavorite(Game game, bool favorite, long at)
     {
-        game.IsFavorite = favorite;
-        using var c = db.Open();
-        Database.Execute(c, "UPDATE games SET favorite=$f, favorite_at=$at WHERE id=$id", ("$f", favorite ? 1 : 0), ("$at", at), ("$id", game.Id));
+        using (var c = db.Open()) Database.Execute(c, "UPDATE games SET favorite=$f, favorite_at=$at WHERE id=$id", ("$f", favorite ? 1 : 0), ("$at", at), ("$id", game.Id));
+        lock (_reading) { game.IsFavorite = favorite; if (Find(game.Id) is { } now) now.IsFavorite = favorite; }
     }
 
     /// <summary>Une los favoritos del móvil con los del PC: en cada juego gana el último cambio. Devuelve el resultado completo.</summary>
@@ -162,8 +163,8 @@ public sealed class GameLibrary(Database db)
         {
             var set = game.IsCustom
                 ? "title=$t, platform=$p, cover=$c, description=$d"
-                // En los juegos del catálogo solo se guarda lo que difiere del original. Portada vacía = quitada a propósito.
-                : "user_title=NULLIF($t,title), user_platform=NULLIF($p,platform), user_cover=CASE WHEN $c IS NULL AND cover IS NOT NULL THEN '' ELSE NULLIF($c,cover) END, user_description=NULLIF($d,description)";
+                // En los juegos del catálogo solo se guarda lo que difiere del original. Portada o descripción vacías = quitadas a propósito.
+                : "user_title=NULLIF($t,title), user_platform=NULLIF($p,platform), user_cover=CASE WHEN $c IS NULL AND cover IS NOT NULL THEN '' ELSE NULLIF($c,cover) END, user_description=CASE WHEN $d IS NULL AND description IS NOT NULL THEN '' ELSE NULLIF($d,description) END";
             Database.Execute(c, $"UPDATE games SET {set} WHERE id=$id", ("$id", game.Id), ("$t", title.Trim()),
                 ("$p", (int)platform), ("$c", NullIfEmpty(cover)), ("$d", NullIfEmpty(description)));
         }
@@ -279,20 +280,29 @@ public sealed class GameLibrary(Database db)
 
     private void Reload()
     {
-        var games = new Dictionary<string, Game>(22000);
-        using (var c = db.Open())
-        using (var cmd = Database.Command(c, Columns))
-        using (var r = cmd.ExecuteReader())
-            while (r.Read()) { var g = Read(r); games[g.Id] = g; }
-        var sorted = games.Values.ToArray();
-        Array.Sort(sorted, ByTitle);
-        lock (_gate) (_games, _sorted) = (games, sorted);
+        lock (_reading)
+        {
+            var games = new Dictionary<string, Game>(22000);
+            using (var c = db.Open())
+            using (var cmd = Database.Command(c, Columns))
+            using (var r = cmd.ExecuteReader())
+                while (r.Read()) { var g = Read(r); games[g.Id] = g; }
+            var sorted = games.Values.ToArray();
+            Array.Sort(sorted, ByTitle);
+            lock (_gate) (_games, _sorted) = (games, sorted);
+        }
         Loaded = true;
         Changed?.Invoke();
     }
 
     /// <summary>Tras cambiar un solo juego no hace falta volver a leer los 20.000.</summary>
     private void Reload(string id)
+    {
+        lock (_reading) Replace(id);
+        Changed?.Invoke();
+    }
+
+    private void Replace(string id)
     {
         Game? game = null;
         using (var c = db.Open())
@@ -313,7 +323,6 @@ public sealed class GameLibrary(Database db)
             }
             _sorted = [.. sorted];
         }
-        Changed?.Invoke();
     }
 
     private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();

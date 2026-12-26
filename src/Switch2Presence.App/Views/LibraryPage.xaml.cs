@@ -31,7 +31,7 @@ public partial class LibraryPage : UserControl, IPage
         foreach (var (text, filter) in FilterItems)
         {
             var chip = new RadioButton { Content = text, Style = (Style)FindResource("Chip"), GroupName = "filtro", IsChecked = filter == LibraryFilter.All };
-            chip.Checked += (_, _) => { _filter = filter; FilterBox.SelectedIndex = Filters.Children.IndexOf(chip); Reload(scrollToTop: true); };
+            chip.Checked += (_, _) => { _filter = filter; FilterBox.SelectedIndex = Filters.Children.IndexOf(chip); Sort.IsEnabled = filter is not (LibraryFilter.Recent or LibraryFilter.MostUsed or LibraryFilter.NewReleases or LibraryFilter.Upcoming); Reload(scrollToTop: true); }; // Esos cuatro ya tienen su propio orden.
             Filters.Children.Add(chip);
             FilterBox.Items.Add(new ComboBoxItem { Content = text });
         }

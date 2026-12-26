@@ -76,7 +76,8 @@ object DiscordDirect {
             pump?.cancel()
             farewell?.cancel() // Si aún no se había cerrado, se aprovecha la conexión.
             if (usesAccount) { waiting = false; pump = scope.launch { keepAccount(context.applicationContext) } }
-            else { send?.invoke(); pump = scope.launch { keepAlive() } }
+            // Sin cuenta, Discord solo recibe la partida por su app cuando la conexión de la cuenta ya está cerrada.
+            else { if (this.link != 0) disconnect(); pump = scope.launch { settle(); send?.invoke(); keepAlive() } }
         }.onFailure { state.value = State.FAILED; Log.e("S2DP", "Discord", it) }
     }
 

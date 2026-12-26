@@ -31,6 +31,8 @@ public sealed class ConsoleViewer : IAsyncDisposable
     private double _fps;
     /// <summary>La tarjeta gráfica no pudo con el vídeo de esta capturadora: se usa el procesador hasta cerrar LinkPulse.</summary>
     private bool _software;
+    /// <summary>Se pasó al procesador solo porque no llegaba imagen. Puede que la consola estuviera apagada: al llegar la primera, se vuelve a probar la gráfica una vez.</summary>
+    private bool _guess, _retried;
     private bool _stallTried;
     /// <summary>Puntos por segundo que aguanta este equipo. Se aprende si no da abasto y solo cuenta al elegir el formato solo.</summary>
     private double _limit = double.MaxValue;
@@ -92,7 +94,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
     public async Task OpenAsync(nint window)
     {
         await _gate.WaitAsync();
-        try { (_window, _wanted, _stallTried, _limit) = (window, true, false, double.MaxValue); await StartAsync(); }
+        try { (_window, _wanted, _stallTried, _limit) = (window, true, false, double.MaxValue); Forgive(); await StartAsync(); }
         finally { _gate.Release(); }
     }
 
@@ -107,9 +109,11 @@ public sealed class ConsoleViewer : IAsyncDisposable
     public async Task RestartAsync()
     {
         await _gate.WaitAsync();
-        try { if (_wanted) { await StopAsync(); _limit = double.MaxValue; await StartAsync(); } } // Pudo ser algo pasajero: se vuelve a probar el máximo.
+        try { if (_wanted) { await StopAsync(); _limit = double.MaxValue; Forgive(); await StartAsync(); } } // Pudo ser algo pasajero: se vuelve a probar el máximo.
         finally { _gate.Release(); }
     }
+
+    private void Forgive() { if (_guess) (_software, _guess) = (false, false); _retried = false; }
 
     /// <summary>Se eligió otra entrada o salida de sonido.</summary>
     public async Task RestartAudioAsync()
@@ -145,7 +149,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
             var before = Device?.Path;
             Device = CaptureEnumerator.Choose(devices, s.CaptureDevicePath);
             // Lo aprendido de un dispositivo no vale para otro: una cámara lenta no debe limitar a la capturadora.
-            if (Device is not null && Device.Path != before) (_software, _stallTried, _limit) = (false, false, double.MaxValue);
+            if (Device is not null && Device.Path != before) (_software, _guess, _retried, _stallTried, _limit) = (false, false, false, false, double.MaxValue);
             if (Device is null)
             {
                 _reopenAt = Environment.TickCount64 + 3000;
@@ -256,12 +260,20 @@ public sealed class ConsoleViewer : IAsyncDisposable
             _fps = (shown - _lastShown) / Stopwatch.GetElapsedTime(_lastTime, now).TotalSeconds;
             (_lastShown, _lastTime) = (shown, now);
             if (Receiving) _stallTried = false;
+            if (Receiving && _guess)
+            {
+                Log.Info("Ya llega imagen; se vuelve a probar la tarjeta gráfica.");
+                (_software, _guess, _retried) = (false, false, true);
+                await StopAsync();
+                await StartAsync(quiet: true);
+                return;
+            }
             var silent = Stopwatch.GetElapsedTime(stream.Received > 0 ? stream.LastArrival : stream.Opened).TotalSeconds;
             // Descomprimir con la tarjeta gráfica falla en algún equipo o capturadora: se repite con el procesador.
             if (stream.Hardware && !_software && !_stallTried && Format?.Name == "MJPEG" && stream.Failure != NotAnswering && (stream.Failure != 0 && SignalProbe.FromHResult(stream.Failure).Outcome == ProbeOutcome.Error || stream.Received == 0 && silent > 4))
             {
                 Log.Warn($"Sin imagen con la tarjeta gráfica (0x{stream.Failure:X8}); se prueba con el procesador.");
-                _software = true;
+                (_software, _guess) = (true, stream.Failure == 0 && !_retried);
                 await StopAsync();
                 await StartAsync();
                 return;
@@ -270,7 +282,6 @@ public sealed class ConsoleViewer : IAsyncDisposable
             {
                 // Al desenchufarla o volver de una suspensión, algunas dejan de enviar imagen sin avisar. Se reabre una sola vez.
                 _stallTried = true;
-                if (stream.Received == 0) _software = false; // Con la consola apagada tampoco llega nada: la gráfica no tenía la culpa.
                 await StopAsync();
                 await StartAsync();
                 return;
@@ -281,6 +292,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 Log.Warn($"La consola dejó de verse: 0x{hr:X8} {error?.Message}");
                 await StopAsync();
                 Fail(hr, null);
+                if (stream.Failure == 0) Set(ViewerState.Failed, $"Windows no pudo dibujar la imagen (0x{hr:X8}). Pulsa «Reintentar» y, si sigue igual, actualiza el controlador de tu tarjeta gráfica.");
                 // Un reinicio del controlador gráfico se resuelve abriendo de nuevo, pero sin insistir si vuelve a fallar.
                 if (error is not null && Environment.TickCount64 - _openedAt > 10000) _reopenAt = Environment.TickCount64;
                 return;

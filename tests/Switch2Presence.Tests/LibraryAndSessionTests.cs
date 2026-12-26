@@ -43,7 +43,11 @@ public class LibraryAndSessionTests
         lib.Import([Mk with { Publisher = "Otro" }], "2026-02-01");
         mk = lib.Find("n:1")!;
         Assert.Equal(("MK World", "https://ejemplo.com/x.png", true, true, "Otro"), (mk.Title, mk.CoverUrl, mk.IsFavorite, mk.IsEdited, mk.Publisher));
+        lib.SaveDescription(mk, "Original");
+        lib.Edit(mk, "MK World", GamePlatform.Switch2, null, "");
+        Assert.Equal("", lib.Find("n:1")!.Description); // Quitada a propósito: no vuelve sola.
         lib.RestoreOriginal(mk);
+        Assert.Equal("Original", lib.Find("n:1")!.Description);
         Assert.Equal("Mario Kart World", lib.Find("n:1")!.Title);
         lib.Edit(lib.Find("n:1")!, "Mario Kart World", GamePlatform.Switch2, "", null);
         Assert.Equal((null, null, true), (lib.Find("n:1")!.CoverUrl, lib.Find("n:1")!.AltCoverUrl, lib.Find("n:1")!.IsEdited)); // Portada quitada a propósito.

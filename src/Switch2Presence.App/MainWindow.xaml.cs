@@ -29,7 +29,7 @@ public partial class MainWindow : Window
         Place(h.Settings.Current.Window);
         if (h.Settings.Current.WindowMaximized) WindowState = WindowState.Maximized;
         SizeChanged += (_, _) => Adapt();
-        Closing += (_, _) => { _console?.Shut(); SavePlace(); };
+        Closing += (_, _) => { (Page.Content as SettingsPage)?.Commit(); _console?.Shut(); SavePlace(); };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplay;
         h.Discord.Changed += QueueRefresh;
         h.Activity.Changed += QueueRefresh;
@@ -74,8 +74,8 @@ public partial class MainWindow : Window
             System.Windows.Input.Key.D1 or System.Windows.Input.Key.NumPad1 => NavHome,
             System.Windows.Input.Key.D2 or System.Windows.Input.Key.NumPad2 or System.Windows.Input.Key.F => NavLibrary,
             System.Windows.Input.Key.D3 or System.Windows.Input.Key.NumPad3 => NavHistory,
-            System.Windows.Input.Key.D4 or System.Windows.Input.Key.NumPad4 => NavSettings,
-            System.Windows.Input.Key.D5 or System.Windows.Input.Key.NumPad5 => NavConsole,
+            System.Windows.Input.Key.D4 or System.Windows.Input.Key.NumPad4 => NavConsole,
+            System.Windows.Input.Key.D5 or System.Windows.Input.Key.NumPad5 => NavSettings,
             _ => null
         };
         if (page is null) return;

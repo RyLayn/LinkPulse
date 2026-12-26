@@ -27,6 +27,8 @@ internal sealed class VideoStream : IDisposable
     public int Failure => _receiver.Failure;
     /// <summary>Solo para pruebas: como si se desenchufara.</summary>
     internal void Fail(int hr) => _receiver.Failure = hr;
+    /// <summary>Solo para pruebas: abierta, pero sin que llegue nada, como con la consola apagada.</summary>
+    internal VideoStream Silence(VideoFormat format) { Format = format; _receiver.Mute(); return this; }
     public long Received => _receiver.Received;
     public long Skipped => _receiver.Skipped;
     /// <summary>Momento del último fotograma, en unidades de Stopwatch.</summary>
@@ -175,6 +177,8 @@ internal sealed class VideoStream : IDisposable
                 return (s, _arrival);
             }
         }
+
+        public void Mute() { lock (_gate) { _reader = null; (Received, LastArrival) = (0, 0); } }
 
         public int OnReadSample(int status, uint streamIndex, uint flags, long timestamp, nint sample)
         {

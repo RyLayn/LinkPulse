@@ -233,16 +233,16 @@ public sealed class RemoteServer : IAsyncDisposable
                 var name = ((string?)hello["name"])?.Trim() is { Length: > 0 } given ? given[..Math.Min(given.Length, 40)] : "Móvil Android";
                 var device = new PairedDevice(Guid.NewGuid().ToString("N"), name, Hash(token), DateTime.UtcNow);
                 _settings.Update(s => s.RemoteDevices = [.. s.RemoteDevices, device]);
-                client.DeviceId = device.Id;
                 Log.Info($"Móvil vinculado: {name}");
                 await client.SendAsync(new JsonObject { ["ok"] = true, ["token"] = token, ["pc"] = Environment.MachineName });
+                client.DeviceId = device.Id; // Después de responder: los avisos de estado no deben adelantarse a la respuesta.
                 return true;
             case "auth" when (string?)hello["token"] is { Length: > 0 and < 100 } presented:
                 var hash = Encoding.ASCII.GetBytes(Hash(presented));
                 if (_settings.Current.RemoteDevices.FirstOrDefault(d => CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(d.TokenHash), hash)) is { } known)
                 {
-                    client.DeviceId = known.Id;
                     await client.SendAsync(new JsonObject { ["ok"] = true, ["pc"] = Environment.MachineName });
+                    client.DeviceId = known.Id;
                     return true;
                 }
                 break;

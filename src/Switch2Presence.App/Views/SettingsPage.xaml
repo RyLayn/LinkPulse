@@ -140,7 +140,7 @@
           </StackPanel></Border>
           <Border><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="Atajos de teclado" Margin="0,0,0,4"/>
-            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0">Ctrl+1, 2, 3, 4 y 5: cambiar de página.<LineBreak/>Ctrl+F: buscar un juego.<LineBreak/>F11: consola a pantalla completa. M: silenciarla.</TextBlock>
+            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0">Ctrl+1 a Ctrl+5: cambiar de página, en el orden del menú.<LineBreak/>Ctrl+F: buscar un juego.<LineBreak/>F11: consola a pantalla completa. M: silenciarla.</TextBlock>
           </StackPanel></Border>
         </StackPanel>
         <StackPanel x:Name="SecLibrary">

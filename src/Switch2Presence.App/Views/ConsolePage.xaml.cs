@@ -217,12 +217,12 @@ public partial class ConsolePage : UserControl, IPage
             var n = seen[d.DisplayName] = seen.GetValueOrDefault(d.DisplayName) + 1;
             return new Choice(d.Path, d.DisplayName + (n > 1 ? $" ({n})" : "") + (d.IsCaptureCard ? "" : d.IsCamera ? " (cámara)" : " (no parece una capturadora)"));
         })];
-        items.Add(new(Automatic, devices.Count == 0 ? "Ningún dispositivo conectado" : "Buscar la capturadora"));
+        items.Add(new(Automatic, devices.Count == 0 ? "Ningún dispositivo conectado" : "Automático: buscar la capturadora"));
         _filling = true;
         try
         {
             if (!items.SequenceEqual(DeviceBox.Items.OfType<Choice>())) { DeviceBox.Items.Clear(); foreach (var i in items) DeviceBox.Items.Add(i); }
-            DeviceBox.SelectedItem = current is not null ? items.First(i => i.Id == current.Path) : devices.Count == 0 ? items[0] : null;
+            DeviceBox.SelectedItem = current is not null ? items.First(i => i.Id == current.Path) : items[^1];
         }
         finally { _filling = false; }
     }

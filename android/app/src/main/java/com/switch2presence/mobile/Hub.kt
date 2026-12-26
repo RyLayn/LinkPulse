@@ -59,6 +59,10 @@ class Hub(private val context: Context) {
     val pairing = MutableStateFlow<Pairing?>(null)
     private var uid = ""
     private var began = 0L
+    /** Cuándo se empezó o se reanudó por última vez aquí y en el PC. El cronómetro no sirve para compararlos: incluye lo jugado antes de una pausa. */
+    private var started = 0L
+    private var pcStarted = 0L
+    private var pcBefore: Playing? = null
     /** Tiempo jugado cuando el usuario tocó la partida por última vez. */
     private var touched = 0L
     /** Lo que la partida ya llevaba en el PC. Se ve en el cronómetro, pero el historial lo cuenta en la sesión del PC. */
@@ -67,6 +71,7 @@ class Hub(private val context: Context) {
     val record = MutableStateFlow<HistoryData?>(null)
     val newVersion = MutableStateFlow(store.latest?.takeIf { isNewer(it, BuildConfig.VERSION_NAME) })
     val dismissed = MutableStateFlow(store.dismissed)
+    val tellUpdates = MutableStateFlow(store.checkUpdates)
     val updateNote = MutableStateFlow<String?>(null)
     val limit = MutableStateFlow(store.limit)
 
@@ -81,9 +86,13 @@ class Hub(private val context: Context) {
         // Si el PC empieza una partida mientras el móvil publica otra, se queda la más reciente.
         scope.launch {
             pc.playing.collect { remote ->
+                val before = pcBefore
+                pcBefore = remote
+                if (remote?.status == Status.PLAYING && (before?.status != Status.PLAYING || before.game.id != remote.game.id)) pcStarted = if (before == null) remote.since else System.currentTimeMillis()
                 val mine = local.value ?: return@collect
-                if (busy.value || remote?.status != Status.PLAYING || mine.status != Status.PLAYING) return@collect
-                if (remote.since > mine.since) stopLocal() else runCatching { pc.ask("stop") }
+                if (busy.value || remote?.status != Status.PLAYING) return@collect
+                // Una partida en pausa aquí taparía la que de verdad se ve en el perfil.
+                if (mine.status == Status.PAUSED || pcStarted > started) stopLocal() else runCatching { pc.ask("stop") }
             }
         }
     }
@@ -110,7 +119,7 @@ class Hub(private val context: Context) {
                 if (received > 0) games.value = withContext(Dispatchers.Default) { merge(games.value.orEmpty(), store.updates.games()) }
             }.onSuccess {
                 val added = games.value.orEmpty().size - before.size
-                catalogNote.value = if (added > 0) "Se han añadido $added juegos nuevos." else "Tu lista está al día."
+                catalogNote.value = if (added == 1) "Se ha añadido 1 juego nuevo." else if (added > 1) "Se han añadido $added juegos nuevos." else "Tu lista está al día."
             }.onFailure { catalogNote.value = if (force) "No se pudo consultar la web de Nintendo. Comprueba tu conexión." else null }
             checking = false
         }
@@ -146,6 +155,8 @@ class Hub(private val context: Context) {
 
     fun dismissUpdate() { store.dismissed = newVersion.value; dismissed.value = newVersion.value }
 
+    fun setTellUpdates(on: Boolean) { tellUpdates.value = on; store.checkUpdates = on }
+
     fun setLimit(hours: Int) { limit.value = hours; store.limit = hours }
 
     fun setLook(l: Look) { look.value = l; store.look = l }
@@ -159,6 +170,7 @@ class Hub(private val context: Context) {
             stopLocal()
         } else {
             if (pc.playing.value?.status == Status.PLAYING) pc.ask("stop")
+            if (local.value?.let { it.status == Status.PLAYING && it.game.id == game.id } == true) return@act // Ya está en marcha: no se pierde el tiempo.
             startLocal(game)
         }
     }
@@ -213,13 +225,18 @@ class Hub(private val context: Context) {
     /** Desde los ajustes rápidos: sigue la partida en pausa o repite el último juego. El servicio ya está en marcha. */
     fun again() {
         if (restore()) resumeLocal() else store.last?.let { remember(it); startLocal(it, service = false) }
+        releasePc()
     }
+
+    /** Nunca publican los dos, tampoco si se empieza sin abrir la app. */
+    fun releasePc() { scope.launch { if (local.value?.status == Status.PLAYING) pc.release() } }
 
     private fun startLocal(game: Game, service: Boolean = true, carry: Long = 0) {
         closeSession()
         val now = System.currentTimeMillis()
         uid = UUID.randomUUID().toString()
         began = now
+        started = now
         touched = carry
         carried = carry
         store.last = game
@@ -238,7 +255,8 @@ class Hub(private val context: Context) {
 
     fun resumeLocal() {
         val p = local.value?.takeIf { it.status == Status.PAUSED } ?: return
-        local.value = p.copy(status = Status.PLAYING, since = System.currentTimeMillis() - p.elapsed)
+        started = System.currentTimeMillis()
+        local.value = p.copy(status = Status.PLAYING, since = started - p.elapsed)
         touched = p.elapsed
         publish()
         save()
@@ -271,7 +289,7 @@ class Hub(private val context: Context) {
     fun save() {
         val p = local.value ?: return
         store.saveSession(session(p), closed = false)
-        store.active = JSONObject().put("uid", uid).put("began", began).put("game", p.game.toJson()).put("status", p.status.name).put("since", p.since).put("elapsed", p.elapsed).put("touched", touched).put("carried", carried).put("saved", System.currentTimeMillis()).also { (p.detail ?: Detail()).write(it) }.toString()
+        store.active = JSONObject().put("uid", uid).put("began", began).put("game", p.game.toJson()).put("status", p.status.name).put("since", p.since).put("elapsed", p.elapsed).put("touched", touched).put("carried", carried).put("started", started).put("saved", System.currentTimeMillis()).also { (p.detail ?: Detail()).write(it) }.toString()
     }
 
     /** Recupera la partida si Android cerró la app. Con la pantalla apagada se guarda cada cuarto de hora, a veces más tarde: hasta 40 minutos se considera la misma. */
@@ -287,6 +305,7 @@ class Hub(private val context: Context) {
         began = o.getLong("began")
         touched = o.optLong("touched")
         carried = o.optLong("carried")
+        started = o.optLong("started", began)
         local.value = Playing(Source.PHONE, Status.valueOf(o.getString("status")), Game.fromJson(o.getJSONObject("game")), o.getLong("since"), o.getLong("elapsed"), detail = Detail.read(o) ?: Detail(store.consoleMode))
         store.closeInterrupted(uid)
         publish()

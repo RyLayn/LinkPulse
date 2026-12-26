@@ -25,7 +25,7 @@
       <ItemsControl x:Name="Rows" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
                     VirtualizingPanel.CacheLength="0.5" VirtualizingPanel.CacheLengthUnit="Page" ScrollViewer.CanContentScroll="True" SizeChanged="OnSize" Focusable="False">
         <ItemsControl.Template><ControlTemplate TargetType="ItemsControl">
-          <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" Focusable="False"><ItemsPresenter/></ScrollViewer>
+          <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" CanContentScroll="True" Focusable="False"><ScrollViewer.Resources><sys:Double xmlns:sys="clr-namespace:System;assembly=System.Runtime" x:Key="{x:Static SystemParameters.VerticalScrollBarButtonHeightKey}">96</sys:Double></ScrollViewer.Resources><ItemsPresenter/></ScrollViewer>
         </ControlTemplate></ItemsControl.Template>
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate><DataTemplate>

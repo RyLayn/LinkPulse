@@ -301,7 +301,9 @@ public sealed class ActivityController : IDisposable
     {
         if (_session is not { } id) return;
         _clock.Pause();
-        _history.Save(id, _time.GetUtcNow(), Own, closed: true);
+        // Un disco lleno no debe impedir detener la partida ni retirarla de Discord.
+        try { _history.Save(id, _time.GetUtcNow(), Own, closed: true); }
+        catch (Exception ex) { Log.Error("No se pudo guardar la sesión", ex); }
         _session = null;
         _autosave.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }

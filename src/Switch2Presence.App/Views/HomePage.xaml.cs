@@ -15,6 +15,8 @@ public partial class HomePage : UserControl, IPage
     private string? _recentKey, _favoritesKey;
     private (string?, ActivityStatus)? _playedKey;
     private string? _shownId;
+    /// <summary>Juego al que pertenece lo escrito en el mensaje.</summary>
+    private string? _noteGame;
     private bool _filling;
 
     public HomePage()
@@ -78,7 +80,7 @@ public partial class HomePage : UserControl, IPage
         var (playing, stopped) = (a.Status == ActivityStatus.Playing, a.Status == ActivityStatus.Stopped);
 
         SetupBanner.Visibility = Show(h.Discord.State == DiscordState.InvalidApplicationId);
-        UpdateBanner.Visibility = Show(h.NewVersion is { } v && v != h.Settings.Current.DismissedVersion);
+        UpdateBanner.Visibility = Show(h.Settings.Current.CheckUpdates && h.NewVersion is { } v && v != h.Settings.Current.DismissedVersion);
         UpdateTitle.Text = $"LinkPulse {h.NewVersion} ya está disponible";
         BannerButton.Visibility = Show(h.Settings.Current.DiscordApplicationId.Length > 0); // Solo ayuda a quien puso su propia aplicación.
         // Solo cuando hace falta: Discord cerrado y sin cuenta, o con el permiso caducado.
@@ -152,10 +154,11 @@ public partial class HomePage : UserControl, IPage
         (PreviewCover.Url, PreviewCover.AltUrl, PreviewCover.Title) = (h.Activity.PublishedCover, null, "");
         PreviewTitle.Text = game is null ? "Sin juego" : asName ? game.Title : h.Discord.LastResult?.ReturnedName ?? "Nintendo Switch";
         PreviewLine1.Text = asName ? h.Settings.Current.PlatformText : game?.Title;
-        PreviewLine2.Text = asName ? "" : h.Settings.Current.PlatformText;
+        // Sin el juego como título, Discord recibe el texto y el detalle en una sola línea.
+        PreviewLine2.Text = asName ? "" : h.Activity.DetailText is { } d ? $"{h.Settings.Current.PlatformText}, {char.ToLower(d[0])}{d[1..]}" : h.Settings.Current.PlatformText;
         PreviewLine2.Visibility = Show(!asName);
         PreviewLine3.Text = h.Activity.DetailText;
-        PreviewLine3.Visibility = Show(game is not null && h.Activity.DetailText is not null);
+        PreviewLine3.Visibility = Show(asName && game is not null && h.Activity.DetailText is not null);
         PreviewNote.Text = h.Activity.Status != ActivityStatus.Playing ? "Ahora mismo no se muestra nada en tu perfil."
             : h.Discord.Published is null ? h.Discord.State == DiscordState.DiscordNotRunning ? "Pendiente: abre Discord o conecta tu cuenta." : h.Discord.State == DiscordState.NotResponding ? "Pendiente: reinicia Discord o conecta tu cuenta." : "Pendiente: se publicará cuando Discord esté conectado."
             : h.Discord.LastResult is { CoverRegistered: true } ? "Publicado. Discord ha registrado la portada."
@@ -170,7 +173,10 @@ public partial class HomePage : UserControl, IPage
         _filling = true;
         foreach (RadioButton chip in Modes.Children) chip.IsChecked = (ConsoleMode)chip.Tag == d.Mode;
         Players.SelectedIndex = d.Players <= Players.Items.Count ? d.Players - 1 : -1;
-        if (!Message.IsKeyboardFocused) Message.Text = d.Note;
+        // El mensaje de un juego no debe pasar al siguiente, aunque el cursor siga en el cuadro.
+        var id = App.Host.Activity.Game?.Id;
+        if (!Message.IsKeyboardFocused || id != _noteGame) Message.Text = d.Note;
+        _noteGame = id;
         _filling = false;
     }
 
@@ -182,13 +188,13 @@ public partial class HomePage : UserControl, IPage
 
     private void OnPlayers(object s, SelectionChangedEventArgs e) { if (!_filling && Players.SelectedIndex >= 0) SetDetail(d => d with { Players = Players.SelectedIndex + 1 }); }
     // Al salir del cuadro o pulsar Intro: publicar cada letra agotaría el límite de Discord.
-    private void OnMessage(object s, RoutedEventArgs e) => SetDetail(d => d with { Note = Message.Text });
+    private void OnMessage(object s, RoutedEventArgs e) { if (_noteGame == App.Host.Activity.Game?.Id) SetDetail(d => d with { Note = Message.Text }); }
     private void OnMessageKey(object s, System.Windows.Input.KeyEventArgs e) { if (e.Key == System.Windows.Input.Key.Enter) OnMessage(s, e); }
 
     private async void LoadDescription(Game? game)
     {
         Description.Text = game?.Description ?? "";
-        Description.Visibility = Show(game?.Description is not null);
+        Description.Visibility = Show(!string.IsNullOrEmpty(game?.Description)); // Vacía: la quitó el usuario.
         if (game is null || game.Description is not null || game.IsCustom || _describedId == game.Id) return;
         _describedId = game.Id;
         try
@@ -205,9 +211,9 @@ public partial class HomePage : UserControl, IPage
 
     private StackPanel StatusView(string label, StatusInfo s)
     {
-        var title = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 2) };
+        var title = new DockPanel { Margin = new Thickness(0, 4, 0, 2) };
         title.Children.Add(new Ellipse { Width = 9, Height = 9, Fill = s.Color, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 1, 8, 0) });
-        title.Children.Add(new TextBlock { Text = s.Title, Style = (Style)FindResource("Body"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis });
+        title.Children.Add(new TextBlock { Text = s.Title, Style = (Style)FindResource("Body"), FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = s.Title });
         var panel = new StackPanel { Margin = StatusMargin };
         panel.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Note") });
         panel.Children.Add(title);

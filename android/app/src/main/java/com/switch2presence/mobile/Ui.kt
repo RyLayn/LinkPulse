@@ -124,7 +124,7 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
                     saved.SaveableStateProvider(t.name) {
                         Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
                             when (t) {
-                                Tab.HOME -> Home(hub, room, play, { tab = Tab.GAMES }, { section = Section.PC; tab = Tab.SETTINGS })
+                                Tab.HOME -> Home(hub, room, play, { tab = Tab.GAMES }, { section = Section.PC; tab = Tab.SETTINGS }, askNotifications)
                                 Tab.GAMES -> Games(hub, room, play)
                                 Tab.HISTORY -> History(hub, play)
                                 Tab.SETTINGS -> Settings(hub, room, section) { section = it }
@@ -171,7 +171,7 @@ internal fun Title(text: String) = Text(text, fontSize = 24.sp, fontWeight = Fon
 internal fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) = Text(text, modifier, color = color, fontSize = 14.sp, lineHeight = 20.sp)
 
 @Composable
-private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit, settings: () -> Unit) {
+private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit, settings: () -> Unit, askNotifications: () -> Unit) {
     val now by hub.shown.collectAsStateWithLifecycle()
     val games by hub.games.collectAsStateWithLifecycle()
     val recent by hub.recent.collectAsStateWithLifecycle()
@@ -203,7 +203,7 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
                     if (p != null) LineButton({ play(p.game) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Seguir con ${p.game.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
-        } else Now(hub, room, p, busy, connection, direct, pcDiscord, pcName) }
+        } else Now(hub, room, p, busy, connection, direct, pcDiscord, pcName, askNotifications) }
         if (invite && playing) AccountPanel(hub)
     }
     val shelves = @Composable {
@@ -225,7 +225,8 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
 private fun UpdateCard(hub: Hub) {
     val version by hub.newVersion.collectAsStateWithLifecycle()
     val dismissed by hub.dismissed.collectAsStateWithLifecycle()
-    if (version == null || version == dismissed) return
+    val tell by hub.tellUpdates.collectAsStateWithLifecycle()
+    if (!tell || version == null || version == dismissed) return
     val uri = LocalUriHandler.current
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
@@ -255,7 +256,7 @@ private fun PcLine(c: PcConnection, name: String?, settings: () -> Unit) {
 }
 
 @Composable
-private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection, direct: DiscordDirect.State, pcDiscord: String, pcName: String?) {
+private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection, direct: DiscordDirect.State, pcDiscord: String, pcName: String?, askNotifications: () -> Unit) {
     val (text, good) = when {
         p.status == Status.PAUSED -> "En pausa. No se muestra en Discord" to false
         p.source == Source.PHONE -> phoneStatus(direct) to (direct == DiscordDirect.State.PUBLISHED)
@@ -282,7 +283,7 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
         }
         if (p.source == Source.PHONE && p.status == Status.PLAYING && good && !DiscordDirect.usesAccount) TextButton({ help = true }) { Text("¿No aparece en tu perfil?") }
         if (p.source == Source.PHONE && c == PcConnection.CONNECTED) TextButton({ hub.move() }, enabled = !busy) { Text("Mostrar desde el PC") }
-        if (p.source == Source.PC && DiscordDirect.included) TextButton({ hub.move() }, enabled = !busy) { Text("Mostrar desde este móvil") }
+        if (p.source == Source.PC && DiscordDirect.included) TextButton({ askNotifications(); hub.move() }, enabled = !busy) { Text("Mostrar desde este móvil") }
     }
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         if (room.low) Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
@@ -527,16 +528,16 @@ private fun SectionBody(hub: Hub, section: Section) = when (section) {
     Section.CATALOG -> CatalogPanel(hub)
     Section.ABOUT -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Panel("LinkPulse") {
         Note("Versión ${BuildConfig.VERSION_NAME}. No oficial: sin relación con Nintendo ni Discord. Portadas y nombres: Nintendo.")
-        Note("Tus favoritos, historial y ajustes se guardan en este móvil. Si vinculas un PC, se comparten con él.")
+        Note("Tus favoritos, historial y ajustes se guardan en este móvil. Si vinculas un PC, los favoritos y el historial se comparten con él.")
         Author()
     }
         Panel("Versiones nuevas") {
             val version by hub.newVersion.collectAsStateWithLifecycle()
             val note by hub.updateNote.collectAsStateWithLifecycle()
-            var auto by remember { mutableStateOf(hub.store.checkUpdates) }
+            val auto by hub.tellUpdates.collectAsStateWithLifecycle()
             val uri = LocalUriHandler.current
             Note(note ?: version?.let { "LinkPulse $it ya está disponible. Se instala encima de la actual y conserva tus datos." } ?: "LinkPulse pregunta a GitHub una vez al día. No instala nada por su cuenta.")
-            Toggle("Avisar cuando haya una versión nueva", auto) { auto = it; hub.store.checkUpdates = it }
+            Toggle("Avisar cuando haya una versión nueva", auto, hub::setTellUpdates)
             LineButton({ hub.checkUpdate(force = true) }, Modifier.fillMaxWidth()) { Text("Comprobar ahora") }
             LineButton({ runCatching { uri.openUri(RELEASES) } }, Modifier.fillMaxWidth()) { Text("Ver la última versión") }
         }

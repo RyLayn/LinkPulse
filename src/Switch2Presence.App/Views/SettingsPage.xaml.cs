@@ -53,6 +53,7 @@ public partial class SettingsPage : UserControl, IPage
         _loading = false;
         Loaded += (_, _) => Host.Remote.Changed += OnRemote;
         Unloaded += (_, _) => Host.Remote.Changed -= OnRemote;
+        PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter && e.OriginalSource is TextBox) Commit(); };
     }
 
     private static AppHost Host => App.Host;
@@ -215,6 +216,9 @@ public partial class SettingsPage : UserControl, IPage
         _ => "se comporta igual con y sin señal, así que no se puede detectar."
     };
 
+    /// <summary>Guarda lo que se esté escribiendo: al cerrar la ventana, el cuadro no llega a perder el foco.</summary>
+    public void Commit() => OnChange(this, new RoutedEventArgs());
+
     private void OnChange(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
@@ -258,6 +262,9 @@ public partial class SettingsPage : UserControl, IPage
 
     private void ResetDiscord(object s, RoutedEventArgs e) { Host.Settings.Update(x => x.DiscordApplicationId = ""); Refresh(); }
 
+    private string? _remoteKey;
+    /// <summary>Resultado de «Permitir en el cortafuegos».</summary>
+    private (string Text, string Brush)? _firewall;
     private void OnRemote() => Dispatcher.BeginInvoke(ShowRemote);
 
     private void ShowRemote()
@@ -265,10 +272,14 @@ public partial class SettingsPage : UserControl, IPage
         var r = Host.Remote;
         RemotePanel.Visibility = Host.Settings.Current.RemoteEnabled ? Visibility.Visible : Visibility.Collapsed;
         PairButton.IsEnabled = r.IsRunning;
-        RemoteNote.Text = r.Error ?? (r.IsRunning ? "Activo en tu red local." : "Iniciando…");
-        Tint(RemoteNote, r.Error is null ? "Muted" : "Bad");
-        Devices.Children.Clear();
+        RemoteNote.Text = r.Error ?? _firewall?.Text ?? (r.IsRunning ? "Activo en tu red local." : "Iniciando…");
+        Tint(RemoteNote, r.Error is not null ? "Bad" : _firewall?.Brush ?? "Muted");
         var connected = r.ConnectedDevices;
+        // Con la consola abierta se refresca cada segundo: rehacer los botones quitaría el foco y anularía pulsaciones.
+        var key = string.Join('|', Host.Settings.Current.RemoteDevices.Select(d => d.Id + d.Name + connected.Contains(d.Id)));
+        if (key == _remoteKey) return;
+        _remoteKey = key;
+        Devices.Children.Clear();
         foreach (var d in Host.Settings.Current.RemoteDevices)
         {
             var remove = new Button { Content = "Desvincular", Style = (Style)FindResource("BtnGhost"), Padding = new Thickness(10, 4, 10, 4) };
@@ -296,8 +307,8 @@ public partial class SettingsPage : UserControl, IPage
         {
             using var p = Process.Start(new ProcessStartInfo("cmd.exe", command) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden })!;
             await p.WaitForExitAsync();
-            RemoteNote.Text = p.ExitCode == 0 ? "Permitido en el cortafuegos para tu red local." : "Windows no pudo crear la regla del cortafuegos.";
-            Tint(RemoteNote, p.ExitCode == 0 ? "Good" : "Bad");
+            _firewall = p.ExitCode == 0 ? ("Permitido en el cortafuegos para tu red local.", "Good") : ("Windows no pudo crear la regla del cortafuegos.", "Bad");
+            ShowRemote();
         }
         catch (System.ComponentModel.Win32Exception) { } // El usuario canceló el aviso de Windows.
     }
@@ -316,9 +327,13 @@ public partial class SettingsPage : UserControl, IPage
         }
     }
 
-    private void OnDevice(object s, SelectionChangedEventArgs e)
+    private async void OnDevice(object s, SelectionChangedEventArgs e)
     {
-        if (!_loading && DeviceBox.SelectedItem is ComboBoxItem { Tag: CaptureDevice d }) Host.Capture.Select(d);
+        if (_loading || DeviceBox.SelectedItem is not ComboBoxItem { Tag: CaptureDevice d }) return;
+        Host.Capture.Select(d);
+        if (Host.Viewer.State == Core.Viewer.ViewerState.Closed) return;
+        try { await Host.Viewer.RestartAsync(); } // Si se está viendo la consola, pasa al dispositivo nuevo.
+        catch (Exception ex) { Log.Error("Visor", ex); }
     }
 
     private void Calibrate(object s, RoutedEventArgs e) { new CalibrationDialog { Owner = Window.GetWindow(this) }.ShowDialog(); Refresh(); }
@@ -327,6 +342,12 @@ public partial class SettingsPage : UserControl, IPage
     private async void ShowFormats(object s, RoutedEventArgs e)
     {
         if (Host.Capture.Selected is not { } d) return;
+        if (Host.Viewer.State is Core.Viewer.ViewerState.Open or Core.Viewer.ViewerState.Opening)
+        {
+            Formats.Visibility = Visibility.Visible;
+            Formats.Text = "Estás viendo la consola en LinkPulse. Ciérrala en la página «Consola» para consultar los formatos.";
+            return;
+        }
         _busy = true;
         Refresh();
         Formats.Visibility = Visibility.Visible;

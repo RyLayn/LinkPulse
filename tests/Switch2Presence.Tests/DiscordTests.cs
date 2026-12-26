@@ -7,6 +7,20 @@ namespace Switch2Presence.Tests;
 
 public class DiscordTests
 {
+    [Fact]
+    public void Detener_funciona_aunque_no_se_pueda_guardar()
+    {
+        using var t = new TempFolder();
+        List<Presence?> sent = [];
+        var db = new Switch2Presence.Core.Data.Database(t.File("a.db"));
+        using var a = new Switch2Presence.Core.Sessions.ActivityController(new(t.File("c.json")), new(db), sent.Add);
+        a.Play(new() { Id = "c:1", Title = "Uno" });
+        using (var c = db.Open()) Switch2Presence.Core.Data.Database.Execute(c, "DROP TABLE sessions");
+        a.Stop();
+        Assert.Equal(Switch2Presence.Core.Sessions.ActivityStatus.Stopped, a.Status);
+        Assert.Null(sent[^1]);
+    }
+
     private const string AppId = "123456789012345678";
     private static Presence P(string title, string cover = "https://www.nintendo.com/a.jpg") => new(title, "Jugando en Nintendo Switch 2", cover, null, "Nintendo Switch 2", DateTimeOffset.UtcNow);
     private static (SettingsStore, string) Setup(TempFolder t)

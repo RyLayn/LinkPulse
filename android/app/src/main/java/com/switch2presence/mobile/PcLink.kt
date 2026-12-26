@@ -206,6 +206,28 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         }
     }
 
+    /**
+     * Detiene lo que publique el PC aunque la app no esté abierta: el botón de ajustes rápidos y la notificación también pueden empezar una partida.
+     * Si el PC no está en esta red, no hay nada que detener y se deja estar.
+     */
+    suspend fun release() = withContext(Dispatchers.IO) {
+        if (line != null) { if (playing.value?.status == Status.PLAYING) runCatching { ask("stop") }; return@withContext }
+        val pc = store.pc ?: return@withContext
+        val l = open(pc)?.let { Line(it, it.inputStream.bufferedReader()) } ?: return@withContext
+        try {
+            l.send(JSONObject().put("op", "auth").put("token", pc.token))
+            if (!JSONObject(l.reader.readLine() ?: return@withContext).optBoolean("ok")) return@withContext
+            l.send(JSONObject().put("op", "state").put("n", 1))
+            var o: JSONObject
+            do o = JSONObject(l.reader.readLine() ?: return@withContext) while (o.optInt("n") != 1)
+            if (!o.optJSONObject("state")?.optString("status").equals("playing", ignoreCase = true)) return@withContext
+            l.send(JSONObject().put("op", "stop").put("n", 2))
+            do o = JSONObject(l.reader.readLine() ?: return@withContext) while (o.optInt("n") != 2)
+        } catch (e: IOException) { // El PC se apagó o cambió de red a mitad.
+        } catch (e: org.json.JSONException) {
+        } finally { l.close() }
+    }
+
     private fun apply(s: JSONObject) {
         val status = Status.valueOf(s.getString("status").uppercase())
         val elapsed = s.getLong("elapsedMs")
