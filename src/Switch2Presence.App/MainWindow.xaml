@@ -8,6 +8,8 @@
       <Image x:Name="BackCover" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
     </Grid>
     <Border x:Name="SideBar" Background="{DynamicResource Sidebar}">
+     <Grid>
+      <Rectangle Height="110" VerticalAlignment="Top" IsHitTestVisible="False" Fill="{DynamicResource TitleFade}"/>
       <DockPanel x:Name="Side" Margin="14,18">
         <StackPanel x:Name="Brand" DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,0,0,22">
           <Image x:Name="Logo" Source="Assets/app.png" Width="46" Height="46" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -38,7 +40,9 @@
           <TextBlock x:Name="NowTime" Style="{StaticResource Note}" Typography.NumeralAlignment="Tabular"/>
         </StackPanel>
       </DockPanel>
+     </Grid>
     </Border>
+    <Rectangle x:Name="TitleFade" Grid.Column="1" Height="110" VerticalAlignment="Top" IsHitTestVisible="False" Fill="{DynamicResource TitleFade}"/>
     <ContentControl x:Name="Page" Grid.Column="1" IsTabStop="False" Focusable="False"/>
   </Grid>
 </Window>

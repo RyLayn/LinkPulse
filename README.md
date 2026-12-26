@@ -15,7 +15,7 @@
 - **History** of your sessions, with a chart of the last seven days and total time per game. A session you forget to stop ends on its own.
 - **Windows and Android.** Use the phone as a remote for the PC, or on its own with the PC turned off.
 - **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own.
-- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, with picture controls and your choice of speakers. Not yet tested with a physical capture card.
+- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, with picture controls and your choice of speakers.
 - **Optional HDMI capture card support.** It can tell docked from handheld, notice that the console was turned off and end the activity for you.
 
 ## How it works

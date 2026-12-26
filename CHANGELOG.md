@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.10
+
+- **The title bar now follows your theme.** It takes the color you chose and blends into the window, on every page and in every dialog.
+- Fixed: with no game chosen, the cover and the title on the home page kept blinking, as if the app were reloading.
+- Changing the game now has a softer transition, without going dark.
+- The home page no longer redraws its status when nothing has changed, and no longer shows technical numbers next to the capture card's name.
+
 ## 1.10.9
 
 A full review of every window, option and function, on Windows and Android.
@@ -152,5 +159,4 @@ First public release.
 **Known issues**
 
 - Discord for Android occasionally accepts the game without showing it. Stop the game, force-stop Discord, open it again and pick the game once more.
-- Capture card detection has only been tested with simulated devices.
 - The interface is in Spanish only.

@@ -15,6 +15,7 @@ public partial class HomePage : UserControl, IPage
     private string? _recentKey, _favoritesKey;
     private (string?, ActivityStatus)? _playedKey;
     private string? _shownId;
+    private (StatusInfo, StatusInfo, StatusInfo)? _status;
     /// <summary>Juego al que pertenece lo escrito en el mensaje.</summary>
     private string? _noteGame;
     private bool _filling;
@@ -88,8 +89,10 @@ public partial class HomePage : UserControl, IPage
         Account.Refresh();
         StateLabel.Text = game is null ? "Ningún juego seleccionado" : a.Status switch { ActivityStatus.Playing => "Jugando ahora", ActivityStatus.Paused => "En pausa", _ => "Actividad detenida" };
         GameTitle.Text = game?.Title ?? "Elige un juego de la biblioteca";
-        if (_shownId is not null && _shownId != game?.Id) { Motion.Pop(Cover); Motion.Enter(GameTitle, 10); }
-        _shownId = game?.Id ?? "";
+        // Solo al cambiar de juego: esta página se actualiza a menudo, también sin ningún juego elegido.
+        var id = game?.Id ?? "";
+        if (_shownId is not null && _shownId != id && game is not null) { Motion.Settle(Cover); Motion.Settle(GameTitle); }
+        _shownId = id;
         (Cover.Url, Cover.AltUrl, Cover.Title) = (a.PublishedCover ?? game?.CoverUrl, game?.AltCoverUrl, game?.Title ?? "Elige un juego");
         Clock.Visibility = Show(!stopped);
         StopButton.Visibility = PauseButton.Visibility = Show(!stopped);
@@ -114,10 +117,15 @@ public partial class HomePage : UserControl, IPage
             _ => "Elegido por ti."
         };
 
-        StatusGrid.Children.Clear();
-        StatusGrid.Children.Add(StatusView("Discord", StatusText.Discord(h.Discord)));
-        StatusGrid.Children.Add(StatusView("Modo", StatusText.Mode(h.Capture)));
-        StatusGrid.Children.Add(StatusView("Señal HDMI", StatusText.Signal(h.Capture)));
+        var status = (StatusText.Discord(h.Discord), StatusText.Mode(h.Capture), StatusText.Signal(h.Capture));
+        if (_status != status)
+        {
+            _status = status;
+            StatusGrid.Children.Clear();
+            StatusGrid.Children.Add(StatusView("Discord", status.Item1));
+            StatusGrid.Children.Add(StatusView("Modo", status.Item2));
+            StatusGrid.Children.Add(StatusView("Señal HDMI", status.Item3));
+        }
 
         RefreshPreview();
 
@@ -156,7 +164,8 @@ public partial class HomePage : UserControl, IPage
         PreviewLine1.Text = asName ? h.Settings.Current.PlatformText : game?.Title;
         // Sin el juego como título, Discord recibe el texto y el detalle en una sola línea.
         PreviewLine2.Text = asName ? "" : h.Activity.DetailText is { } d ? $"{h.Settings.Current.PlatformText}, {char.ToLower(d[0])}{d[1..]}" : h.Settings.Current.PlatformText;
-        PreviewLine2.Visibility = Show(!asName);
+        PreviewLine1.Visibility = Show(game is not null);
+        PreviewLine2.Visibility = Show(!asName && game is not null);
         PreviewLine3.Text = h.Activity.DetailText;
         PreviewLine3.Visibility = Show(asName && game is not null && h.Activity.DetailText is not null);
         PreviewNote.Text = h.Activity.Status != ActivityStatus.Playing ? "Ahora mismo no se muestra nada en tu perfil."

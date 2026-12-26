@@ -36,6 +36,8 @@ public class AppearanceTests
                 Assert.True(p.OnAccent.Contrast(p.Accent) >= 4.5, $"{tone} {s.Id} botón");
                 Assert.True(p.OnAccent.Contrast(p.AccentHover) >= 4.5, $"{tone} {s.Id} botón señalado");
                 Assert.True(p.Text.Contrast(p.AccentSoft) >= 4.5, $"{tone} {s.Id} selección");
+                // La barra de título se funde con la página: a la altura del primer texto suave queda como mucho un 45 %.
+                Assert.True(p.Muted.Contrast(p.Bg.Mix(p.AccentSoft, 0.45)) >= 4.5, $"{tone} {s.Id} bajo la barra de título: {p.Muted.Contrast(p.Bg.Mix(p.AccentSoft, 0.45)):0.0}");
                 Assert.True(p.Text.Contrast(p.WarnSoft) >= 4.5, $"{tone} {s.Id} banda de aviso");
                 Assert.True(p.Text.Contrast(p.Hover) >= 4.5, $"{tone} {s.Id} señalado");
             }

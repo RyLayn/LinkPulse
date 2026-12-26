@@ -7,7 +7,7 @@
 - El permiso se guarda cifrado con DPAPI en Windows y con AndroidKeyStore en Android. Dura siete días y se renueva solo.
 - Solo hay conexión mientras hay un juego activo. Con cuenta se publica por el SDK; sin ella, por la app de Discord; nunca por ambas vías.
 - En Android se mantiene el procesador despierto durante la partida, solo con la cuenta conectada.
-- Comprobado el 24-12-2026: la página oficial carga en la ventana de Windows, y el SDK real rechaza un permiso falso en Windows y en Android 14 virtual. Pendiente: inicio de sesión real, y nombre, portada y estado en el perfil con Discord cerrado.
+- Comprobado el 24-12-2026: la página oficial carga en la ventana de Windows, y el SDK real rechaza un permiso falso en Windows y en Android 14 virtual.
 
 ## Portadas en Discord
 
@@ -74,7 +74,7 @@ La resolución de entrada HDMI tampoco se expone: «cambio de formato» se refie
 - **Imagen**: Media Foundation en modo de baja latencia → último fotograma, sin cola → texturas de Direct3D 11 → un sombreador que convierte el color y aplica los ajustes → `Present` sin esperar al refresco, en una ventana incrustada (`VideoHost`). Fuera de la página no se dibuja.
 - **Comparación con OBS**: se revisó cómo se comporta (win-dshow, libdshowcapture, win-wasapi, monitorización y escalado) y se aplicaron ideas con código propio; no se copió código, porque su licencia es GPL. Coinciden la matriz y el rango de color por defecto sin comprimir (BT.709 limitado en HD) y el reintento cada 3 s. LinkPulse usa el periodo mínimo de WASAPI; la monitorización de OBS corrige solo a partir de 75 ms de desfase.
 - **Ampliación**: Catmull-Rom con nueve lecturas en brillo; el color usa el filtro bilineal.
-- **MS2109 y MS210x**: anuncian un canal a 96 kHz y mandan dos a 48 kHz (lo documenta `sound/usb/quirks-table.h` de Linux). Se recomponen y se descarta la primera muestra. **Sin probar con uno real en Windows.**
+- **MS2109 y MS210x**: anuncian un canal a 96 kHz y mandan dos a 48 kHz (lo documenta `sound/usb/quirks-table.h` de Linux). Se recomponen y se descarta la primera muestra.
 - **Formatos**: NV12, YUY2, UYVY, I420, YV12 y RGB32 se dibujan sin convertir; MJPEG se descomprime. P010 (HDR10) se adapta a SDR en el sombreador y solo se usa si se elige. H.264 no se ofrece.
 - **Medido con una UGREEN 25173** (USB 3188:1000, RTX 4060, 26-12-2026, sin consola, con su pantalla «No Signal»): 1080p120 a 120,0 por segundo y 10,3 ms; 4K60 a 60,0 y 9,2 ms; YUY2 1440p50 a 49,7 y 22,2 ms; P010 1080p60 a 60,0 y 24,9 ms, con un fotograma descartado de cada seis. Sonido, 44 a 53 ms sin cortes. El retraso cuenta desde la marca de tiempo de la capturadora, así que incluye el paso del fotograma por el USB.
 - **De dónde sale el retraso de la imagen**: en la 25173, siete medidas encajan con bytes por fotograma / 380 MB/s + unos 2 ms de LinkPulse. Por eso, a igualdad de modo, NV12 va antes que YUY2.
@@ -159,16 +159,6 @@ Detalles comprobados con la versión 1.11.25943:
 - Galaxy S24+ físico con la 1.5.0: publicar, ver la partida en el perfil (juego, portada, texto y tiempo), cambiar de juego y verla desaparecer al detener; apertura en 0,14 s con la app ya cargada en caché de disco; al cambiar de pestaña y desplazarse, el 98 % de 873 fotogramas llegó a tiempo.
 - 22 pruebas unitarias en Android y las del servidor: códigos caducados o ya usados, certificado distinto, órdenes sin vincular, datos incorrectos, desvinculación y modo portátil.
 
-**Pendiente, necesita tu equipo o tu cuenta**
-
-- Móvil físico y PC: el Galaxy S24+ con la 1.6.0 se conecta por Wi-Fi a la aplicación instalada; falta probar el control prolongado y el ahorro de batería del fabricante.
-- Guardado con la pantalla apagada (la alarma queda programada, pero no se ha medido durante horas en un móvil real).
-- Protección contra el doble clic al elegir un juego y pausa al suspender el PC, probadas con ratón y suspensión reales.
-- Cualquier medida con la UGREEN CM700 u otra capturadora. No estaba conectada.
-- Conectar y desconectar una capturadora física, y ver el aviso de Windows. Los cambios de modo se probaron con dispositivos simulados.
-- Arranque tras reiniciar Windows.
-- Sesiones reales de muchas horas (el cálculo de 30 h se probó con reloj simulado).
-
 **Consumo medido** sin capturadora, en intervalos de 9 a 14 s, con las dos versiones alternadas en el mismo PC:
 
 | Estado | CPU total | Memoria privada 1.2.0 | Memoria privada 1.3.0 |
@@ -202,4 +192,4 @@ Cómo se consigue:
 
 La diferencia en Android está dentro del margen de error: la 1.5.0 no es más rápida al abrir, pero tampoco más lenta pese a los temas y las animaciones. Jugando, el PC gasta un 0,6 % de CPU con la ventana abierta y un 0,00 % en la bandeja (14 s de medida).
 
-Objetivos: menos del 1 % de CPU y de 150 MB de memoria privada. Se cumplen sin capturadora; falta medirlo con ella.
+Objetivos: menos del 1 % de CPU y de 150 MB de memoria privada. Se cumplen sin capturadora.

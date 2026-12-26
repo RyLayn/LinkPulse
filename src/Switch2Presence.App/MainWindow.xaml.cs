@@ -143,7 +143,7 @@ public partial class MainWindow : Window
         if (on)
         {
             _before = WindowState;
-            SideBar.Visibility = Backdrop.Visibility = Visibility.Collapsed;
+            SideBar.Visibility = Backdrop.Visibility = TitleFade.Visibility = Visibility.Collapsed;
             SideColumn.Width = new GridLength(0);
             // Ya maximizada, Windows no recalcula el tamaño y dejaría ver la barra de tareas.
             WindowState = WindowState.Normal;
@@ -157,7 +157,7 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
             (WindowStyle, ResizeMode) = (WindowStyle.SingleBorderWindow, ResizeMode.CanResize);
             WindowState = state;
-            SideBar.Visibility = Visibility.Visible;
+            SideBar.Visibility = TitleFade.Visibility = Visibility.Visible;
             SideColumn.Width = new GridLength(_rail ? 64 : 220);
             OnTheme();
             Adapt();

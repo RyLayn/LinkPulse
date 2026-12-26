@@ -68,6 +68,7 @@ public static class ThemeManager
         app.Resources["AccentGradient"] = Frozen(new LinearGradientBrush(ToColor(p.Accent), ToColor(p.Second), 0));
         app.Resources["GlowA"] = Glow(p.Accent, new Point(0.85, 0), 0.18);
         app.Resources["GlowB"] = Glow(p.Second, new Point(0.15, 1), 0.13);
+        app.Resources["TitleFade"] = TitleBar.Fade(p, s.Backdrop);
         Changed?.Invoke();
     }
 

@@ -69,6 +69,16 @@ public static class Motion
         f.BeginAnimation(UIElement.OpacityProperty, From(0.3, 1, 220, Out));
     }
 
+    /// <summary>Se acomoda en su sitio sin apagarse: lo nuevo se ve desde el primer momento.</summary>
+    public static void Settle(FrameworkElement f)
+    {
+        if (!Enabled) return;
+        var t = Transform<ScaleTransform>(f);
+        var a = From(0.97, 1, 260, Out);
+        t.BeginAnimation(ScaleTransform.ScaleXProperty, a);
+        t.BeginAnimation(ScaleTransform.ScaleYProperty, a);
+    }
+
     /// <summary>Una barra crece desde su base.</summary>
     public static void Grow(FrameworkElement f, int delay)
     {

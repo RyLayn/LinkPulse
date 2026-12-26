@@ -45,7 +45,7 @@ public static class StatusText
     public static StatusInfo Mode(CaptureMonitor c) => c.Mode switch
     {
         OperatingMode.Manual => new("Siempre manual", "Tú inicias y detienes la actividad.", B("Good")),
-        OperatingMode.WithCard when c.Selected is { } d => new("Con capturadora", d.Vid is null ? d.DisplayName : $"{d.DisplayName}, {d.Vid}:{d.Pid}", B("Good")),
+        OperatingMode.WithCard when c.Selected is { } d => new("Con capturadora", d.DisplayName, B("Good")),
         _ when c.State == SignalState.ChoiceRequired => new("Sin capturadora", "Hay varias conectadas. Elige una en Configuración si quieres usarla.", B("Good")),
         _ => new("Sin capturadora", "Tú inicias y detienes la actividad.", B("Good"))
     };

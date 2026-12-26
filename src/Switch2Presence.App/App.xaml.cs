@@ -41,6 +41,7 @@ public partial class App : System.Windows.Application
         try { Host = new AppHost(); }
         catch (Exception ex) { FailStart(ex); return; }
         ThemeManager.Start();
+        TitleBar.Start();
 
         ListenToWindows();
         _showWait = ThreadPool.RegisterWaitForSingleObject(_showRequest, (_, _) => Dispatcher.BeginInvoke(ShowWindow), null, Timeout.Infinite, false);
