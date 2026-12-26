@@ -13,6 +13,10 @@ internal sealed class VideoStream : IDisposable
     private readonly ComPtr? _source;
     private readonly ComPtr _reader;
     private readonly Receiver _receiver;
+    /// <summary>Descomprime con varios hilos. Null si no hace falta o lo hace la gráfica.</summary>
+    private JpegTeam? _team;
+    /// <summary>Hilos que descomprimen; 0 si no lo hace LinkPulse.</summary>
+    public int Workers { get; private set; }
     public AutoResetEvent Arrived { get; }
     public FrameInfo Info { get; private set; }
     public VideoFormat? Format { get; private set; }
@@ -49,6 +53,7 @@ internal sealed class VideoStream : IDisposable
                 receiver.Paced = true;
                 if (Formats.Count > 0 && ViewerFormats.Layout(Formats[0].Name) is not null) native = Formats[0].Name;
             }
+            if (!hardware && (device ? Format : Formats.FirstOrDefault()) is { Name: "MJPEG" } jpeg && StartTeam(jpeg)) { Info = Read(_team!.First.Type, "MJPEG"); receiver.Begin(reader); return; }
             if (ViewerFormats.Layout(native) is null) Mf.DecodeTo(reader, device
                 // Primero lo que la capturadora no da por sí misma en este modo: así Windows tiene que descomprimir, en vez de cambiar a su versión sin comprimir.
                 ? [.. new[] { "NV12", "YUY2" }.OrderBy(n => Formats.Any(f => f.Name == n && ViewerFormats.Same(Format!, f.Width, f.Height, f.Fps)))]
@@ -65,6 +70,26 @@ internal sealed class VideoStream : IDisposable
         }
         catch { Dispose(); throw; }
         receiver.Begin(reader);
+    }
+
+    /// <summary>La capturadora entrega las imágenes comprimidas y aquí se reparten. Si algo no encaja, lo hace el lector de Windows con un solo hilo, como siempre.</summary>
+    private bool StartTeam(VideoFormat jpeg)
+    {
+        try
+        {
+            using var type = Mf.NativeType(_reader, jpeg.Index);
+            _team = new(type, JpegTeam.Size, _receiver.Deliver, _receiver.Drop);
+            Mf.SelectFormat(_reader, jpeg.Index);
+            (_receiver.Team, Workers) = (_team, JpegTeam.Size);
+            return true;
+        }
+        catch (Exception ex) when (ex is COMException or NotSupportedException or ArgumentException)
+        {
+            Infrastructure.Log.Warn("No se puede repartir la descompresión: " + ex.Message);
+            _team?.Dispose();
+            _team = null;
+            return false;
+        }
     }
 
     public static VideoStream Open(string path, string? wanted, bool hardware, double limit)
@@ -86,15 +111,16 @@ internal sealed class VideoStream : IDisposable
         return new(null, Mf.CreateViewFileReader(file, receiver, hardware), receiver, arrived, null, device: false, hardware);
     }
 
-    private void ReadInfo(string native)
+    private void ReadInfo(string native) => Info = Read(Mf.CurrentVideoType(_reader), native);
+
+    private static FrameInfo Read((string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) t, string native)
     {
-        var t = Mf.CurrentVideoType(_reader);
         var layout = ViewerFormats.Layout(t.Subtype) ?? throw new NotSupportedException($"Formato de vídeo no compatible: {t.Subtype}.");
         // Si el dispositivo no lo indica: MJPEG usa el rango completo y la matriz BT.601; el HD sin comprimir, el limitado y BT.709.
         var jpeg = native == "MJPEG";
         var full = t.Range switch { 1 => true, 2 => false, _ => jpeg };
         var bt709 = t.Matrix switch { 1 => true, 2 => false, _ => native == "HDYC" || !jpeg && t.Height >= 720 };
-        Info = new(layout, t.Width, t.Height, t.CropWidth, t.CropHeight, full, bt709, layout == PixelLayout.Bgra && t.Stride <= 0);
+        return new(layout, t.Width, t.Height, t.CropWidth, t.CropHeight, full, bt709, layout == PixelLayout.Bgra && t.Stride <= 0);
     }
 
     /// <summary>Quien lo pide debe liberarlo. Null si no hay ninguno nuevo.</summary>
@@ -107,6 +133,7 @@ internal sealed class VideoStream : IDisposable
     public void Dispose()
     {
         _receiver.End();
+        _team?.Dispose();
         if (_source is not null) Mf.ShutdownSource(_source);
         _reader.Dispose();
         _source?.Dispose();
@@ -118,7 +145,8 @@ internal sealed class VideoStream : IDisposable
         private readonly Lock _gate = new();
         private ComPtr? _reader;
         private nint _latest;
-        private long _arrival;
+        private long _arrival, _order;
+        public JpegTeam? Team;
         public volatile int Failure;
         public volatile bool TypeChanged, Timed;
         public long Received, Skipped, LastArrival;
@@ -161,23 +189,42 @@ internal sealed class VideoStream : IDisposable
                     arrived.Set();
                     return 0;
                 }
-                if ((flags & Mf.FlagCurrentTypeChanged) != 0) TypeChanged = true;
+                if ((flags & Mf.FlagCurrentTypeChanged) != 0 && Team is null) TypeChanged = true;
                 if (sample != 0)
                 {
-                    Marshal.AddRef(sample);
-                    if (_latest != 0) { Marshal.Release(_latest); Skipped++; }
-                    LastArrival = Stopwatch.GetTimestamp();
+                    var now = Stopwatch.GetTimestamp();
                     // Solo se cree la hora del controlador si es verosímil; algunos la dan en otro reloj o siempre a cero.
                     var captured = (long)(Mf.DeviceTime(sample) * (Stopwatch.Frequency / 1e7));
-                    Timed = captured > 0 && LastArrival - captured is var age && age >= 0 && age < Stopwatch.Frequency / 4;
-                    (_latest, _arrival) = (sample, Timed ? captured : LastArrival);
-                    Received++;
-                    arrived.Set();
+                    var timed = captured > 0 && now - captured is var age && age >= 0 && age < Stopwatch.Frequency / 4;
+                    if (Team is { } team) team.Offer(sample, timed ? captured : now, timed);
+                    else { Marshal.AddRef(sample); Keep(sample, timed ? captured : now, timed); }
                 }
                 if (Mf.RequestSample(_reader, Mf.FirstVideoStream) is < 0 and var hr) { Failure = hr; _reader = null; arrived.Set(); }
             }
             return 0;
         }
+
+        /// <summary>Con el candado puesto.</summary>
+        private void Keep(nint sample, long arrival, bool timed)
+        {
+            if (_latest != 0) { Marshal.Release(_latest); Interlocked.Increment(ref Skipped); }
+            (_latest, _arrival, Timed, LastArrival) = (sample, arrival, timed, Stopwatch.GetTimestamp());
+            Received++;
+            arrived.Set();
+        }
+
+        /// <summary>Una imagen recién descomprimida. Si ya hay otra posterior, llega tarde y se descarta.</summary>
+        public void Deliver(nint sample, long arrival, bool timed, long order)
+        {
+            lock (_gate)
+            {
+                if (_reader is not null && order > _order) { _order = order; Keep(sample, arrival, timed); return; }
+                if (_reader is not null) Interlocked.Increment(ref Skipped);
+            }
+            Marshal.Release(sample);
+        }
+
+        public void Drop() => Interlocked.Increment(ref Skipped);
 
         public int OnFlush(uint streamIndex) => 0;
         public int OnEvent(uint streamIndex, nint mediaEvent) => 0;

@@ -160,7 +160,12 @@ internal sealed unsafe partial class AudioLink : IDisposable
                         if (margin.Step(gap, Stopwatch.GetElapsedTime(opened).TotalSeconds)) Describe();
                         Fill(output, render, Keep(), play, input.PeriodMs);
                         break;
-                    default: Marshal.ThrowExceptionForHR(output.Client.GetCurrentPadding(out _)); break; // Detecta que se desconectó.
+                }
+                // Si cambia el formato de los altavoces o se desconectan, dejan de pedir sonido sin avisar: se abre todo de nuevo.
+                if (Stopwatch.GetElapsedTime(filled).TotalSeconds > 2)
+                {
+                    Marshal.ThrowExceptionForHR(output.Client.GetCurrentPadding(out _));
+                    throw new COMException("La salida de audio dejó de responder.", unchecked((int)0x88890004));
                 }
                 // En exclusiva solo se sabe que algo va mal porque dejan de llegar bloques. Si se desconectó, esto lo dice; si no, se sigue en compartida.
                 if (exclusive && Stopwatch.GetElapsedTime(_lastPacket == 0 ? opened : _lastPacket).TotalSeconds > (_lastPacket == 0 ? 1 : 3))

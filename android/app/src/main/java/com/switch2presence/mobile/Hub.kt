@@ -295,13 +295,16 @@ class Hub(private val context: Context) {
 
     private suspend fun syncHistory() {
         if (pc.connection.value != PcConnection.CONNECTED) return
+        var sent = false
         runCatching {
             // Por partes: un envío muy grande lo rechaza el PC.
             withContext(Dispatchers.IO) { store.sessions("closed=1 AND sent=0", 5000) }.chunked(100).forEach { part ->
                 pc.send(part.map { it.sane() })
                 withContext(Dispatchers.IO) { store.markSent(part) }
+                sent = true
             }
         }
+        if (sent && record.value != null) loadRecord() // El historial del PC pudo leerse antes de recibir estas partidas.
     }
 
     fun pair() {

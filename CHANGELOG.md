@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.10.8
+
+- **Compressed modes are much faster** in the experimental Console page: the picture is now decompressed by several processor threads at once instead of one. On the test laptop, compressed 4K went from 39 to 87-90 frames per second.
+- If a mode does not reach its speed, LinkPulse now suggests its compressed version first.
+- Fixed in the experimental Console page: on some laptops, 1.10.7 made compressed modes slower. Windows could lower the processor speed for the threads that 1.10.7 marked as multimedia, so they are no longer marked.
+- Fixed: opening the Console page could show "Modo portátil" on Discord for a few seconds.
+- Fixed: a game started from the phone while watching the console could be shown as handheld, with cards whose picture proves the console is docked.
+- Fixed: sound could stay silent after changing the speakers' format in Windows. It now comes back on its own.
+- Fixed: the screen was kept on even when no picture arrived from the console, or after leaving the Console page.
+- Fixed: on Android, changing the game at the exact moment Discord renewed its permission could sign you out.
+- Fixed: on Android, the latest games played on the phone could be missing from the history right after connecting to the PC.
+- The console diagnostic also reports how fast the processor is running.
+
 ## 1.10.7
 
 - **Steadier at 1440p 120 Hz and in compressed modes** in the experimental Console page: Windows no longer slows LinkPulse down to save power while you are watching. No system setting is changed.

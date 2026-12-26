@@ -55,6 +55,21 @@ public class DiscordTests
         Assert.All(["123", "XX-1234-5678-9012", "hola"], x => Assert.Null(PlayDetail.FriendCode(x)));
     }
 
+    [Fact]
+    public void Verla_en_LinkPulse_tambien_demuestra_el_dock_si_la_capturadora_lo_permite()
+    {
+        using var t = new TempFolder();
+        var (settings, _) = Setup(t);
+        var sent = new List<Presence?>();
+        using var a = new Switch2Presence.Core.Sessions.ActivityController(settings, new(new Switch2Presence.Core.Data.Database(t.File("a.db"))), sent.Add);
+        var game = new Switch2Presence.Core.Library.Game { Id = "Zelda", Title = "Zelda", Platform = Switch2Presence.Core.Library.GamePlatform.Switch2 };
+        a.OnCapture(SignalState.Viewing, true);
+        a.Play(game, handheld: true);
+        Assert.Equal("Modo portátil", sent[^1]!.Detail);
+        a.OnCapture(SignalState.Viewing, true, proven: true);
+        Assert.Equal("Modo dock", sent[^1]!.Detail);
+    }
+
     /// <summary>Dock con señal o capturadora; portátil si no la hay o si la partida viene del móvil. Lo elegido a mano manda.</summary>
     [Fact]
     public void El_modo_de_la_consola_se_deduce_solo()

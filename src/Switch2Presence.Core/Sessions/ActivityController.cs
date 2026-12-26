@@ -145,7 +145,8 @@ public sealed class ActivityController : IDisposable
 
     /// <summary>Lo que cuenta la capturadora. Un corte breve de señal no cambia nada: eso lo confirma <see cref="OnSignal"/>.
     /// Desconectarla a media partida tampoco: no demuestra que la consola haya salido del dock.</summary>
-    public void OnCapture(SignalState state, bool withCard)
+    /// <param name="proven">Con esta capturadora, recibir imagen demuestra que la consola está en el dock.</param>
+    public void OnCapture(SignalState state, bool withCard, bool proven = false)
     {
         if (state == SignalState.Checking) return;
         if (!withCard)
@@ -153,7 +154,7 @@ public sealed class ActivityController : IDisposable
             lock (_gate) { _seen = DockHint.None; if (Status != ActivityStatus.Stopped) return; }
             Hint(DockHint.None);
         }
-        else if (state == SignalState.Signal) Hint(DockHint.Signal);
+        else if (state == SignalState.Signal || state == SignalState.Viewing && proven) Hint(DockHint.Signal);
         else if (state != SignalState.NoSignal) Hint(DockHint.Card);
         else if (_hint != DockHint.Signal) Hint(DockHint.None);
     }

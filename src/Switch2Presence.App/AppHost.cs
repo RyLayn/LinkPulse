@@ -62,7 +62,7 @@ public sealed class AppHost : IAsyncDisposable
         Capture = new CaptureMonitor(Settings);
         Viewer = new ConsoleViewer(Settings, Capture);
         Capture.Transition += Activity.OnSignal;
-        Capture.Changed += () => Activity.OnCapture(Capture.State, Capture.Mode == OperatingMode.WithCard);
+        Capture.Changed += () => Activity.OnCapture(Capture.State, Capture.Mode == OperatingMode.WithCard, Capture.FramesProveSignal);
         Remote = new RemoteServer(Settings, Activity, Library, History, Discord, Capture, Paths.RemoteIdentity);
         Library.Changed += () => Activity.Refresh(Library);
         (_presenceSettings, _captureSettings) = (PresenceKey(), CaptureKey());

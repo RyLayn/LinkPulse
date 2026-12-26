@@ -18,6 +18,27 @@ internal static partial class ConsoleTest
 
     [LibraryImport("kernel32.dll")] private static partial int GetSystemTimes(out long idle, out long kernel, out long user);
 
+    [StructLayout(LayoutKind.Sequential)] private struct CounterValue { public uint Status; public double Value; }
+    [LibraryImport("pdh.dll")] private static partial int PdhOpenQueryW(nint source, nint data, out nint query);
+    [LibraryImport("pdh.dll", StringMarshalling = StringMarshalling.Utf16)] private static partial int PdhAddEnglishCounterW(nint query, string path, nint data, out nint counter);
+    [LibraryImport("pdh.dll")] private static partial int PdhCollectQueryData(nint query);
+    [LibraryImport("pdh.dll")] private static partial int PdhGetFormattedCounterValue(nint counter, uint format, nint type, out CounterValue value);
+    [LibraryImport("pdh.dll")] private static partial int PdhCloseQuery(nint query);
+
+    /// <summary>Velocidad media del procesador entre dos lecturas, respecto a la nominal. Por debajo de 100 %, algo lo está frenando.</summary>
+    private sealed class Speed : IDisposable
+    {
+        private readonly nint _query, _counter;
+        public Speed()
+        {
+            if (PdhOpenQueryW(0, 0, out _query) != 0) return;
+            if (PdhAddEnglishCounterW(_query, @"\Processor Information(_Total)\% Processor Performance", 0, out _counter) != 0) _counter = 0;
+            if (_counter != 0) PdhCollectQueryData(_query);
+        }
+        public string Read() => _counter != 0 && PdhCollectQueryData(_query) == 0 && PdhGetFormattedCounterValue(_counter, 0x8200 /* DOUBLE | NOCAP100 */, 0, out var v) == 0 ? $", al {v.Value:0} % de su velocidad nominal" : "";
+        public void Dispose() { if (_query != 0) PdhCloseQuery(_query); }
+    }
+
     /// <summary>Tiempo de procesador gastado hasta ahora por esta prueba y por todo el equipo.</summary>
     private static (TimeSpan Own, TimeSpan All) Processor()
     {
@@ -75,6 +96,7 @@ internal static partial class ConsoleTest
                 if ((viewer.Format ?? viewer.Formats.FirstOrDefault()) is not { } format || !tested.Add(ViewerFormats.Key(format))) { await viewer.CloseAsync(); continue; }
                 await Task.Delay(2000);
                 var (start, fps, delay, worst, sound) = (viewer.Stats, new List<double>(), new List<double>(), 0.0, new List<double>());
+                using var speed = new Speed();
                 var (cpu, clock) = (Processor(), Stopwatch.GetTimestamp());
                 for (var i = 0; i < 5 && viewer.State == ViewerState.Open; i++)
                 {
@@ -83,7 +105,7 @@ internal static partial class ConsoleTest
                     fps.Add(now.Fps); delay.Add(now.VideoMs); sound.Add(now.AudioMs); worst = Math.Max(worst, now.VideoWorstMs);
                 }
                 var end = viewer.Stats;
-                var (used, passed) = (Processor(), Stopwatch.GetElapsedTime(clock));
+                var (used, passed, rate) = (Processor(), Stopwatch.GetElapsedTime(clock), speed.Read());
                 Say($"\n{Name(wanted)}: {format.Name} {format.Width}x{format.Height}@{format.Fps:0.##}, {viewer.Detail}");
                 if (viewer.State != ViewerState.Open) { Say("  Se cortó: " + viewer.Problem); failed = true; }
                 else if (fps.Average() < 1) { Say("  No llegan imágenes."); failed = true; }
@@ -91,7 +113,7 @@ internal static partial class ConsoleTest
                 {
                     Say($"  Imagen : {fps.Average():0.0} por segundo (mínimo {fps.Min():0.0}), LinkPulse añade {delay.Average():0.0} ms (peor {worst:0.0}){(end.Timed ? "" : ", sin contar la descompresión")}, descartadas {end.Skipped - start.Skipped}");
                     Say(viewer.AudioProblem is { } problem ? "  Sonido : " + problem : $"  Sonido : {sound.Average():0} ms, cortes {end.AudioCuts - start.AudioCuts}, {viewer.AudioDetail}, salida {(viewer.OutputIsBluetooth ? "Bluetooth" : "por cable o altavoces")}");
-                    Say($"  Procesador: LinkPulse ocupa {(used.Own - cpu.Own) / passed:0.0} hilos; todo el equipo, {(used.All - cpu.All) / passed:0.0} de {Environment.ProcessorCount}. {PowerUse.Describe()}");
+                    Say($"  Procesador: LinkPulse ocupa {(used.Own - cpu.Own) / passed:0.0} hilos; todo el equipo, {(used.All - cpu.All) / passed:0.0} de {Environment.ProcessorCount}{rate}. {PowerUse.Describe()}");
                     if (viewer.Reduced) Say($"  Este equipo no pudo con el máximo: bajó a {viewer.Format}");
                 }
                 await viewer.CloseAsync();

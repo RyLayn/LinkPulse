@@ -372,6 +372,40 @@ public class ViewerTests
     }
 
     [Fact]
+    public async Task Mientras_se_abre_la_consola_el_estado_no_parpadea()
+    {
+        using var t = new TempFolder();
+        var time = new FakeTime();
+        var frames = false;
+        var device = CaptureEnumerator.Classify(@"\\?\usb#vid_1234&pid_0001&mi_00#1", "UGREEN 25173", null, null, @"USB\VID_1234&PID_0001&MI_00\1", true);
+        await using var m = new CaptureMonitor(new SettingsStore(t.File("c.json")), () => [device], (_, _) => Task.FromResult(new ProbeResult(ProbeOutcome.Frames, F("MJPEG", 640, 480, 30), 60, 100, 200, 150, 7)), time);
+        await m.StepAsync(default);
+        using var hold = await m.HoldAsync(() => frames);
+        await m.StepAsync(default);
+        Assert.Equal(SignalState.Unverified, m.State); // Aún se está abriendo.
+        frames = true;
+        await m.StepAsync(default);
+        Assert.Equal(SignalState.Viewing, m.State);
+        frames = false;
+        await m.StepAsync(default);
+        Assert.Equal(SignalState.NoSignal, m.State);
+    }
+
+    [Fact]
+    public async Task Si_nunca_llega_imagen_se_acaba_sabiendo()
+    {
+        using var t = new TempFolder();
+        var time = new FakeTime();
+        var device = CaptureEnumerator.Classify(@"\\?\usb#vid_1234&pid_0001&mi_00#1", "UGREEN 25173", null, null, @"USB\VID_1234&PID_0001&MI_00\1", true);
+        await using var m = new CaptureMonitor(new SettingsStore(t.File("c.json")), () => [device], (_, _) => Task.FromResult(new ProbeResult(ProbeOutcome.Frames, F("MJPEG", 640, 480, 30), 60, 100, 200, 150, 7)), time);
+        await m.StepAsync(default);
+        using var hold = await m.HoldAsync(() => false);
+        time.Advance(TimeSpan.FromSeconds(9));
+        await m.StepAsync(default);
+        Assert.Equal(SignalState.NoSignal, m.State);
+    }
+
+    [Fact]
     public void Los_ajustes_de_imagen_se_guardan_y_se_corrigen()
     {
         using var t = new TempFolder();
@@ -406,6 +440,33 @@ public class ViewerTests
             var (x, y, z) = expected[i];
             Assert.True(Math.Abs(r - x) <= 6 && Math.Abs(g - y) <= 6 && Math.Abs(b - z) <= 6, $"{expected[i]} -> ({r},{g},{b}), {s.Info}");
         }
+    }
+
+    [Fact]
+    public void Descomprimir_con_varios_hilos_se_puede_cerrar_en_cualquier_momento()
+    {
+        using var t = new TempFolder();
+        TestVideo.Write(t.File("v.avi"), "MJPG", 384, 256, 60, 120, _ => Convert.FromBase64String(Jpeg));
+        for (var i = 0; i < 25; i++)
+        {
+            using var s = VideoStream.OpenFile(t.File("v.avi"), false);
+            Assert.InRange(s.Workers, 2, 6);
+            Thread.Sleep(i * 7);
+            s.Take()?.Sample.Dispose();
+        }
+    }
+
+    [Fact]
+    public void Una_imagen_danada_no_corta_el_video()
+    {
+        using var t = new TempFolder();
+        var good = Convert.FromBase64String(Jpeg);
+        var bad = Enumerable.Range(0, good.Length).Select(i => (byte)(i * 31)).ToArray();
+        TestVideo.Write(t.File("v.avi"), "MJPG", 384, 256, 30, 20, i => i % 2 == 0 ? bad : good);
+        using var s = VideoStream.OpenFile(t.File("v.avi"), false);
+        var end = Environment.TickCount64 + 10000;
+        while (s.Failure == 0 && Environment.TickCount64 < end) Thread.Sleep(20);
+        Assert.True(s.Received >= 8, $"{s.Received}");
     }
 
     [Fact]

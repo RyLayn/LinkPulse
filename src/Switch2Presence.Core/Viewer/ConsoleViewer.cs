@@ -72,7 +72,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
     /// <summary>Lo que hay conectado ahora, sin abrirlo.</summary>
     public IReadOnlyList<CaptureDevice> Devices() => Enumerate();
     /// <summary>Cómo llega la imagen y quién la descomprime, para diagnosticar colores y rendimiento.</summary>
-    public string? Detail => _stream is { } s ? $"{s.Info.Layout} {s.Info.CropWidth}x{s.Info.CropHeight}, niveles {(s.Info.FullRange ? "completos" : "limitados")}, {(s.Info.Bt709 ? "BT.709" : "BT.601")}, {(s.Format is { Name: not "MJPEG" } ? "sin comprimir" : s.Hardware ? "descomprime la gráfica" : "descomprime el procesador")}" : null;
+    public string? Detail => _stream is { } s ? $"{s.Info.Layout} {s.Info.CropWidth}x{s.Info.CropHeight}, niveles {(s.Info.FullRange ? "completos" : "limitados")}, {(s.Info.Bt709 ? "BT.709" : "BT.601")}, {(s.Format is { Name: not "MJPEG" } ? "sin comprimir" : s.Hardware ? "descomprime la gráfica" : s.Workers > 0 ? $"descomprime el procesador con {s.Workers} hilos" : "descomprime el procesador")}" : null;
     public string? AudioDetail => _audio?.Path;
     public string? OutputName => _audio?.OutputName;
     public bool OutputIsBluetooth => _audio?.Bluetooth == true;

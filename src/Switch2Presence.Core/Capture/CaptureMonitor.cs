@@ -15,6 +15,11 @@ public sealed class CaptureMonitor : IAsyncDisposable
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _device = new(1);
     private volatile Func<bool>? _viewing;
+    private readonly TimeProvider _time;
+    private long _viewingSince;
+    private volatile bool _viewingSeen;
+    /// <summary>Lo que tarda en abrirse la capturadora; hasta entonces, que no haya imagen no significa nada.</summary>
+    private static readonly TimeSpan OpeningTime = TimeSpan.FromSeconds(8);
     private int _formatsHash;
     private bool _refreshDevices = true;
     private bool _hadCard;
@@ -28,12 +33,15 @@ public sealed class CaptureMonitor : IAsyncDisposable
         _settings = settings;
         _enumerate = enumerate ?? CaptureEnumerator.Enumerate;
         _probe = probe ?? ((path, ct) => SignalProbe.RunAsync(path, ProbeDuration, ct));
-        _machine = new SignalStateMachine(time ?? TimeProvider.System);
+        _time = time ?? TimeProvider.System;
+        _machine = new SignalStateMachine(_time);
     }
 
     public IReadOnlyList<CaptureDevice> Devices { get; private set; } = [];
     public CaptureDevice? Selected { get; private set; }
     public SignalState State { get; private set; } = SignalState.Checking;
+    /// <summary>Según la calibración, esta capturadora solo envía imagen si la consola está encendida en el dock.</summary>
+    public bool FramesProveSignal => Selected is { } d && ProfileFor(d)?.Criterion == SignalCriterion.FramesStop;
     public ProbeResult? LastProbe { get; private set; }
     public DateTime? LastFormatChange { get; private set; }
     public event Action? Changed;
@@ -91,6 +99,8 @@ public sealed class CaptureMonitor : IAsyncDisposable
         {
             _hadCard = true;
             var frames = receiving();
+            if (frames) _viewingSeen = true;
+            else if (!_viewingSeen && _time.GetElapsedTime(_viewingSince) < OpeningTime) return;
             // Si el corte de imagen no demuestra nada en este modelo, tampoco se usa aquí para dar la consola por apagada.
             var proof = ProfileFor(Selected)?.Criterion is null or SignalCriterion.FramesStop;
             state = frames ? SignalState.Viewing : proof ? SignalState.NoSignal : SignalState.InUse;
@@ -147,6 +157,7 @@ public sealed class CaptureMonitor : IAsyncDisposable
     public async Task<IDisposable> HoldAsync(Func<bool> receiving)
     {
         await _device.WaitAsync();
+        (_viewingSince, _viewingSeen) = (_time.GetTimestamp(), false);
         _viewing = receiving;
         Wake();
         return new Held(this);

@@ -8,6 +8,7 @@ import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -101,12 +102,13 @@ class DiscordAccount(private val store: Store, private val scope: CoroutineScope
         val left = s.expires - System.currentTimeMillis()
         if (!force && left > 86_400_000) return s.access
         try {
-            val fresh = withContext(Dispatchers.IO) {
+            // Cambiar de juego cancela esta tarea. Discord ya habría gastado el permiso anterior, así que el nuevo se guarda pase lo que pase.
+            withContext(NonCancellable) {
+              val fresh = withContext(Dispatchers.IO) {
                 try { read(post("token", "grant_type" to "refresh_token", "client_id" to s.app, "refresh_token" to s.refresh), s.name, s.avatar) } catch (_: org.json.JSONException) { throw IOException("Respuesta de Discord ilegible.") }
+              }
+              if (saved != s) null /* Se desconectó mientras tanto. */ else { keep(fresh); fresh.access }
             }
-            if (saved != s) return null // Se desconectó mientras tanto.
-            keep(fresh)
-            fresh.access
         } catch (e: OAuthException) {
             if (e.code == "invalid_grant") { if (saved == s) keep(s.copy(access = "", refresh = "")); null } else if (!force && left > 0) s.access else throw e
         } catch (e: IOException) { if (!force && left > 0) s.access else throw e }

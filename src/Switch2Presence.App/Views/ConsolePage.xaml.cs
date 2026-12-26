@@ -36,7 +36,7 @@ public partial class ConsolePage : UserControl, IPage
     private readonly List<(Slider Slider, TextBlock Value)> _sliders = [];
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer _idle = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private bool _filling, _full, _awake;
+    private bool _filling, _full, _awake, _shut;
     private IReadOnlyList<VideoFormat>? _formats;
     /// <summary>Ajustes a la vista. Mientras no se elija, solo se enseñan si caben al lado de la imagen.</summary>
     private bool? _panel;
@@ -49,6 +49,7 @@ public partial class ConsolePage : UserControl, IPage
     public ConsolePage()
     {
         InitializeComponent();
+        Viewer.Changed += WatchPower;
         _filling = true;
         foreach (var (name, look) in Looks)
         {
@@ -114,7 +115,6 @@ public partial class ConsolePage : UserControl, IPage
             FullButton.IsEnabled = open;
             CloseButton.IsEnabled = state != ViewerState.Closed;
             if (IsLoaded) _ = Run(FillDevicesAsync);
-            KeepAwake(open);
             if (_full && state is ViewerState.Closed or ViewerState.Failed) SetFull(false);
         }
         // Al cambiar de dispositivo puede no verse el estado intermedio: se mira la lista, no el estado.
@@ -148,8 +148,8 @@ public partial class ConsolePage : UserControl, IPage
         var refresh = open ? Video.RefreshRate : 0;
         FormatNote.Text = !open || Viewer.Format is not { } now ? "Con «más fluidez» se usan hasta 120 Hz si tu capturadora los da; con «más detalle», hasta 4K."
             : Viewer.Reduced ? $"Este equipo no puede con más: se usa {now.Width}×{now.Height} a {now.Fps:0} Hz."
+            : _short >= 5 && ViewerFormats.Compressed(now, Viewer.Formats) is not null ? $"Solo llegan {Viewer.Stats.Fps:0} de {now.Fps:0} imágenes por segundo. Prueba el mismo modo con «comprimida»: suele ir más fluido."
             : _short >= 5 && Viewer.Stats is { Timed: true, VideoMs: > 40 } ? "Este equipo no llega a esta resolución y la imagen va con retraso. " + (PowerUse.Saver ? "Desactiva el ahorro de batería" : PowerUse.OnBattery ? "Conecta el cargador" : "Pon el modo de energía de Windows en «Mejor rendimiento»") + " o usa la automática."
-            : _short >= 5 && ViewerFormats.Compressed(now, Viewer.Formats) is not null ? $"Solo llegan {Viewer.Stats.Fps:0} de {now.Fps:0} imágenes por segundo. Este formato puede ser demasiado para el USB: prueba el mismo con «comprimida»."
             : refresh is > 0 and < 100 && now.Fps >= 100 ? $"Tu pantalla va a {refresh} Hz: verás {refresh} imágenes por segundo de las {now.Fps:0} que llegan."
             : now.Name == "P010" ? "HDR adaptado a una pantalla normal. Si los colores se ven raros, elige otra resolución."
             : ViewerFormats.Menu(Viewer.Formats).Any(m => m.Format is null) ? "Lo que aparece en gris no lo ofrece tu capturadora." + (ViewerFormats.Menu(Viewer.Formats)[0].Format is null ? " Si esperabas verlo, conéctala a un puerto USB 3." : "") : "";
@@ -160,6 +160,9 @@ public partial class ConsolePage : UserControl, IPage
     }
 
     /// <summary>La pantalla no debe apagarse por estar jugando con el mando.</summary>
+    /// <summary>Llega cada segundo con la consola abierta, también desde otra página. Sin imagen, la pantalla puede apagarse como siempre.</summary>
+    private void WatchPower() => Dispatcher.BeginInvoke(() => KeepAwake(!_shut && Viewer.State == ViewerState.Open && Viewer.Receiving));
+
     private void KeepAwake(bool on)
     {
         if (on == _awake) return;
@@ -434,6 +437,8 @@ public partial class ConsolePage : UserControl, IPage
     public void Shut()
     {
         LeaveFull();
+        _shut = true;
+        Viewer.Changed -= WatchPower;
         KeepAwake(false);
         if (_save.IsEnabled) { _save.Stop(); Host.Settings.Update(_ => { }); }
         _ = Run(Viewer.CloseAsync);

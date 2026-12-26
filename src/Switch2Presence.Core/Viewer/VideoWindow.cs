@@ -29,7 +29,7 @@ internal sealed unsafe partial class VideoWindow : IDisposable
     public VideoWindow(nint window, VideoStream stream, Picture picture, ColorRange range, ColorMatrix matrix)
     {
         (_window, _stream, _picture, _range, _matrix) = (window, stream, picture, (int)range, (int)matrix);
-        _thread = new Thread(Run) { IsBackground = true, Name = "Imagen de la consola", Priority = ThreadPriority.AboveNormal };
+        _thread = new Thread(Run) { IsBackground = true, Name = "Imagen de la consola", Priority = ThreadPriority.Highest /* Sin clase multimedia (MMCSS): Windows puede bajar la frecuencia del procesador a esos hilos. */ };
         _thread.Start();
     }
 
@@ -55,8 +55,6 @@ internal sealed unsafe partial class VideoWindow : IDisposable
 
     private void Run()
     {
-        uint task = 0;
-        var priority = AudioLink.AvSetMmThreadCharacteristicsW("Games", ref task);
         try
         {
             using var d = new Surface(_window);
@@ -85,7 +83,6 @@ internal sealed unsafe partial class VideoWindow : IDisposable
             }
         }
         catch (Exception ex) { Error = ex; }
-        finally { if (priority != 0) AudioLink.AvRevertMmThreadCharacteristics(priority); }
     }
 
     public void Dispose()

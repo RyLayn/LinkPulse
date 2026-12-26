@@ -39,7 +39,6 @@ internal static unsafe partial class Mf
     private static readonly Guid HardwareTransforms = new("a634a91c-822b-41b9-a494-4de4643612b0");
     private static readonly Guid DeviceTimestamp = new("8f3e35e7-2dcd-4887-8622-2a58baa652b0");
     private static readonly Guid LowLatency = new("9c27891a-ed7a-40e1-88e8-b22727a024ee");
-    private static readonly Guid ThreadClass = new("39384300-d0eb-40b1-87a0-3318871b5a53");
     private static readonly Guid VideoProcessing = new("fb394f3d-ccf1-42ee-bbb3-f9b845d5681d");
     private static readonly Guid MajorType = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
     private static readonly Guid MediaVideo = new("73646976-0000-0010-8000-00aa00389b71");
@@ -134,7 +133,6 @@ internal static unsafe partial class Mf
         using var cb = new ComPtr(Marshal.GetComInterfaceForObject<IMFSourceReaderCallback, IMFSourceReaderCallback>(callback));
         SetUnknown(attributes, AsyncCallback, cb.Ptr);
         SetUInt32(attributes, decode ? LowLatency : DisableConverters, 1); // Sin decodificar se reciben los datos tal como llegan.
-        if (decode) SetString(attributes, ThreadClass, "Games"); // Los hilos que reciben y descomprimen, con la misma prioridad que el que dibuja.
         if (convert) SetUInt32(attributes, VideoProcessing, 1);
         if (hardware) SetUInt32(attributes, HardwareTransforms, 1); // Descomprime la tarjeta gráfica, si sabe.
         var (hr, reader) = create(attributes.Ptr);
@@ -235,6 +233,19 @@ internal static unsafe partial class Mf
         nint p;
         Check(((delegate* unmanaged<nint, uint, nint*, int>)reader.VTable[6])(reader.Ptr, FirstVideoStream, &p));
         using var type = new ComPtr(p);
+        return ReadVideoType(type);
+    }
+
+    /// <summary>Uno de los tipos en que la capturadora manda el vídeo.</summary>
+    public static ComPtr NativeType(ComPtr reader, int index)
+    {
+        nint p;
+        Check(((delegate* unmanaged<nint, uint, uint, nint*, int>)reader.VTable[5])(reader.Ptr, FirstVideoStream, (uint)index, &p));
+        return new ComPtr(p);
+    }
+
+    public static (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) ReadVideoType(ComPtr type)
+    {
         Guid key = Subtype, subtype;
         Check(((delegate* unmanaged<nint, Guid*, Guid*, int>)type.VTable[10])(type.Ptr, &key, &subtype));
         var size = UInt64(type, FrameSize);
