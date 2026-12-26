@@ -36,7 +36,8 @@ class PresenceService : Service() {
             PAUSE -> hub.pauseLocal()
             RESUME -> hub.resumeLocal()
             STOP -> hub.stopLocal()
-            SAVE -> { hub.restore(); hub.save() }
+            SAVE -> { hub.restore(); minute() }
+            AGAIN -> hub.again()
             else -> hub.restore()
         }
         val playing = hub.local.value
@@ -51,7 +52,7 @@ class PresenceService : Service() {
                     if (p == null) end() else getSystemService(NotificationManager::class.java).notify(1, notification(p))
                 }
             }
-            scope.launch { while (isActive) { delay(60_000); hub.save() } }
+            scope.launch { while (isActive) { delay(60_000); minute() } }
         }
         return START_STICKY
     }
@@ -59,9 +60,24 @@ class PresenceService : Service() {
     /** Con la pantalla apagada el procesador duerme y el guardado de cada minuto se detiene: esta alarma, poco frecuente, lo despierta un instante. */
     private fun scheduleSave() = getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + 15 * 60_000, action(SAVE))
 
+    /** Una partida olvidada se detiene sola; el aviso se queda hasta que lo leas. */
+    private fun minute() {
+        val p = hub.minute() ?: return
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(NOTICES, "Avisos", NotificationManager.IMPORTANCE_DEFAULT))
+        val text = "${p.game.title} llevaba ${duration(p.elapsed / 1000)}. Si sigues jugando, ábrelo otra vez. Puedes cambiar el límite en Ajustes."
+        manager.notify(2, NotificationCompat.Builder(this, NOTICES).setSmallIcon(R.drawable.ic_mark).setColor(0xFFE60012.toInt()).setAutoCancel(true).setContentTitle("Partida detenida").setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+    }
+
     private fun end() { getSystemService(AlarmManager::class.java).cancel(action(SAVE)); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
 
-    override fun onDestroy() { scope.cancel(); DiscordDirect.stopPump(); super.onDestroy() }
+    override fun onDestroy() {
+        scope.cancel()
+        // Si ya hay otra partida, este cierre es el de la anterior: no debe cortar su conexión.
+        if (hub.local.value?.status != Status.PLAYING) DiscordDirect.stopPump()
+        super.onDestroy()
+    }
 
     private fun notification(p: Playing?): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -79,6 +95,8 @@ class PresenceService : Service() {
 
     companion object {
         private const val CHANNEL = "partida"
+        private const val NOTICES = "avisos"
+        const val AGAIN = "otra"
         private const val PAUSE = "pausar"
         private const val RESUME = "reanudar"
         private const val STOP = "detener"
@@ -88,9 +106,9 @@ class PresenceService : Service() {
 
 fun phoneStatus(s: DiscordDirect.State) = when (s) {
     DiscordDirect.State.NO_SDK -> "Solo se cuenta el tiempo: falta el componente de Discord"
-    DiscordDirect.State.NO_DISCORD -> "Instala Discord en este móvil para mostrarlo"
+    DiscordDirect.State.NO_DISCORD -> "Conecta tu cuenta de Discord para mostrarlo"
     DiscordDirect.State.IDLE -> "Sin publicar"
     DiscordDirect.State.SENDING -> "Enviando a Discord…"
-    DiscordDirect.State.PUBLISHED -> "Enviado a Discord"
-    DiscordDirect.State.FAILED -> "Discord no responde. Abre Discord e inicia sesión; se reintenta solo"
+    DiscordDirect.State.PUBLISHED -> if (DiscordDirect.usesAccount) "Enviado a Discord con tu cuenta" else "Enviado a Discord"
+    DiscordDirect.State.FAILED -> if (DiscordDirect.usesAccount) "Sin conexión con Discord; se reintenta solo" else "Discord no responde. Conecta tu cuenta en Ajustes o abre Discord"
 }

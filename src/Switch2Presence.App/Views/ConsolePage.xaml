@@ -1,0 +1,77 @@
+<UserControl x:Class="Switch2Presence.App.Views.ConsolePage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:app="clr-namespace:Switch2Presence.App" Foreground="{DynamicResource Text}">
+  <Grid x:Name="Root" Margin="32,28,32,20">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/><RowDefinition x:Name="BelowRow" Height="0"/></Grid.RowDefinitions>
+    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="SideColumn" Width="Auto"/></Grid.ColumnDefinitions>
+    <DockPanel x:Name="Header" Grid.ColumnSpan="2" Margin="0,0,0,14">
+      <WrapPanel x:Name="Actions" DockPanel.Dock="Right" VerticalAlignment="Center">
+        <ComboBox x:Name="DeviceBox" Width="250" Background="{DynamicResource Raised}" VerticalAlignment="Center" Margin="0,2,8,2" ToolTip="Dispositivo que se muestra" AutomationProperties.Name="Dispositivo" SelectionChanged="OnDevice"/>
+        <Button x:Name="FullButton" Style="{StaticResource Btn}" Content="Pantalla completa" ToolTip="F11 o doble clic en la imagen" Click="OnFull" Margin="0,2,8,2"/>
+        <Button x:Name="PanelButton" Style="{StaticResource Btn}" Content="Imagen y sonido" Click="OnPanel" Margin="0,2,8,2"/>
+        <Button x:Name="CloseButton" Style="{StaticResource Btn}" Content="Cerrar" Click="OnClose" Margin="0,2,0,2"/>
+      </WrapPanel>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Style="{StaticResource H1}" Text="Consola"/>
+        <Border Background="{DynamicResource Raised}" CornerRadius="6" Padding="8,3" Margin="12,4,0,0" VerticalAlignment="Center"><TextBlock Style="{StaticResource Note}" FontSize="12" Text="En prueba"/></Border>
+      </StackPanel>
+    </DockPanel>
+    <Border x:Name="Screen" Grid.Row="1" Background="Black" CornerRadius="0" MouseLeftButtonDown="OnScreenClick" ClipToBounds="True">
+      <Grid>
+        <ScrollViewer x:Name="Empty" VerticalScrollBarVisibility="Auto"><StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Margin="24">
+          <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="40" Foreground="#B8B8C0" HorizontalAlignment="Center"/>
+          <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
+          <TextBlock x:Name="EmptyNote" FontSize="14" Foreground="#B8B8C0" TextAlignment="Center" TextWrapping="Wrap"/>
+          <Button x:Name="OpenButton" Style="{StaticResource BtnPrimary}" Content="Ver la consola" HorizontalAlignment="Center" Margin="0,18,0,0" Padding="22,11" Click="OnOpen"/>
+        </StackPanel></ScrollViewer>
+        <app:VideoHost x:Name="Video" Visibility="Hidden"/>
+      </Grid>
+    </Border>
+    <TextBlock x:Name="Status" Grid.Row="2" Style="{StaticResource Note}" Margin="0,10,0,0" Typography.NumeralAlignment="Tabular" MinHeight="18"/>
+    <Border x:Name="SidePanel" Grid.Row="1" Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource Panel}" Padding="0" Margin="16,0,0,0" Width="300">
+      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18,16">
+        <TextBlock Style="{StaticResource H2}" Text="Resolución" Margin="0,0,0,10"/>
+        <ComboBox x:Name="FormatBox" AutomationProperties.Name="Resolución" SelectionChanged="OnFormat" MaxDropDownHeight="420"/>
+        <TextBlock x:Name="FormatNote" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+        <TextBlock Style="{StaticResource H2}" Text="Sonido" Margin="0,20,0,0"/>
+        <DockPanel Margin="0,10,0,0">
+          <Button x:Name="MuteButton" Style="{StaticResource BtnGhost}" DockPanel.Dock="Left" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="17" Padding="8,6" Margin="-8,0,6,0" Click="OnMute"/>
+          <TextBlock x:Name="VolumeText" DockPanel.Dock="Right" Style="{StaticResource Note}" Width="38" TextAlignment="Right" VerticalAlignment="Center"/>
+          <Slider x:Name="Volume" Maximum="100" SmallChange="2" LargeChange="10" VerticalAlignment="Center" ValueChanged="OnVolume" AutomationProperties.Name="Volumen de la consola"/>
+        </DockPanel>
+        <Label Content="_Salida" Target="{Binding ElementName=OutputBox}" Padding="0,10,0,4"/>
+        <ComboBox x:Name="OutputBox" AutomationProperties.Name="Salida de sonido" SelectionChanged="OnOutput"/>
+        <Label Content="_Entrada" Target="{Binding ElementName=InputBox}" Padding="0,10,0,4"/>
+        <ComboBox x:Name="InputBox" AutomationProperties.Name="Entrada de sonido" SelectionChanged="OnInput"/>
+        <DockPanel Margin="0,12,0,0">
+          <TextBlock x:Name="DelayText" DockPanel.Dock="Right" Style="{StaticResource Note}" VerticalAlignment="Center"/>
+          <TextBlock Text="Retrasar el sonido" FontSize="14"/>
+        </DockPanel>
+        <Slider x:Name="Delay" Maximum="300" SmallChange="5" LargeChange="20" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="OnDelay" PreviewMouseDoubleClick="OnDelayReset" AutomationProperties.Name="Retrasar el sonido, en milisegundos" ToolTip="Doble clic para volver a cero"/>
+        <TextBlock Style="{StaticResource Note}" Text="Déjalo en 0 salvo que el sonido se adelante a la imagen."/>
+        <TextBlock x:Name="AudioNote" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+        <TextBlock Style="{StaticResource H2}" Text="Imagen" Margin="0,20,0,10"/>
+        <WrapPanel x:Name="Presets"/>
+        <StackPanel x:Name="Sliders"/>
+        <Label Content="_Niveles de negro" Target="{Binding ElementName=RangeBox}" Padding="0,10,0,4"/>
+        <ComboBox x:Name="RangeBox" AutomationProperties.Name="Niveles de negro" SelectionChanged="OnRange">
+          <ComboBoxItem Content="Automáticos"/><ComboBoxItem Content="Limitados (si se ve lavada)"/><ComboBoxItem Content="Completos (si se pierden sombras)"/>
+        </ComboBox>
+        <Label Content="Norma de _color" Target="{Binding ElementName=MatrixBox}" Padding="0,10,0,4"/>
+        <ComboBox x:Name="MatrixBox" AutomationProperties.Name="Norma de color" SelectionChanged="OnRange">
+          <ComboBoxItem Content="Automática"/><ComboBoxItem Content="BT.709 (alta definición)"/><ComboBoxItem Content="BT.601"/>
+        </ComboBox>
+        <TextBlock Style="{StaticResource Note}" Margin="0,16,0,0" Text="La imagen y el sonido no se guardan, no se analizan y no salen de tu PC."/>
+      </StackPanel></ScrollViewer>
+    </Border>
+    <Popup x:Name="Bar" Placement="Relative" PlacementTarget="{Binding ElementName=Screen}" AllowsTransparency="True" PopupAnimation="Slide" StaysOpen="True">
+      <Border Background="#E6101014" CornerRadius="0,0,12,12" Padding="14,6" Margin="8,0,8,8">
+        <StackPanel Orientation="Horizontal">
+          <Button x:Name="BarMute" Style="{StaticResource BtnGhost}" Foreground="White" Tag="#33FFFFFF" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="17" Padding="8,6" Click="OnMute"/>
+          <Slider x:Name="BarVolume" Width="150" Maximum="100" SmallChange="2" LargeChange="10" VerticalAlignment="Center" Margin="6,0,14,0" ValueChanged="OnVolume" AutomationProperties.Name="Volumen de la consola"/>
+          <TextBlock x:Name="BarStatus" Foreground="#C8C8D0" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,0" Typography.NumeralAlignment="Tabular"/>
+          <Button Style="{StaticResource BtnGhost}" Foreground="White" Tag="#33FFFFFF" Content="Salir (Esc)" Click="OnFull"/>
+        </StackPanel>
+      </Border>
+    </Popup>
+  </Grid>
+</UserControl>

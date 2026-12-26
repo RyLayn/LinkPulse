@@ -3,7 +3,9 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Switch2Presence.Core.Appearance;
 using Switch2Presence.Core.Capture;
+using Switch2Presence.Core.Discord;
 using Switch2Presence.Core.Remote;
+using Switch2Presence.Core.Viewer;
 
 namespace Switch2Presence.Core.Infrastructure;
 
@@ -41,6 +43,18 @@ public sealed class AppSettings
     public SignalReturnAction OnSignalReturn { get; set; } = SignalReturnAction.ResumeAutomatically;
     public Dictionary<string, SignalProfile> SignalProfiles { get; set; } = [];
 
+    /// <summary>Imagen y sonido al ver la consola en LinkPulse. Vacío = elegir solo.</summary>
+    public string ViewerFormat { get; set; } = "";
+    public string ViewerInput { get; set; } = "";
+    public string ViewerOutput { get; set; } = "";
+    public int ViewerVolume { get; set; } = 100;
+    public bool ViewerMuted { get; set; }
+    /// <summary>Milisegundos que se retrasa el sonido, si va por delante de la imagen.</summary>
+    public int ViewerAudioDelay { get; set; }
+    public Picture ViewerPicture { get; set; } = new();
+    public ColorRange ViewerRange { get; set; }
+    public ColorMatrix ViewerMatrix { get; set; }
+
     /// <summary>Control desde el móvil por la red local. Desactivado hasta que lo pidas.</summary>
     public bool RemoteEnabled { get; set; }
     public int RemotePort { get; set; } = RemoteServer.DefaultPort;
@@ -49,6 +63,21 @@ public sealed class AppSettings
     public bool MinimizeToTray { get; set; } = true;
     public bool ResumeLastGameOnStart { get; set; }
     public string? LastGameId { get; set; }
+    /// <summary>Detiene una partida olvidada tras estas horas seguidas sin tocarla. 0 = nunca.</summary>
+    public int AutoStopHours { get; set; } = 12;
+    /// <summary>Último modo de consola elegido. Se conserva de una partida a otra.</summary>
+    public ConsoleMode ConsoleMode { get; set; }
+    public bool ShowTime { get; set; } = true;
+    /// <summary>Código de amigo de Nintendo, si el usuario quiere enseñarlo. Vacío = no se muestra.</summary>
+    public string FriendCode { get; set; } = "";
+    /// <summary>Añade al perfil un botón que lleva a la descarga de LinkPulse.</summary>
+    public bool LinkButton { get; set; }
+
+    public bool CheckUpdates { get; set; } = true;
+    public DateTime? LastUpdateCheckUtc { get; set; }
+    /// <summary>Última versión publicada que se conoce, y la que el usuario prefirió no ver.</summary>
+    public string? LatestVersion { get; set; }
+    public string? DismissedVersion { get; set; }
 
     public int CoverCacheLimitMb { get; set; } = 500;
     public bool AutoUpdateCatalog { get; set; } = true;
@@ -90,6 +119,11 @@ public sealed class SettingsStore
         Current.CoverCacheLimitMb = Math.Clamp(Current.CoverCacheLimitMb, 50, 20000);
         // Las versiones anteriores a la 1.6 guardaban aquí el identificador incluido.
         if (Current.DiscordApplicationId?.Trim() is not { Length: > 0 } id || id == AppSettings.LinkPulseApplicationId) Current.DiscordApplicationId = "";
+        Current.FriendCode = PlayDetail.FriendCode(Current.FriendCode) ?? "";
+        Current.AutoStopHours = Math.Clamp(Current.AutoStopHours, 0, 48);
+        Current.ViewerVolume = Math.Clamp(Current.ViewerVolume, 0, 100);
+        Current.ViewerAudioDelay = Math.Clamp(Current.ViewerAudioDelay, 0, 300);
+        Current.ViewerPicture = (Current.ViewerPicture ?? new()).Clean();
         Current.CustomHue = Math.Clamp(Current.CustomHue, 0, 359);
     }
 

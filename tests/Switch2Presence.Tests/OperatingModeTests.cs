@@ -41,6 +41,7 @@ public class OperatingModeTests
                 return Task.FromResult(new ProbeResult(ProbeOutcome.Frames, new("MJPEG", 640, 480, 30, 0), 60, 1, 2, 1.5, 7, DecoderLocked: Signal));
             }, Time);
             Capture.Transition += Activity.OnSignal;
+            Capture.Changed += () => Activity.OnCapture(Capture.State, Capture.Mode == OperatingMode.WithCard);
             Capture.CardChanged += Notices.Add;
         }
 

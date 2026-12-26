@@ -2,7 +2,11 @@ package com.switch2presence.mobile
 
 import org.json.JSONObject
 import java.text.Normalizer
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Locale
+import kotlin.math.roundToInt
 
 data class Game(val id: String, val title: String, val platform: Int, val cover: String?, val alt: String? = null, val publisher: String? = null, val released: String? = null, val searchKey: String = normalize(title)) {
     val custom get() = id.startsWith("c:")
@@ -115,12 +119,38 @@ fun fit(text: String): String {
 
 enum class Status { STOPPED, PLAYING, PAUSED }
 
+/** Cómo se usa la consola. En automático, este móvil publica «portátil» y el PC decide según la capturadora. Los nombres viajan al PC. */
+enum class ConsoleMode(val label: String) { Auto("Automático"), Dock("Dock"), Handheld("Portátil"), Hidden("No mostrar") }
+
+/** Detalles opcionales de la partida. [docked]: el PC recibe la consola por la capturadora. */
+data class Detail(val mode: ConsoleMode = ConsoleMode.Auto, val players: Int = 1, val note: String = "", val docked: Boolean = false) {
+    /** Segunda línea en Discord, o null si no hay nada que añadir. Igual que en el PC. */
+    fun text(friendCode: String = "") = listOfNotNull(
+        if (mode == ConsoleMode.Hidden) null else if (mode == ConsoleMode.Dock || (mode == ConsoleMode.Auto && docked)) "Modo dock" else "Modo portátil",
+        if (players > 1) "$players jugadores" else null, note.ifEmpty { null }, friendCode.ifEmpty { null }).joinToString().ifEmpty { null }
+    fun clean() = copy(players = players.coerceIn(1, 99), note = note.trim().replace(Regex("\\s+"), " ").let { if (it.length > 60) it.take(if (it[59].isHighSurrogate()) 59 else 60).trimEnd() else it })
+
+    fun write(o: JSONObject): JSONObject = o.put("console", mode.name).put("players", players).put("note", note)
+    companion object {
+        /** Null con un PC anterior a la 1.9, que no lo admite. */
+        fun read(o: JSONObject) = if (!o.has("console")) null else Detail(runCatching { ConsoleMode.valueOf(o.getString("console")) }.getOrDefault(ConsoleMode.Auto), o.optInt("players", 1), o.optString("note"), o.optBoolean("docked")).clean()
+    }
+}
+
+/** «SW-1234-5678-9012», vacío si se dejó en blanco, o null si no son doce cifras. */
+fun friendCode(text: String): String? {
+    val digits = text.filter { it in '0'..'9' }
+    val rest = text.uppercase().filter { it !in '0'..'9' && it != ' ' && it != '-' }
+    if (digits.isEmpty() && rest.isEmpty()) return ""
+    return if (digits.length == 12 && (rest.isEmpty() || rest == "SW")) "SW-" + digits.chunked(4).joinToString("-") else null
+}
+
 /** Quién muestra la actividad en Discord. */
 enum class Source { PHONE, PC }
 enum class Target(val label: String) { AUTO("Automático"), PC("Siempre el PC"), PHONE("Siempre este móvil") }
 
 /** Lo que se está mostrando, venga del móvil o del PC. [since] es la hora de inicio equivalente, sin pausas. */
-data class Playing(val source: Source, val status: Status, val game: Game, val since: Long, val elapsed: Long, val handheld: Boolean = true, val published: Boolean = false, val note: String = "") {
+data class Playing(val source: Source, val status: Status, val game: Game, val since: Long, val elapsed: Long, val handheld: Boolean = true, val published: Boolean = false, val detail: Detail? = null) {
     fun elapsedNow(now: Long = System.currentTimeMillis()) = if (status == Status.PLAYING) (now - since).coerceAtLeast(0) else elapsed
 }
 
@@ -133,7 +163,39 @@ fun mergeMarks(mine: Map<String, Mark>, remote: Map<String, Mark>): Map<String, 
     r.favorite != known.favorite && r.at > known.at
 }
 
-data class Session(val uid: String, val game: Game, val start: Long, val end: Long, val seconds: Long)
+/** [pcId]: identificador en el historial del PC, si viene de allí. */
+data class Session(val uid: String, val game: Game, val start: Long, val end: Long, val seconds: Long, val pcId: Long? = null)
+/** Un PC anterior a la 1.8 no identifica sus partidas; sin una clave distinta para cada fila, la lista cerraría la app. */
+fun Session.key(row: Int): Any = pcId ?: uid.ifEmpty { "fila $row" }
+/** Solo se puede borrar lo que está identificado. */
+val Session.removable get() = pcId != null || uid.isNotEmpty()
+data class GameTotal(val game: Game, val sessions: Int, val seconds: Long)
+
+/** Historial con su resumen. [days]: segundos de cada uno de los últimos siete días, el de hoy al final. */
+data class HistoryData(val sessions: List<Session>, val days: List<Long>, val top: List<GameTotal>, val total: Long, val count: Int, val games: Int, val fromPc: Boolean = false)
+
+/** Resume las partidas. La que pasa de medianoche se reparte entre los días que duró. */
+fun summarize(all: List<Session>, today: LocalDate, zone: ZoneId, fromPc: Boolean = false): HistoryData {
+    val days = LongArray(7)
+    val edges = LongArray(8) { today.plusDays(it - 6L).atStartOfDay(zone).toEpochSecond() }
+    for (s in all) {
+        val end = maxOf(s.end, s.start + s.seconds)
+        for (i in 0..6) { val part = minOf(end, edges[i + 1]) - maxOf(s.start, edges[i]); if (part > 0) days[i] += Math.round(s.seconds * (part.toDouble() / (end - s.start))) }
+    }
+    // De la más reciente a la más antigua: el nombre y la portada son los últimos.
+    val top = all.groupBy { it.game.id }.values.map { l -> GameTotal(l.maxBy { it.start }.game, l.size, l.sumOf { it.seconds }) }.sortedByDescending { it.seconds }
+    return HistoryData(all.take(300), days.toList(), top, all.sumOf { it.seconds }, all.size, top.size, fromPc)
+}
+
+/** Partida olvidada: demasiadas horas seguidas desde que el usuario la tocó por última vez. */
+fun forgotten(elapsed: Long, touched: Long, hours: Int) = hours > 0 && elapsed - touched >= hours * 3_600_000L
+
+/** Compara «v1.8.0» con la versión instalada. Lo que no sea una versión se ignora. */
+fun isNewer(latest: String?, current: String): Boolean {
+    fun read(t: String?) = Regex("[vV]?(\\d{1,6})\\.(\\d{1,6})\\.(\\d{1,6})").matchEntire(t.orEmpty().trim())?.groupValues?.drop(1)?.map { it.toInt() }
+    val a = read(latest) ?: return false; val b = read(current) ?: return false
+    return a.zip(b).firstOrNull { (x, y) -> x != y }?.let { (x, y) -> x > y } ?: false
+}
 
 /** Sesión que el PC siempre acepta: si alguien cambia la hora del móvil a mitad de partida, el final no puede quedar antes del principio. */
 fun Session.sane(): Session { val last = end.coerceAtLeast(start); return copy(end = last, seconds = seconds.coerceIn(0, last - start)) }
@@ -141,4 +203,11 @@ fun Session.sane(): Session { val last = end.coerceAtLeast(start); return copy(e
 fun deviceName(maker: String, model: String) = if (model.startsWith(maker, true)) model.replaceFirstChar(Char::uppercase) else "${maker.replaceFirstChar(Char::uppercase)} $model"
 
 fun clock(ms: Long): String { val s = ms / 1000; return "%02d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) }
-fun duration(seconds: Long): String = if (seconds < 60) "$seconds s" else if (seconds < 3600) "${seconds / 60} min" else "${seconds / 3600} h ${seconds / 60 % 60} min"
+fun duration(seconds: Long): String = if (seconds < 60) "$seconds s" else if (seconds < 3600) "${seconds / 60} min" else if (seconds / 60 % 60 == 0L) "${seconds / 3600} h" else "${seconds / 3600} h ${seconds / 60 % 60} min"
+/** Una sola unidad, para sitios estrechos: «45 min», «1,5 h». */
+fun brief(seconds: Long): String {
+    if (seconds < 60) return "$seconds s"
+    if (seconds < 3570) return "${(seconds / 60.0).roundToInt()} min"
+    val tenths = (seconds / 360.0).roundToInt()
+    return if (tenths < 100 && tenths % 10 != 0) String.format(Locale.ROOT, "%d,%d h", tenths / 10, tenths % 10) else "${(seconds / 3600.0).roundToInt()} h"
+}

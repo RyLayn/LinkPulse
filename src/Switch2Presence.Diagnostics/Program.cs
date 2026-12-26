@@ -8,6 +8,7 @@ switch (args.FirstOrDefault())
 {
     case "capturadoras": Devices(open: args.Contains("--formatos")); return 0;
     case "medir": return await MeasureAsync(args.ElementAtOrDefault(1));
+    case "consola": return await Switch2Presence.Diagnostics.ConsoleTest.RunAsync(args.ElementAtOrDefault(1));
     case "discord": return await DiscordAsync(int.TryParse(args.ElementAtOrDefault(1), out var sec) ? Math.Clamp(sec, 5, 120) : 20);
     default:
         Console.WriteLine("""
@@ -16,6 +17,7 @@ switch (args.FirstOrDefault())
               Diagnostico capturadoras              Lista los dispositivos de vídeo sin abrirlos
               Diagnostico capturadoras --formatos   Añade los formatos de las capturadoras detectadas
               Diagnostico medir [texto]             Mide la capturadora (o el dispositivo cuyo nombre contenga el texto)
+              Diagnostico consola [vídeo]           Abre la consola y mide imagen y sonido en cada modo, en menos de un minuto
               Diagnostico discord [segundos]   Publica Mario Kart World, Mario Kart 8 Deluxe y otra vez World, con la respuesta de Discord
             """);
         return 1;

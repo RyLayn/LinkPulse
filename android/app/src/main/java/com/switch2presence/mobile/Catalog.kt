@@ -84,3 +84,18 @@ class CatalogUpdates(private val file: File) {
 
     private companion object { const val ROWS = 1000 }
 }
+
+/** Última versión publicada en GitHub. La página de descarga es fija: no se usa ninguna dirección recibida. */
+const val RELEASES = "https://github.com/RyLayn/LinkPulse/releases/latest"
+fun latestVersion(): String {
+    val c = URL("https://api.github.com/repos/RyLayn/LinkPulse/releases/latest").openConnection() as HttpURLConnection
+    try {
+        c.connectTimeout = 10_000
+        c.readTimeout = 15_000
+        c.setRequestProperty("User-Agent", "LinkPulse")
+        if (c.responseCode != 200) throw IOException("GitHub respondió ${c.responseCode}")
+        val tag = JSONObject(c.inputStream.bufferedReader().readText()).optString("tag_name").trim().removePrefix("v")
+        if (!Regex("\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}").matches(tag)) throw IOException("GitHub no indicó la versión")
+        return tag
+    } finally { c.disconnect() }
+}

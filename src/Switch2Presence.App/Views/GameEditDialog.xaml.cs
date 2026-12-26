@@ -20,7 +20,7 @@ public partial class GameEditDialog : Window
         CoverBox.Text = game?.CoverUrl ?? "";
         DescriptionBox.Text = game?.Description ?? "";
         Preview.Url = game?.CoverUrl;
-        Loaded += (_, _) => NameBox.Focus();
+        Loaded += (_, _) => { NameBox.Focus(); NameBox.CaretIndex = NameBox.Text.Length; };
     }
 
     private async void Check(object s, RoutedEventArgs e) => await CheckCoverAsync();

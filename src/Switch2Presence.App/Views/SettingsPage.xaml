@@ -1,4 +1,4 @@
-<UserControl x:Class="Switch2Presence.App.Views.SettingsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Foreground="{DynamicResource Text}">
+<UserControl x:Class="Switch2Presence.App.Views.SettingsPage" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:v="clr-namespace:Switch2Presence.App.Views" Foreground="{DynamicResource Text}">
   <UserControl.Resources>
     <!-- Las opciones largas saltan de línea en lugar de cortarse. -->
     <DataTemplate x:Key="Long"><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
@@ -50,23 +50,29 @@
           </StackPanel></Border>
         </StackPanel>
         <StackPanel x:Name="SecDiscord">
+          <v:AccountCard x:Name="Account" x:FieldModifier="private" Margin="0,0,0,14"/>
           <Border><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="Conexión" Margin="0,0,0,4"/>
             <TextBlock x:Name="DiscordNote" Style="{StaticResource Note}" Margin="0,2,0,0"/>
-            <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="No hay que configurar nada: LinkPulse usa el Discord abierto en este PC. Nunca pide contraseñas."/>
+            <TextBlock Style="{StaticResource Note}" Margin="0,6,0,0" Text="Sin cuenta conectada, LinkPulse usa el Discord abierto en este PC. Nunca lee ni guarda contraseñas."/>
           </StackPanel></Border>
           <Border><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="Qué se muestra" Margin="0,0,0,4"/>
             <Label Content="_Texto bajo el juego" Target="{Binding ElementName=PlatformText}"/>
             <TextBox x:Name="PlatformText" AutomationProperties.Name="Texto bajo el juego" MaxLength="100" LostFocus="OnChange"/>
             <CheckBox x:Name="GameAsTitle" Content="Mostrar el nombre del juego como título" Margin="0,14,0,0" Checked="OnChange" Unchecked="OnChange"/>
+            <CheckBox x:Name="ShowTime" Content="Mostrar el tiempo que llevas jugando" Checked="OnChange" Unchecked="OnChange"/>
+            <CheckBox x:Name="LinkButton" Content="Añadir un botón para que tus amigos descarguen LinkPulse" Checked="OnChange" Unchecked="OnChange"/>
+            <Label Content="_Código de amigo de Nintendo (opcional)" Target="{Binding ElementName=FriendCode}"/>
+            <TextBox x:Name="FriendCode" AutomationProperties.Name="Código de amigo de Nintendo (opcional)" MaxLength="24" LostFocus="OnChange"/>
+            <TextBlock x:Name="FriendNote" Style="{StaticResource Note}" Margin="0,6,0,0"/>
             <Label Content="_Imagen pequeña sobre la portada (opcional)" Target="{Binding ElementName=SmallImage}"/>
             <TextBox x:Name="SmallImage" AutomationProperties.Name="Imagen pequeña sobre la portada (opcional)" MaxLength="256" LostFocus="OnChange"/>
             <TextBlock x:Name="SmallNote" Style="{StaticResource Note}" Margin="0,6,0,0"/>
           </StackPanel></Border>
           <Border><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="¿Conectado, pero no se ve en tu perfil?" Margin="0,0,0,4"/>
-            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0">1. En Discord, abre Ajustes de usuario &gt; Privacidad de actividad y activa «Compartir mi actividad».<LineBreak/>2. Comprueba que no estás en modo invisible.<LineBreak/>3. Usa Discord de escritorio: la versión web no muestra juegos.</TextBlock>
+            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0">1. En Discord, abre Ajustes de usuario &gt; Privacidad de actividad y activa «Compartir mi actividad».<LineBreak/>2. Comprueba que no estás en modo invisible.<LineBreak/>3. Si no conectaste tu cuenta, usa Discord de escritorio: con la versión web no funciona.</TextBlock>
           </StackPanel></Border>
           <Border x:Name="OwnApp"><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="Aplicación de Discord propia" Margin="0,0,0,4"/>
@@ -122,10 +128,19 @@
         </StackPanel>
         <StackPanel x:Name="SecStart">
           <Border><StackPanel>
-            <TextBlock Style="{StaticResource H2}" Text="Inicio y ventana" Margin="0,0,0,4"/>
+            <TextBlock Style="{StaticResource H2}" Text="Al abrir y al cerrar" Margin="0,0,0,4"/>
             <CheckBox x:Name="StartWithWindows" Content="Iniciar con Windows, minimizada en la bandeja" Checked="OnAutoStart" Unchecked="OnAutoStart"/>
             <CheckBox x:Name="Tray" Content="Seguir en la bandeja al cerrar la ventana" Checked="OnChange" Unchecked="OnChange"/>
             <CheckBox x:Name="ResumeLast" Content="Publicar el último juego al iniciar la aplicación" Checked="OnChange" Unchecked="OnChange"/>
+          </StackPanel></Border>
+          <Border><StackPanel>
+            <TextBlock Style="{StaticResource H2}" Text="Si te olvidas de detener la partida" Margin="0,0,0,4"/>
+            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,10" Text="Se detiene sola tras estas horas seguidas y te avisa. Pausar y reanudar vuelve a empezar la cuenta."/>
+            <WrapPanel x:Name="Limits"/>
+          </StackPanel></Border>
+          <Border><StackPanel>
+            <TextBlock Style="{StaticResource H2}" Text="Atajos de teclado" Margin="0,0,0,4"/>
+            <TextBlock Style="{StaticResource Note}" Margin="0,2,0,0">Ctrl+1, 2, 3, 4 y 5: cambiar de página.<LineBreak/>Ctrl+F: buscar un juego.<LineBreak/>F11: consola a pantalla completa. M: silenciarla.</TextBlock>
           </StackPanel></Border>
         </StackPanel>
         <StackPanel x:Name="SecLibrary">
@@ -147,7 +162,16 @@
           <Border><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="LinkPulse" Margin="0,0,0,4"/>
             <TextBlock x:Name="AboutNote" Style="{StaticResource Note}" Margin="0,2,0,12"/>
-            <Button Style="{StaticResource BtnPrimary}" Content="Desarrollado por RyLayn" Click="OpenAuthor" HorizontalAlignment="Left" ToolTip="Abrir GitHub"/>
+            <WrapPanel>
+              <Button Style="{StaticResource BtnPrimary}" Content="Desarrollado por RyLayn" Click="OpenAuthor" Margin="0,0,8,8" ToolTip="Abrir GitHub"/>
+              <Button Style="{StaticResource Btn}" Content="Ver la última versión" Click="OpenReleases" Margin="0,0,0,8" ToolTip="Abrir las descargas en GitHub"/>
+            </WrapPanel>
+          </StackPanel></Border>
+          <Border><StackPanel>
+            <TextBlock Style="{StaticResource H2}" Text="Versiones nuevas" Margin="0,0,0,4"/>
+            <TextBlock x:Name="UpdateNote" Style="{StaticResource Note}" Margin="0,2,0,0"/>
+            <CheckBox x:Name="AutoUpdate" Content="Avisar cuando haya una versión nueva" Margin="0,10,0,0" Checked="OnChange" Unchecked="OnChange"/>
+            <Button x:Name="UpdateButton" Style="{StaticResource Btn}" Content="Comprobar ahora" Click="CheckUpdate" HorizontalAlignment="Left" Margin="0,10,0,0"/>
           </StackPanel></Border>
           <Border><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="Tus datos" Margin="0,0,0,4"/>

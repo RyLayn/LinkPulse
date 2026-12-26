@@ -73,12 +73,12 @@ public sealed class SignalStateMachine(TimeProvider time)
             return SignalTransition.DeviceRemoved;
         }
         _removedSince = null;
-        if (state is SignalState.Signal or SignalState.NoSignal or SignalState.Unverified or SignalState.NotDetectable or SignalState.InUse or SignalState.Error) _hadDevice = true;
+        if (state is SignalState.Signal or SignalState.NoSignal or SignalState.Viewing or SignalState.Unverified or SignalState.NotDetectable or SignalState.InUse or SignalState.Error) _hadDevice = true;
         switch (state)
         {
             // "Sin verificar" también cuenta como vídeo recibido: si después dejan de llegar fotogramas,
             // la pérdida es real aunque el dispositivo no se haya calibrado.
-            case SignalState.Signal or SignalState.Unverified:
+            case SignalState.Signal or SignalState.Unverified or SignalState.Viewing:
                 _lostSince = null;
                 var restored = _confirmedLost;
                 _confirmedLost = false;

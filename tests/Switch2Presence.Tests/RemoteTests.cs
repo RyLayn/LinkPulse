@@ -126,6 +126,26 @@ public class RemoteTests
     }
 
     [Fact]
+    public async Task El_movil_cambia_el_modo_de_consola_los_jugadores_y_el_mensaje()
+    {
+        await using var r = new Rig();
+        await r.Server.ApplyAsync();
+        var (phone, _, _) = await Pair(r);
+        using (phone)
+        {
+            var a = await phone.Ask(new() { ["op"] = "play", ["game"] = new JsonObject { ["id"] = "n:1", ["title"] = "x" } });
+            Assert.Equal(("Auto", false), ((string?)a["state"]!["console"], (bool)a["state"]!["docked"]!));
+            a = await phone.Ask(new() { ["op"] = "detail", ["console"] = "Handheld", ["players"] = 2, ["note"] = " Copa \n 150cc " });
+            Assert.Equal(("Handheld", 2, "Copa 150cc"), ((string?)a["state"]!["console"], (int)a["state"]!["players"]!, (string?)a["state"]!["note"]));
+            Assert.Equal("Modo portátil, 2 jugadores, Copa 150cc", r.Activity.DetailText);
+            a = await phone.Ask(new() { ["op"] = "play", ["game"] = new JsonObject { ["id"] = "n:2", ["title"] = "y" }, ["elapsed"] = 3_600_000 });
+            Assert.InRange((long)a["state"]!["elapsedMs"]!, 3_600_000, 3_660_000);
+            a = await phone.Ask(new() { ["op"] = "detail", ["console"] = "Nevera", ["players"] = 900 });
+            Assert.Equal(("Auto", 99, ""), ((string?)a["state"]!["console"], (int)a["state"]!["players"]!, (string?)a["state"]!["note"]));
+        }
+    }
+
+    [Fact]
     public async Task Rechaza_codigos_usados_ordenes_sin_vincular_y_basura()
     {
         await using var r = new Rig();
@@ -165,7 +185,12 @@ public class RemoteTests
         mixed["items"]!.AsArray().Add(new JsonObject { ["uid"] = "123456fedcba", ["id"] = "n:1", ["start"] = now - 60, ["end"] = now, ["seconds"] = 60 });
         Assert.Equal(1, (int)(await phone.Ask(mixed))["received"]!);
         Assert.Equal(2, r.History.Sessions().Count);
-        Assert.Equal(2, (await phone.Ask(new() { ["op"] = "history" }))["history"]!.AsArray().Count);
+        var history = await phone.Ask(new() { ["op"] = "history" });
+        Assert.Equal((2, 7, 2), (history["history"]!.AsArray().Count, history["days"]!.AsArray().Count, (int)history["sessions"]!));
+        Assert.Equal((long)history["total"]!, history["top"]!.AsArray().Sum(g => (long)g!["seconds"]!));
+        await phone.Ask(new() { ["op"] = "forget", ["sid"] = (long)history["history"]![0]!["sid"]! });
+        Assert.Single(r.History.Sessions());
+        Assert.NotNull((await phone.Ask(new() { ["op"] = "forget" }))["error"]);
     }
 
     [Fact]

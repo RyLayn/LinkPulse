@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
         // Desde «Recientes», Android vuelve a entregar el último enlace, ya usado.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val data = intent.data ?: return
+        if (data.scheme?.startsWith("discord-") == true) { hub.account.finish(data.toString()); return }
         PairingLink.parse(data.toString())?.let { hub.pairing.value = Pairing(it) } ?: run { hub.message.value = "Ese enlace de vinculación no es válido." }
     }
 
@@ -43,6 +44,7 @@ class MainActivity : ComponentActivity() {
         if (DiscordDirect.state.value == DiscordDirect.State.IDLE) hub.publish()
         hub.pc.show()
         hub.checkCatalog()
+        hub.checkUpdate()
     }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) hub.pc.hide() }
 }

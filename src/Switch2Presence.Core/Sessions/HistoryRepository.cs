@@ -3,7 +3,7 @@ using Switch2Presence.Core.Library;
 
 namespace Switch2Presence.Core.Sessions;
 
-public sealed record SessionRecord(long Id, string GameId, string Title, GamePlatform Platform, string? CoverUrl, DateTimeOffset Started, DateTimeOffset Ended, TimeSpan Duration);
+public sealed record SessionRecord(long Id, string GameId, string Title, GamePlatform Platform, string? CoverUrl, DateTimeOffset Started, DateTimeOffset Ended, TimeSpan Duration, string? Uid = null);
 /// <summary>Sesión registrada por el móvil mientras el PC estaba apagado.</summary>
 public sealed record RemoteSession(string Uid, Game Game, DateTimeOffset Started, DateTimeOffset Ended, TimeSpan Duration);
 public sealed record GameTotal(string GameId, string Title, string? CoverUrl, int Sessions, TimeSpan Total, DateTimeOffset LastPlayed);
@@ -12,6 +12,9 @@ public sealed record HistorySummary(int Sessions, int Games, TimeSpan Total, Tim
 /// <summary>Historial de sesiones. Guarda copia de nombre y portada para que no dependa de la biblioteca.</summary>
 public sealed class HistoryRepository(Database db)
 {
+    /// <summary>Se borraron sesiones o llegaron del móvil.</summary>
+    public event Action? Changed;
+
     public long Begin(Game g, DateTimeOffset start)
     {
         using var c = db.Open();
@@ -38,7 +41,7 @@ public sealed class HistoryRepository(Database db)
     public IReadOnlyList<SessionRecord> Sessions(string? search = null, int limit = 500)
     {
         using var c = db.Open();
-        using var cmd = Database.Command(c, "SELECT id,game_id,title,platform,cover,started_utc,ended_utc,seconds FROM sessions WHERE closed=1 ORDER BY started_utc DESC, id DESC");
+        using var cmd = Database.Command(c, "SELECT id,game_id,title,platform,cover,started_utc,ended_utc,seconds,uid FROM sessions WHERE closed=1 ORDER BY started_utc DESC, id DESC");
         using var r = cmd.ExecuteReader();
         var words = TextKey.Normalize(search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var list = new List<SessionRecord>();
@@ -47,7 +50,7 @@ public sealed class HistoryRepository(Database db)
             var title = r.GetString(2);
             if (words.Length > 0 && TextKey.Normalize(title) is var key && !words.All(key.Contains)) continue;
             list.Add(new(r.GetInt64(0), r.GetString(1), title, (GamePlatform)r.GetInt32(3), r.IsDBNull(4) ? null : r.GetString(4),
-                DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(5)), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(6)), TimeSpan.FromSeconds(r.GetInt64(7))));
+                DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(5)), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(6)), TimeSpan.FromSeconds(r.GetInt64(7)), r.IsDBNull(8) ? null : r.GetString(8)));
         }
         return list;
     }
@@ -64,17 +67,46 @@ public sealed class HistoryRepository(Database db)
         return list;
     }
 
+    /// <summary>Tiempo jugado en cada uno de los últimos días, el de hoy al final. Suman lo mismo que <see cref="HistorySummary.LastSevenDays"/>.</summary>
+    public IReadOnlyList<TimeSpan> Days(int count = 7)
+    {
+        var first = DateTime.Today.AddDays(1 - count);
+        var days = new TimeSpan[count];
+        using var c = db.Open();
+        using var cmd = Database.Command(c, "SELECT started_utc,MAX(COALESCE(ended_utc,0),started_utc+seconds),seconds FROM sessions WHERE closed=1 AND MAX(COALESCE(ended_utc,0),started_utc+seconds) >= $f", ("$f", new DateTimeOffset(first).ToUnixTimeSeconds()));
+        using var r = cmd.ExecuteReader();
+        // Una partida que pasa de medianoche se reparte entre los días que duró.
+        var edges = Enumerable.Range(0, count + 1).Select(i => new DateTimeOffset(first.AddDays(i)).ToUnixTimeSeconds()).ToArray();
+        while (r.Read())
+        {
+            var (start, end, seconds) = (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2));
+            for (var i = 0; i < count; i++)
+                if (Math.Min(end, edges[i + 1]) - Math.Max(start, edges[i]) is > 0 and var part) days[i] += TimeSpan.FromSeconds(Math.Round(seconds * ((double)part / (end - start))));
+        }
+        return days;
+    }
+
+    /// <summary>Partidas y tiempo de un juego, sin contar la que esté en marcha.</summary>
+    public (int Sessions, TimeSpan Total) TotalFor(string gameId)
+    {
+        using var c = db.Open();
+        using var cmd = Database.Command(c, "SELECT COUNT(*),COALESCE(SUM(seconds),0) FROM sessions WHERE closed=1 AND game_id=$g", ("$g", gameId));
+        using var r = cmd.ExecuteReader();
+        r.Read();
+        return (r.GetInt32(0), TimeSpan.FromSeconds(r.GetInt64(1)));
+    }
+
     public HistorySummary Summary()
     {
         using var c = db.Open();
         using var cmd = Database.Command(c, """
             SELECT COUNT(*), COUNT(DISTINCT game_id), COALESCE(SUM(seconds),0),
-                   COALESCE(SUM(CASE WHEN started_utc >= $week THEN seconds END),0), COALESCE(MAX(seconds),0)
+                   COALESCE(MAX(seconds),0)
             FROM sessions WHERE closed=1
-            """, ("$week", DateTimeOffset.UtcNow.AddDays(-7).ToUnixTimeSeconds()));
+            """);
         using var r = cmd.ExecuteReader();
         r.Read();
-        return new(r.GetInt32(0), r.GetInt32(1), TimeSpan.FromSeconds(r.GetInt64(2)), TimeSpan.FromSeconds(r.GetInt64(3)), TimeSpan.FromSeconds(r.GetInt64(4)));
+        return new(r.GetInt32(0), r.GetInt32(1), TimeSpan.FromSeconds(r.GetInt64(2)), Days().Aggregate(TimeSpan.Zero, (a, d) => a + d), TimeSpan.FromSeconds(r.GetInt64(3)));
     }
 
     /// <summary>Añade las sesiones del móvil. Las ya recibidas se ignoran.</summary>
@@ -92,6 +124,7 @@ public sealed class HistoryRepository(Database db)
             added += cmd.ExecuteNonQuery();
         }
         tx.Commit();
+        if (added > 0) Changed?.Invoke();
         return added;
     }
 
@@ -99,5 +132,6 @@ public sealed class HistoryRepository(Database db)
     {
         using var c = db.Open();
         Database.Execute(c, "DELETE FROM sessions WHERE id=$id AND closed=1", ("$id", id));
+        Changed?.Invoke();
     }
 }

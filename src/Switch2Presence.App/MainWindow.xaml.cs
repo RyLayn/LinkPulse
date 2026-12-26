@@ -18,6 +18,9 @@ public partial class MainWindow : Window
     private long _navigatedAt;
     private int _beat;
     private bool _rail;
+    private ConsolePage? _console;
+    /// <summary>Estado de la ventana antes de la pantalla completa; null si no lo está.</summary>
+    private WindowState? _before;
 
     public MainWindow()
     {
@@ -26,11 +29,13 @@ public partial class MainWindow : Window
         Place(h.Settings.Current.Window);
         if (h.Settings.Current.WindowMaximized) WindowState = WindowState.Maximized;
         SizeChanged += (_, _) => Adapt();
-        Closing += (_, _) => SavePlace();
+        Closing += (_, _) => { _console?.Shut(); SavePlace(); };
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplay;
         h.Discord.Changed += QueueRefresh;
         h.Activity.Changed += QueueRefresh;
         h.Capture.Changed += QueueRefresh;
+        h.Viewer.Changed += QueueRefresh;
+        h.UpdateChanged += QueueRefresh;
         h.Library.Changed += OnLibraryChanged;
         h.Library.FavoritesChanged += OnLibraryChanged;
         ThemeManager.Changed += OnTheme;
@@ -43,6 +48,8 @@ public partial class MainWindow : Window
             h.Discord.Changed -= QueueRefresh;
             h.Activity.Changed -= QueueRefresh;
             h.Capture.Changed -= QueueRefresh;
+            h.Viewer.Changed -= QueueRefresh;
+            h.UpdateChanged -= QueueRefresh;
             h.Library.Changed -= OnLibraryChanged;
             h.Library.FavoritesChanged -= OnLibraryChanged;
             ThemeManager.Changed -= OnTheme;
@@ -50,10 +57,32 @@ public partial class MainWindow : Window
         };
         // Con doble clic en un juego, el segundo clic caería sobre "DETENER ACTIVIDAD" de la página recién abierta.
         PreviewMouseLeftButtonDown += (_, e) => e.Handled = Environment.TickCount64 - _navigatedAt < System.Windows.Forms.SystemInformation.DoubleClickTime;
+        PreviewKeyDown += OnKey;
         _timer.Start();
         NavHome.IsChecked = true;
         Loaded += (_, _) => MoveMark();
         OnTheme();
+    }
+
+    /// <summary>Ctrl+1 a Ctrl+5 cambian de página y Ctrl+F busca un juego.</summary>
+    private void OnKey(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.KeyboardDevice.Modifiers == System.Windows.Input.ModifierKeys.None && Page.Content is ConsolePage console) { e.Handled = console.Key(e.Key); return; }
+        if (e.KeyboardDevice.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
+        var page = e.Key switch
+        {
+            System.Windows.Input.Key.D1 or System.Windows.Input.Key.NumPad1 => NavHome,
+            System.Windows.Input.Key.D2 or System.Windows.Input.Key.NumPad2 or System.Windows.Input.Key.F => NavLibrary,
+            System.Windows.Input.Key.D3 or System.Windows.Input.Key.NumPad3 => NavHistory,
+            System.Windows.Input.Key.D4 or System.Windows.Input.Key.NumPad4 => NavSettings,
+            System.Windows.Input.Key.D5 or System.Windows.Input.Key.NumPad5 => NavConsole,
+            _ => null
+        };
+        if (page is null) return;
+        _console?.LeaveFull();
+        page.IsChecked = true;
+        if (e.Key == System.Windows.Input.Key.F) _library?.FocusSearch();
+        e.Handled = true;
     }
 
     private void Place(Area? saved)
@@ -76,12 +105,13 @@ public partial class MainWindow : Window
     /// <summary>Al cambiar de resolución o quitar un monitor, la ventana no debe quedar fuera ni ser mayor que la pantalla.</summary>
     private void OnDisplay(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
     {
-        if (WindowState == WindowState.Normal) Place(new Area(Left, Top, ActualWidth, ActualHeight));
+        if (WindowState == WindowState.Normal && _before is null) Place(new Area(Left, Top, ActualWidth, ActualHeight));
     });
 
     /// <summary>En ventanas estrechas la barra lateral se queda en los iconos.</summary>
     private void Adapt()
     {
+        if (_before is not null) return;
         var rail = ActualWidth < 900;
         NowPanel.Tag = ActualHeight < 470;
         if (rail != _rail)
@@ -104,6 +134,34 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, MoveMark);
         }
         ShowNow();
+    }
+
+    /// <summary>Solo la consola, sin barra lateral ni bordes, en el monitor donde esté la ventana.</summary>
+    public void SetFullScreen(bool on)
+    {
+        if (on == _before is not null) return;
+        if (on)
+        {
+            _before = WindowState;
+            SideBar.Visibility = Backdrop.Visibility = Visibility.Collapsed;
+            SideColumn.Width = new GridLength(0);
+            // Ya maximizada, Windows no recalcula el tamaño y dejaría ver la barra de tareas.
+            WindowState = WindowState.Normal;
+            (WindowStyle, ResizeMode) = (WindowStyle.None, ResizeMode.NoResize);
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            var state = _before!.Value;
+            _before = null;
+            WindowState = WindowState.Normal;
+            (WindowStyle, ResizeMode) = (WindowStyle.SingleBorderWindow, ResizeMode.CanResize);
+            WindowState = state;
+            SideBar.Visibility = Visibility.Visible;
+            SideColumn.Width = new GridLength(_rail ? 64 : 220);
+            OnTheme();
+            Adapt();
+        }
     }
 
     private void ShowNow()
@@ -134,14 +192,17 @@ public partial class MainWindow : Window
     private void OpenAuthor(object s, RoutedEventArgs e) => OpenAuthor();
     public static void OpenAuthor() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/RyLayn") { UseShellExecute = true });
 
+    public static void OpenReleases() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Core.Infrastructure.UpdateCheck.Page) { UseShellExecute = true });
+
     public void OpenLibrary() => NavLibrary.IsChecked = true;
+    public void OpenConsole() => NavConsole.IsChecked = true;
     public void OpenSettings() => NavSettings.IsChecked = true;
     public void OpenHome() => NavHome.IsChecked = true;
 
     private void Navigate(object sender, RoutedEventArgs e)
     {
         _navigatedAt = Environment.TickCount64;
-        Page.Content = sender == NavLibrary ? _library ??= new LibraryPage() : sender == NavHistory ? new HistoryPage() : sender == NavSettings ? new SettingsPage() : new HomePage();
+        Page.Content = sender == NavLibrary ? _library ??= new LibraryPage() : sender == NavHistory ? new HistoryPage() : sender == NavConsole ? _console ??= new ConsolePage() : sender == NavSettings ? new SettingsPage() : new HomePage();
         Refresh();
         Motion.Enter((FrameworkElement)Page.Content);
         MoveMark();

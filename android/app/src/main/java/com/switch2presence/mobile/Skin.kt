@@ -6,7 +6,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-enum class Tone(val label: String) { SYSTEM("Según el móvil"), LIGHT("Claro"), DARK("Oscuro"), BLACK("Negro") }
+enum class Tone(val label: String) { SYSTEM("Sistema"), LIGHT("Claro"), DARK("Oscuro"), BLACK("Negro") }
 enum class Backdrop(val label: String) { PLAIN("Liso"), GRADIENT("Degradado"), COVER("Portada del juego") }
 enum class CoverScale(val label: String, val dp: Int) { SMALL("Pequeñas", 84), MEDIUM("Medianas", 104), LARGE("Grandes", 150) }
 

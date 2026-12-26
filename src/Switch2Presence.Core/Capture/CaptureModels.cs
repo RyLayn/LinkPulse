@@ -12,6 +12,8 @@ public sealed record CaptureDevice(string Path, string Name, string? Manufacture
 {
     /// <summary>Umbral a partir del cual se considera capturadora y puede elegirse sola. Las demás solo a mano.</summary>
     public bool IsCaptureCard => CaptureScore >= 50;
+    /// <summary>Su nombre indica que es una cámara. Puede elegirse, pero se avisa.</summary>
+    public bool IsCamera => CaptureScore < 0;
     public string DisplayName => Model is not null && !Model.Equals(Name, StringComparison.OrdinalIgnoreCase) ? $"{Name} ({Model})" : Name;
 }
 
@@ -25,7 +27,9 @@ public enum SignalState
     Unverified,
     /// <summary>La calibración demostró que este dispositivo se comporta igual con y sin señal.</summary>
     NotDetectable,
-    InUse, Error
+    InUse, Error,
+    /// <summary>La consola se está viendo en LinkPulse: la imagen llega y la vigilancia no abre la capturadora.</summary>
+    Viewing
 }
 
 /// <summary>Modo de funcionamiento. En los tres se puede publicar; solo cambia quién vigila la consola.</summary>

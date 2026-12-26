@@ -10,18 +10,20 @@
 
 ## What it does
 
-- **Shows your game on Discord** through Rich Presence: title, cover art, console and elapsed time.
+- **Shows your game on Discord** through Rich Presence: title, cover art, console and elapsed time. If you like, also docked or handheld mode, number of players, a short message and your friend code.
 - **Library of more than 20,000 Switch and Switch 2 games**, with instant search and favorites. New releases show up on their own: both apps check Nintendo's website twice a day. You can add your own.
-- **History** of your sessions and total time per game.
+- **History** of your sessions, with a chart of the last seven days and total time per game. A session you forget to stop ends on its own.
 - **Windows and Android.** Use the phone as a remote for the PC, or on its own with the PC turned off.
 - **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own.
-- **Optional HDMI capture card support.** It can notice that the console was turned off and end the activity for you.
+- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, with picture controls and your choice of speakers. Not yet tested with a physical capture card.
+- **Optional HDMI capture card support.** It can tell docked from handheld, notice that the console was turned off and end the activity for you.
 
 ## How it works
 
 You choose the game. LinkPulse does not connect to your console, read your Nintendo account or detect which game is running: Nintendo offers no public way to do that.
 
-- It never asks for your Nintendo or Discord password.
+- **Works without the Discord app** if you connect your account, on Discord's official sign-in page.
+- It never sees your Nintendo or Discord password.
 - It does not use self-bots or modify the console.
 - With a capture card, it only checks whether there is a signal. It never analyzes the image.
 - Your library, history and settings stay on your devices.
@@ -30,14 +32,14 @@ You choose the game. LinkPulse does not connect to your console, read your Ninte
 
 | | Requirements | File in [Releases](../../releases) |
 |---|---|---|
-| **Windows** | Windows 11 and the Discord desktop app | `LinkPulse-Setup-X.Y.Z.exe` |
-| **Android** | Android 8 or later and the Discord app, signed in | `LinkPulse-Android-X.Y.Z.apk` |
+| **Windows** | Windows 11 | `LinkPulse-Setup-X.Y.Z.exe` |
+| **Android** | Android 8 or later | `LinkPulse-Android-X.Y.Z.apk` |
 
 The files are not commercially signed, so Windows SmartScreen and Android may show a warning when you install them. To update, install the new version over the old one: your data is kept.
 
-There is nothing to configure: open Discord, pick a game and you're done.
+Press **Conectar con Discord** and sign in, or just open the Discord app if you'd rather not connect your account. Then pick a game and you're done.
 
-If your game doesn't show up, turn on **Share my activity** in Discord's settings. On Android, also stop the game in LinkPulse, force-stop Discord, open it again and pick the game once more.
+If your game doesn't show up, turn on **Share my activity** in Discord's settings. On Android without a connected account, also stop the game in LinkPulse, force-stop Discord, open it again and pick the game once more.
 
 ## Project status
 
@@ -51,7 +53,7 @@ Developed by [RyLayn](https://github.com/RyLayn).
 
 ## Privacy
 
-LinkPulse has no servers, accounts, ads or analytics. See the [privacy policy](PRIVACY.md) ([español](PRIVACY.md#español)). Discord requires its integrations to be used only by people aged 13 or over.
+LinkPulse has no servers, accounts of its own, ads or analytics. See the [privacy policy](PRIVACY.md) ([español](PRIVACY.md#español)). Discord requires its integrations to be used only by people aged 13 or over.
 
 ## License
 

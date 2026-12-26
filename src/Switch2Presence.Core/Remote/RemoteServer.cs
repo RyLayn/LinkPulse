@@ -273,15 +273,25 @@ public sealed class RemoteServer : IAsyncDisposable
             case "state": break;
             case "play":
                 var handheld = (bool?)m["handheld"] ?? true;
-                _activity.Play(ReadGame(m["game"] as JsonObject ?? throw new FormatException("sin juego")), handheld);
+                _activity.Play(ReadGame(m["game"] as JsonObject ?? throw new FormatException("sin juego")), handheld, TimeSpan.FromMilliseconds(Math.Clamp((long?)m["elapsed"] ?? 0, 0, 7 * 86_400_000L)));
                 break;
             case "pause": _activity.Pause(); break;
             case "resume": _activity.Resume((bool?)m["handheld"] ?? true); break;
             case "stop": _activity.Stop(); break;
+            case "detail":
+                _activity.SetDetail(PlayDetail.Clean(Enum.TryParse<ConsoleMode>((string?)m["console"], out var console) ? console : ConsoleMode.Auto, (int?)m["players"] ?? 1, (string?)m["note"]));
+                break;
             case "history":
                 var list = new JsonArray();
                 foreach (var s in _history.Sessions(limit: 200)) list.Add(SessionJson(s));
-                return new JsonObject { ["ok"] = true, ["history"] = list };
+                var sum = _history.Summary();
+                var (days, top) = (new JsonArray(), new JsonArray());
+                foreach (var d in _history.Days()) days.Add((long)d.TotalSeconds);
+                foreach (var g in _history.TopGames(100)) top.Add(new JsonObject { ["id"] = g.GameId, ["title"] = g.Title, ["cover"] = g.CoverUrl, ["sessions"] = g.Sessions, ["seconds"] = (long)g.Total.TotalSeconds });
+                return new JsonObject { ["ok"] = true, ["history"] = list, ["days"] = days, ["top"] = top, ["total"] = (long)sum.Total.TotalSeconds, ["sessions"] = sum.Sessions, ["games"] = sum.Games };
+            case "forget": // Borra una sesión del historial.
+                _history.Delete((long?)m["sid"] ?? throw new FormatException("sin sesión"));
+                return new JsonObject { ["ok"] = true };
             case "sessions":
                 // Una sesión dañada se descarta sola: si rechazara el lote, el móvil lo repetiría siempre y no llegaría ninguna más.
                 var items = new List<RemoteSession>();
@@ -327,7 +337,7 @@ public sealed class RemoteServer : IAsyncDisposable
     private static JsonObject SessionJson(SessionRecord s) => new()
     {
         ["id"] = s.GameId, ["title"] = s.Title, ["platform"] = (int)s.Platform, ["cover"] = s.CoverUrl,
-        ["start"] = s.Started.ToUnixTimeSeconds(), ["seconds"] = (long)s.Duration.TotalSeconds
+        ["start"] = s.Started.ToUnixTimeSeconds(), ["seconds"] = (long)s.Duration.TotalSeconds, ["sid"] = s.Id, ["uid"] = s.Uid
     };
 
     private JsonObject State()
@@ -338,6 +348,10 @@ public sealed class RemoteServer : IAsyncDisposable
             ["status"] = _activity.Status.ToString().ToLowerInvariant(),
             ["elapsedMs"] = (long)_activity.Elapsed.TotalMilliseconds,
             ["handheld"] = _activity.Handheld,
+            ["console"] = _activity.Detail.Mode.ToString(),
+            ["docked"] = _activity.Docked,
+            ["players"] = _activity.Detail.Players,
+            ["note"] = _activity.Detail.Note,
             ["game"] = g is null ? null : new JsonObject { ["id"] = g.Id, ["title"] = g.Title, ["platform"] = (int)g.Platform, ["cover"] = _activity.PublishedCover ?? g.CoverUrl, ["alt"] = g.AltCoverUrl },
             ["discord"] = _discord.State.ToString(),
             ["published"] = _discord.Published is not null,

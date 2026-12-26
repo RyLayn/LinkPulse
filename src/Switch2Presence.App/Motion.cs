@@ -52,8 +52,8 @@ public static class Motion
     public static void Enter(FrameworkElement f, double fromY = 14, int delay = 0)
     {
         if (!Enabled) return;
-        f.BeginAnimation(UIElement.OpacityProperty, From(0, 1, 200, Out, delay));
-        Transform<TranslateTransform>(f).BeginAnimation(TranslateTransform.YProperty, From(fromY, 0, 260, Out, delay));
+        f.BeginAnimation(UIElement.OpacityProperty, Late(0, 1, 200, delay));
+        Transform<TranslateTransform>(f).BeginAnimation(TranslateTransform.YProperty, Late(fromY, 0, 260, delay));
     }
 
     public static void Fade(FrameworkElement f, double from = 0, int ms = 180) { if (Enabled) f.BeginAnimation(UIElement.OpacityProperty, From(from, 1, ms, Out)); }
@@ -67,6 +67,15 @@ public static class Motion
         t.BeginAnimation(ScaleTransform.ScaleXProperty, a);
         t.BeginAnimation(ScaleTransform.ScaleYProperty, a);
         f.BeginAnimation(UIElement.OpacityProperty, From(0.3, 1, 220, Out));
+    }
+
+    /// <summary>Una barra crece desde su base.</summary>
+    public static void Grow(FrameworkElement f, int delay)
+    {
+        if (!Enabled) return;
+        var t = Transform<ScaleTransform>(f);
+        f.RenderTransformOrigin = new Point(0.5, 1);
+        t.BeginAnimation(ScaleTransform.ScaleYProperty, Late(0, 1, 320, delay));
     }
 
     public static void SlideTo(FrameworkElement f, double y)
@@ -92,6 +101,45 @@ public static class Motion
         ring.BeginAnimation(UIElement.OpacityProperty, fade);
     }
 
+    public static readonly DependencyProperty ShineProperty = DependencyProperty.RegisterAttached("Shine", typeof(bool), typeof(Motion), new PropertyMetadata(false, OnShine));
+    public static void SetShine(DependencyObject o, bool value) => o.SetValue(ShineProperty, value);
+    public static bool GetShine(DependencyObject o) => (bool)o.GetValue(ShineProperty);
+
+    /// <summary>Un destello cruza el botón al señalarlo.</summary>
+    private static void OnShine(DependencyObject o, DependencyPropertyChangedEventArgs e)
+    {
+        if (o is not System.Windows.Controls.Button b) return;
+        b.MouseEnter += (_, _) =>
+        {
+            if (Enabled && b.Template?.FindName("shine", b) is FrameworkElement shine) Transform<TranslateTransform>(shine).BeginAnimation(TranslateTransform.XProperty, From(0, b.ActualWidth + 140, 700, Out));
+        };
+    }
+
+    /// <summary>Se enciende y se apaga unas pocas veces, como una señal que viaja.</summary>
+    public static void Wave(FrameworkElement f, int delay, int times)
+    {
+        if (!Enabled) { f.Opacity = 1; return; }
+        f.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(420)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(times), BeginTime = TimeSpan.FromMilliseconds(delay) });
+    }
+
+    /// <summary>Dibuja una línea de principio a fin.</summary>
+    public static void Draw(System.Windows.Shapes.Path p, double length, int delay)
+    {
+        if (!Enabled) return;
+        var units = length / p.StrokeThickness;
+        p.StrokeDashArray = [units, units];
+        p.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, new DoubleAnimation(units, 0, TimeSpan.FromMilliseconds(420)) { EasingFunction = Out, BeginTime = TimeSpan.FromMilliseconds(delay), FillBehavior = FillBehavior.HoldEnd });
+        p.StrokeDashOffset = units;
+    }
+
+    /// <summary>Barra de carga: se desliza mientras se espera y desaparece al terminar.</summary>
+    public static void Slide(FrameworkElement bar, bool on, double width)
+    {
+        bar.Visibility = on ? Visibility.Visible : Visibility.Hidden;
+        Transform<TranslateTransform>(bar).BeginAnimation(TranslateTransform.XProperty,
+            on && Enabled ? new DoubleAnimation(-180, width, TimeSpan.FromMilliseconds(1300)) { RepeatBehavior = RepeatBehavior.Forever } : null);
+    }
+
     private static T Transform<T>(FrameworkElement f) where T : Transform, new()
     {
         if (f.RenderTransform is not TransformGroup { IsFrozen: false } g)
@@ -104,7 +152,13 @@ public static class Motion
 
     private static DoubleAnimation To(double to, int ms, IEasingFunction ease) => new(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease };
     // FillBehavior.Stop: al terminar manda el valor normal y no queda ningún reloj vivo.
-    private static DoubleAnimation From(double from, double to, int ms, IEasingFunction ease, int delay = 0) =>
-        new(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease, BeginTime = TimeSpan.FromMilliseconds(delay), FillBehavior = FillBehavior.Stop };
+    private static DoubleAnimation From(double from, double to, int ms, IEasingFunction ease) =>
+        new(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+    /// <summary>Durante la espera mantiene el valor inicial: con BeginTime se vería el elemento, desaparecería y volvería a entrar.</summary>
+    private static DoubleAnimationUsingKeyFrames Late(double from, double to, int ms, int delay) => new()
+    {
+        FillBehavior = FillBehavior.Stop,
+        KeyFrames = { new DiscreteDoubleKeyFrame(from, TimeSpan.Zero), new DiscreteDoubleKeyFrame(from, TimeSpan.FromMilliseconds(delay)), new EasingDoubleKeyFrame(to, TimeSpan.FromMilliseconds(delay + ms), Out) }
+    };
     private static IEasingFunction Frozen(EasingFunctionBase e) { e.Freeze(); return e; }
 }

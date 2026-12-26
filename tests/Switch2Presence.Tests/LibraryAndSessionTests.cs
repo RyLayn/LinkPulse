@@ -166,6 +166,22 @@ public class LibraryAndSessionTests
     }
 
     [Fact]
+    public void Al_pasar_la_partida_del_movil_sigue_el_cronometro_sin_contarla_dos_veces()
+    {
+        using var r = new Rig();
+        r.Activity.Play(r.Library.Find("n:1")!, handheld: true, carried: TimeSpan.FromHours(2));
+        r.Time.Advance(TimeSpan.FromMinutes(5));
+        Assert.Equal(TimeSpan.FromMinutes(125), r.Activity.Elapsed);
+        Assert.Equal(TimeSpan.FromHours(2), r.Published[^1]!.Start is { } s ? r.Time.GetUtcNow() - s - TimeSpan.FromMinutes(5) : default);
+        r.Activity.Pause();
+        r.Activity.Resume();
+        r.Activity.Stop();
+        Assert.Equal(TimeSpan.FromMinutes(5), r.History.Sessions()[0].Duration);
+        r.Activity.Play(r.Library.Find("n:1")!);
+        Assert.Equal(TimeSpan.Zero, r.Activity.Elapsed);
+    }
+
+    [Fact]
     public void La_suspension_del_PC_no_suma_tiempo()
     {
         using var r = new Rig();
@@ -196,6 +212,86 @@ public class LibraryAndSessionTests
         r.Activity.Stop();
         r.Activity.OnSignal(SignalTransition.Restored);
         Assert.Equal(ActivityStatus.Stopped, r.Activity.Status); // Parada manual: no se reactiva sola.
+    }
+
+    [Fact]
+    public void Una_partida_olvidada_se_detiene_sola()
+    {
+        using var r = new Rig();
+        var stopped = new List<(string, TimeSpan)>();
+        r.Activity.AutoStopped += (g, t) => stopped.Add((g.Title, t));
+        r.Settings.Update(s => s.AutoStopHours = 4);
+        r.Activity.Play(r.Library.Find("n:1")!);
+        r.Time.Advance(TimeSpan.FromHours(3));
+        r.Activity.Minute();
+        r.Activity.Pause();
+        r.Activity.Resume(); // El usuario sigue ahí: la cuenta vuelve a empezar.
+        r.Time.Advance(TimeSpan.FromHours(3));
+        r.Activity.Minute();
+        r.Activity.OnSystemSleep();
+        r.Activity.OnSystemWake(); // Despertar el PC no cuenta como tocar la partida.
+        Assert.Equal(ActivityStatus.Playing, r.Activity.Status);
+        r.Time.Advance(TimeSpan.FromHours(1));
+        r.Activity.Minute();
+        Assert.Equal((ActivityStatus.Stopped, null), (r.Activity.Status, r.Published[^1]));
+        Assert.Equal(("Mario Kart World", TimeSpan.FromHours(7)), Assert.Single(stopped));
+        Assert.Equal(TimeSpan.FromHours(7), r.History.Sessions()[0].Duration);
+        r.Settings.Update(s => s.AutoStopHours = 0);
+        r.Activity.Resume();
+        r.Time.Advance(TimeSpan.FromHours(90));
+        r.Activity.Minute();
+        Assert.Equal(ActivityStatus.Playing, r.Activity.Status);
+    }
+
+    [Fact]
+    public void El_resumen_reparte_el_tiempo_por_dias()
+    {
+        using var r = new Rig();
+        void Add(string id, int daysAgo, int minutes)
+        {
+            var start = new DateTimeOffset(DateTime.Today.AddDays(-daysAgo).AddMinutes(1));
+            r.History.Save(r.History.Begin(r.Library.Find(id)!, start), start.AddMinutes(minutes), TimeSpan.FromMinutes(minutes), closed: true);
+        }
+        Add("n:1", 0, 30); Add("n:1", 0, 15); Add("n:2", 6, 60); Add("n:1", 7, 500);
+        Add("n:2", 4, 47 * 60); // Pasa por dos medianoches.
+        Assert.Equal([1439, 1381], r.History.Days().Skip(2).Take(2).Select(d => (int)d.TotalMinutes));
+        r.History.Delete(r.History.Sessions().Single(s => s.Duration.TotalHours > 40).Id);
+        var days = r.History.Days();
+        Assert.Equal([60, 0, 0, 0, 0, 0, 45], days.Select(d => (int)d.TotalMinutes));
+        Assert.Equal(days.Aggregate((a, b) => a + b), r.History.Summary().LastSevenDays);
+        Assert.Equal((3, TimeSpan.FromMinutes(545)), r.History.TotalFor("n:1"));
+        Assert.Equal((0, TimeSpan.Zero), r.History.TotalFor("n:9"));
+        var told = 0;
+        r.History.Changed += () => told++;
+        r.History.Delete(r.History.Sessions()[0].Id);
+        Assert.Equal((1, 3), (told, r.History.Sessions().Count));
+    }
+
+    [Theory]
+    [InlineData(30, "30 s", "30 s")]
+    [InlineData(2700, "45 min", "45 min")]
+    [InlineData(3590, "59 min", "1 h")]
+    [InlineData(5400, "1 h 30 min", "1,5 h")]
+    [InlineData(7200, "2 h", "2 h")]
+    [InlineData(93600, "26 h", "26 h")]
+    public void El_tiempo_se_lee_de_un_vistazo(int seconds, string words, string brief) =>
+        Assert.Equal((words, brief), (PlayClock.Words(TimeSpan.FromSeconds(seconds)), PlayClock.Short(TimeSpan.FromSeconds(seconds))));
+
+    [Theory]
+    [InlineData("v1.8.1", true)]
+    [InlineData("1.10.0", true)]
+    [InlineData("v1.8.0", false)]
+    [InlineData("v1.6.1", false)]
+    [InlineData("beta", false)]
+    [InlineData(null, false)]
+    public void Reconoce_una_version_nueva(string? tag, bool newer) => Assert.Equal(newer, UpdateCheck.IsNewer(tag, new Version(1, 8, 0, 0)));
+
+    [Fact]
+    public async Task La_version_se_lee_de_GitHub_y_se_rechaza_lo_que_no_lo_es()
+    {
+        static HttpClient Web(string body) => new(new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(body) }));
+        Assert.Equal("2.0.1", await UpdateCheck.LatestAsync(Web("""{"tag_name":"v2.0.1"}""")));
+        await Assert.ThrowsAsync<FormatException>(() => UpdateCheck.LatestAsync(Web("""{"tag_name":"https://malo.com"}""")));
     }
 
     [Fact]

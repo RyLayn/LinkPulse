@@ -1,5 +1,14 @@
 # Investigación, arquitectura y pruebas
 
+## Cuenta de Discord (sin abrir Discord)
+
+- OAuth 2.0 con PKCE y cliente público, permisos `openid sdk.social_layer_presence`. Después, el [SDK social](https://docs.discord.com/developers/discord-social-sdk/overview) se conecta con ese permiso y publica la actividad. No se usa ningún token de usuario.
+- Windows abre la página en WebView2, en modo privado, con carpeta temporal y navegación limitada a discord.com. Android la abre en una pestaña personalizada del navegador.
+- El permiso se guarda cifrado con DPAPI en Windows y con AndroidKeyStore en Android. Dura siete días y se renueva solo.
+- Solo hay conexión mientras hay un juego activo. Con cuenta se publica por el SDK; sin ella, por la app de Discord; nunca por ambas vías.
+- En Android se mantiene el procesador despierto durante la partida, solo con la cuenta conectada.
+- Comprobado el 24-12-2026: la página oficial carga en la ventana de Windows, y el SDK real rechaza un permiso falso en Windows y en Android 14 virtual. Pendiente: inicio de sesión real, y nombre, portada y estado en el perfil con Discord cerrado.
+
 ## Portadas en Discord
 
 Discord admite una **URL externa** en `large_image`, según su documentación:
@@ -17,7 +26,7 @@ Comando [`SET_ACTIVITY`](https://docs.discord.com/developers/topics/rpc) por la 
 |---|---|---|
 | `name` | Juego | (nombre de la aplicación) |
 | `details` | Jugando en Nintendo Switch 2 | Juego |
-| `state` | | Jugando en Nintendo Switch 2 |
+| `state` | Modo dock, 2 jugadores, mensaje | Jugando en Nintendo Switch 2, modo dock… |
 | `status_display_type` | | 2: muestra `details` en la lista de miembros |
 | `assets.large_image`, `large_text` | Portada y título | Igual |
 | `assets.small_image`, `small_text` | Opcional | Igual |
@@ -52,11 +61,33 @@ Una capturadora UVC aparece ante Windows como una cámara, y ese estándar no in
 
 Nunca se decodifica ni se examina una imagen. Sin calibrar, el estado es «Señal sin verificar»; solo se retira la actividad si la capturadora deja de enviar vídeo por completo durante el intervalo configurado. Una pantalla negra del juego solo podría confundirse si la capturadora emitiera también negro al perder la señal; para reducirlo, la medida debe coincidir durante todo el intervalo configurado (30 s por defecto).
 
-**Modos.** `CaptureMonitor.Mode` es `WithCard`, `WithoutCard` o `Manual`. Cambiar de modo nunca llama a `ActivityController`: solo lo hacen `Lost` (pérdida de señal confirmada) y `Restored`. `DeviceRemoved` se confirma a los 5 s y únicamente genera un aviso. Tras desconectar o cambiar de dispositivo hay que ver señal de nuevo antes de aceptar una pérdida. Cualquier fallo de captura, incluida la ausencia de Media Foundation en Windows N, deja la aplicación en modo sin capturadora.
+**Modos.** `CaptureMonitor.Mode` es `WithCard`, `WithoutCard` o `Manual`. Cambiar de modo nunca detiene ni reinicia la partida: eso solo lo hacen `Lost` (pérdida de señal confirmada) y `Restored`. `ActivityController.OnCapture` deduce además si la consola está en el dock, únicamente para el texto que se publica; desconectar la capturadora a media partida no lo cambia. `DeviceRemoved` se confirma a los 5 s y únicamente genera un aviso. Tras desconectar o cambiar de dispositivo hay que ver señal de nuevo antes de aceptar una pérdida. Cualquier fallo de captura, incluida la ausencia de Media Foundation en Windows N, deja la aplicación en modo sin capturadora.
 
 La resolución de entrada HDMI tampoco se expone: «cambio de formato» se refiere a los formatos que ofrece la capturadora.
 
 **UGREEN CM700 (25173).** Fichas de tiendas citan MJPEG, YUY2, NV12, P010 y otros, con hasta 4K60 en MJPEG ([ejemplo](https://computechstore.in/product/ugreen-cm700-video-capture-card-25173/)). No se encontró su VID/PID publicado ni qué emite sin señal. Se usa siempre lo que declare el dispositivo conectado.
+
+## Visor de la consola (en prueba)
+
+`ConsoleViewer` reserva la capturadora con `CaptureMonitor.HoldAsync`: la vigilancia deja de abrirla y su estado sale de si llegan fotogramas (`Viewing`).
+
+- **Imagen**: Media Foundation en modo de baja latencia → último fotograma, sin cola → texturas de Direct3D 11 → un sombreador que convierte el color y aplica los ajustes → `Present` sin esperar al refresco, en una ventana incrustada (`VideoHost`). Fuera de la página no se dibuja.
+- **Comparación con OBS**: se revisó cómo se comporta (win-dshow, libdshowcapture, win-wasapi, monitorización y escalado) y se aplicaron ideas con código propio; no se copió código, porque su licencia es GPL. Coinciden la matriz y el rango de color por defecto sin comprimir (BT.709 limitado en HD) y el reintento cada 3 s. LinkPulse usa el periodo mínimo de WASAPI; la monitorización de OBS corrige solo a partir de 75 ms de desfase.
+- **Ampliación**: Catmull-Rom con nueve lecturas en brillo; el color usa el filtro bilineal.
+- **MS2109 y MS210x**: anuncian un canal a 96 kHz y mandan dos a 48 kHz (lo documenta `sound/usb/quirks-table.h` de Linux). Se recomponen y se descarta la primera muestra. **Sin probar con uno real en Windows.**
+- **Formatos**: NV12, YUY2, UYVY, I420, YV12 y RGB32 se dibujan sin convertir; MJPEG se descomprime. P010 (HDR10) se adapta a SDR en el sombreador y solo se usa si se elige. H.264 no se ofrece.
+- **Medido con una UGREEN 25173** (USB 3188:1000, RTX 4060, 26-12-2026, sin consola, con su pantalla «No Signal»): 1080p120 a 120,0 por segundo y 10,3 ms; 4K60 a 60,0 y 9,2 ms; YUY2 1440p50 a 49,7 y 22,2 ms; P010 1080p60 a 60,0 y 24,9 ms, con un fotograma descartado de cada seis. Sonido, 44 a 53 ms sin cortes. El retraso cuenta desde la marca de tiempo de la capturadora, así que incluye el paso del fotograma por el USB.
+- **De dónde sale el retraso de la imagen**: en la 25173, siete medidas encajan con bytes por fotograma / 380 MB/s + unos 2 ms de LinkPulse. Por eso, a igualdad de modo, NV12 va antes que YUY2.
+- **Energía**: mientras se ve la consola se pide a Windows que no ralentice el proceso (`PowerUse.KeepFast`, `ProcessPowerThrottling`) y los hilos de Media Foundation usan la clase «Games» (`MF_READWRITE_MMCSS_CLASS`). Descomprimiendo MJPEG 4K en un i5-8250U con esa ralentización forzada: la 1.10.6 baja de 39 a 28 por segundo; con el cambio se queda en 39-40.
+- **Retraso del sonido**: entrada en exclusiva con bloques de unos 3 ms si la capturadora lo admite (si no abre o no trae sonido en 1 s, compartida); un solo bloque en la salida cuando es de 10 ms, dos si Windows avisa tarde dos veces en un minuto, y vuelve a uno tras un rato sin retrasos (`OutputMargin`). Solo se reserva la entrada de la propia capturadora, nunca un micrófono elegido a mano; si dejan de llegar bloques 3 s, pasa a compartida. El nivel del búfer cuenta la edad del último paquete. Medido en compartido, 10 + 10 ms: 33 ms sin cortes en 45 s. En exclusiva con la 25173: 26 ms sin cortes. Al cerrar hay que soltar también `IAudioCaptureClient`; si no, el equipo sigue ocupado y no se puede reabrir (fallo de la 1.10.5). Desde la 1.10.5 la cifra es la media real hasta que Windows recoge el sonido; la anterior sumaba algún bloque de más.
+- **Modo real**: al descomprimir hay que repetir tamaño y velocidad en el tipo de salida; si no, el lector de Windows puede quedarse con otro modo NV12 de la capturadora (la 1.10.4 entregaba 119 por segundo al pedir 4K60). Después se compara con lo que devuelve `GetCurrentMediaType`.
+- **Elección automática**: hasta 120 Hz y 4K. `LoadGuard` baja un escalón si durante 5 s se pierde más del 25 % de los fotogramas o el retraso pasa de 40 ms; descomprimiendo con el procesador, el tope es 1080p a 60.
+- **Sonido**: WASAPI compartido con el periodo mínimo del controlador (`IAudioClient3`). `AudioBuffer` guarda lo imprescindible y corrige hasta un 0,5 % la velocidad, porque los relojes de la capturadora y de los altavoces nunca coinciden. La entrada se empareja por el identificador del aparato (`ContainerId`); nunca se elige un micrófono solo.
+- La imagen no se lee, salvo para copiarla a la tarjeta gráfica.
+
+MJPEG se descomprime con la tarjeta gráfica (`MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS`); si falla o no llega nada en 4 s, con el procesador. El retraso cuenta desde la hora que da el controlador de la capturadora (`MFSampleExtension_DeviceTimestamp`), si es verosímil, y si no desde que Windows entrega el fotograma. La entrada de sonido se abre en modo directo, sin los efectos de Windows para micrófonos.
+
+Medido el 26-12-2026 en un i5-8250U con Intel UHD 620, con un vídeo sintético MJPEG de 1920×1080 a 60 Hz: 59-60 fotogramas por segundo, 1,3 a 1,7 ms desde que Windows entrega el fotograma hasta `Present` (percentil 99, 4 a 6 ms), 2 a 6 % de CPU y unos 200 MB. Descomprimir cada fotograma: unos 4 ms con la gráfica y 10 con el procesador (percentil 99, 10-15 y 31-34). Sonido, con la salida del propio equipo como entrada: 28 ms de mediana y ningún corte en 15 s con los altavoces del equipo (periodo de 2,7 ms); 43 ms y ningún corte en 20 s con unos auriculares Bluetooth como salida (periodo de 10 ms), sin contar lo que tarda el propio Bluetooth. Al máximo de la consola, con MJPEG y la gráfica: 1080p120 y 1440p120 a 120 por segundo (1,3 y 2,4 ms) y 4K60 a 60 (5,2 ms), con un 5 a 11 % de CPU; solo con el procesador, 80, 48 y 34 por segundo. **Sin probar con una capturadora real**; no incluye el retraso de la capturadora, el monitor o los altavoces.
 
 ## Tecnología
 
@@ -90,6 +121,7 @@ El color del juego se obtiene de la portada reducida a 32 píxeles: es el tono v
 - El código QR lleva un secreto de un solo uso que caduca a los 5 minutos. A cambio, el móvil recibe un token de 256 bits. El PC guarda solo su resumen SHA-256; el móvil lo cifra con una clave de Android Keystore. El certificado del PC se guarda cifrado con DPAPI.
 - Se rechazan las direcciones que no son de red privada. Todo lo que llega se valida, y desvincular corta la conexión en el acto.
 - Los favoritos se unen al conectar y tras cada cambio. Gana el cambio más reciente; se envía su antigüedad y no la hora, por si los relojes difieren. Los guardados antes de la 1.5.0 no tienen fecha: se suman.
+- El historial llega resumido por el PC (días, tiempo por juego y totales) y cada partida lleva su identificador para poder eliminarla desde el móvil. Con un PC anterior a la 1.8.0, el móvil calcula el resumen con las partidas que recibe.
 - La conexión existe solo con la app del móvil a la vista. El PC sigue publicando aunque se cierre.
 
 ### Publicar sin el PC
@@ -112,7 +144,7 @@ Detalles comprobados con la versión 1.11.25943:
 
 **Comprobado**
 
-- 65 pruebas automáticas: protocolo de Discord contra un servidor simulado, reconexión, límites, sesiones, catálogo, caché, clasificación de dispositivos, calibración y lectura real con Media Foundation sobre un archivo de audio de Windows.
+- 82 pruebas automáticas (incluidas las de la cuenta de Discord): protocolo de Discord contra un servidor simulado, reconexión, límites, sesiones, catálogo, caché, clasificación de dispositivos, calibración y lectura real con Media Foundation sobre un archivo de audio de Windows.
 - Aplicación real manejada por automatización: buscar, publicar, cambiar, pausar, detener, historial, añadir juego y actualizar el catálogo por Internet.
 - Instalador en una carpeta aislada: instalación limpia, actualización de 1.0.1 a 1.0.2 con un juego en marcha (sesión guardada, ajustes intactos, archivos viejos retirados, vuelta a la bandeja) y desinstalación con la aplicación abierta.
 - Discord real: aceptó Mario Kart World y Mario Kart 8 Deluxe seguidos, aplicó cada juego como título y registró ambas portadas en su proxy (`mp:external/…`).
@@ -124,7 +156,7 @@ Detalles comprobados con la versión 1.11.25943:
 - Versión 1.6.0, tamaños: PC de 460 × 380 a 2300 × 768, y diálogos limitados a 430 px de alto; Android virtual de 320 × 568 dp con letra al 150 %, 411 × 914, apaisado 914 × 411 y tableta de 1280 × 800.
 - Versión 1.6.0, coordinación entre el Android virtual y el PC: girar con la vinculación abierta, no reabrirla desde «Recientes», reanudar en el móvil retira la partida del PC, y un favorito cambiado sin conexión llega al reconectar.
 - Galaxy S24+ físico con la 1.5.0: publicar, ver la partida en el perfil (juego, portada, texto y tiempo), cambiar de juego y verla desaparecer al detener; apertura en 0,14 s con la app ya cargada en caché de disco; al cambiar de pestaña y desplazarse, el 98 % de 873 fotogramas llegó a tiempo.
-- 14 pruebas unitarias en Android y 9 del servidor: códigos caducados o ya usados, certificado distinto, órdenes sin vincular, datos incorrectos, desvinculación y modo portátil.
+- 22 pruebas unitarias en Android y las del servidor: códigos caducados o ya usados, certificado distinto, órdenes sin vincular, datos incorrectos, desvinculación y modo portátil.
 
 **Pendiente, necesita tu equipo o tu cuenta**
 

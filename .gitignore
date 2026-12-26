@@ -9,6 +9,7 @@ dist/
 *.jks
 *.keystore
 *.aar
+src/Switch2Presence.Core/sdk/
 firma.properties
 discord-app-id.txt
 local.properties

@@ -12,14 +12,29 @@ namespace Switch2Presence.App.Views;
 public partial class HomePage : UserControl, IPage
 {
     private string? _describedId;
-    private string? _recentKey;
+    private string? _recentKey, _favoritesKey;
+    private (string?, ActivityStatus)? _playedKey;
     private string? _shownId;
+    private bool _filling;
 
     public HomePage()
     {
         InitializeComponent();
         SizeChanged += (_, _) => Adapt();
+        foreach (var mode in Enum.GetValues<ConsoleMode>())
+        {
+            var chip = new RadioButton { Content = PlayDetail.Label(mode), Tag = mode, Style = (Style)FindResource("Chip"), GroupName = "consola" };
+            chip.SetResourceReference(BackgroundProperty, "Raised");
+            chip.Checked += (_, _) => { if (!_filling) SetDetail(d => d with { Mode = mode }); };
+            Modes.Children.Add(chip);
+        }
+        foreach (var n in Enumerable.Range(1, 8)) Players.Items.Add(n == 1 ? "Solo yo" : $"{n} jugadores");
+        Loaded += (_, _) => App.Host.History.Changed += OnHistory;
+        Unloaded += (_, _) => App.Host.History.Changed -= OnHistory;
     }
+
+    /// <summary>Desde el móvil se pueden borrar o recibir partidas con esta página a la vista.</summary>
+    private void OnHistory() => Dispatcher.BeginInvoke(() => { _playedKey = null; Refresh(); });
 
     /// <summary>Reparte el espacio según el tamaño de la ventana: la portada crece o encoge y los bloques pasan de fila a columna.</summary>
     private void Adapt()
@@ -63,7 +78,12 @@ public partial class HomePage : UserControl, IPage
         var (playing, stopped) = (a.Status == ActivityStatus.Playing, a.Status == ActivityStatus.Stopped);
 
         SetupBanner.Visibility = Show(h.Discord.State == DiscordState.InvalidApplicationId);
+        UpdateBanner.Visibility = Show(h.NewVersion is { } v && v != h.Settings.Current.DismissedVersion);
+        UpdateTitle.Text = $"LinkPulse {h.NewVersion} ya está disponible";
         BannerButton.Visibility = Show(h.Settings.Current.DiscordApplicationId.Length > 0); // Solo ayuda a quien puso su propia aplicación.
+        // Solo cuando hace falta: Discord cerrado y sin cuenta, o con el permiso caducado.
+        Account.Visibility = Show(AccountCard.Available && !h.Discord.UsesAccount && (h.Discord.State is DiscordState.DiscordNotRunning or DiscordState.NotResponding || h.Account.State == AccountState.Expired));
+        Account.Refresh();
         StateLabel.Text = game is null ? "Ningún juego seleccionado" : a.Status switch { ActivityStatus.Playing => "Jugando ahora", ActivityStatus.Paused => "En pausa", _ => "Actividad detenida" };
         GameTitle.Text = game?.Title ?? "Elige un juego de la biblioteca";
         if (_shownId is not null && _shownId != game?.Id) { Motion.Pop(Cover); Motion.Enter(GameTitle, 10); }
@@ -75,6 +95,22 @@ public partial class HomePage : UserControl, IPage
         RepublishButton.Visibility = Show(stopped && game is not null);
         ChooseButton.Content = game is null ? "Abrir biblioteca" : "Elegir otro juego";
         LoadDescription(game);
+        if (_playedKey != (game?.Id, a.Status))
+        {
+            _playedKey = (game?.Id, a.Status);
+            var (sessions, total) = game is null ? default : h.History.TotalFor(game.Id);
+            Played.Visibility = Show(sessions > 0);
+            Played.Text = $"{(stopped ? "Has jugado" : "Antes habías jugado")} {PlayClock.Words(total)} en {(sessions == 1 ? "1 sesión" : $"{sessions} sesiones")}.";
+        }
+
+        ModePanel.Visibility = ExtraPanel.Visibility = Show(game is not null);
+        FillDetail(a.Detail);
+        ModeNote.Text = a.Detail.Mode switch
+        {
+            ConsoleMode.Auto => a.Docked ? "Ahora: dock, según la capturadora." : "Ahora: portátil. Cambia a dock en cuanto la capturadora reciba la consola.",
+            ConsoleMode.Hidden => "Tu perfil no dirá cómo juegas.",
+            _ => "Elegido por ti."
+        };
 
         StatusGrid.Children.Clear();
         StatusGrid.Children.Add(StatusView("Discord", StatusText.Discord(h.Discord)));
@@ -84,18 +120,28 @@ public partial class HomePage : UserControl, IPage
         RefreshPreview();
 
         var recent = h.Library.Query(null, LibraryFilter.Recent, LibrarySort.TitleAscending).Take(8).ToList();
-        var key = string.Join('|', recent.Select(g => g.Id + g.CoverUrl));
-        if (key == _recentKey) return;
-        _recentKey = key;
-        Recent.ItemsSource = recent;
-        RecentHeader.Visibility = Show(recent.Count > 0);
+        var favorites = h.Library.Query(null, LibraryFilter.Favorites, LibrarySort.TitleAscending).Take(8).ToList();
+        static string Key(List<Game> games) => string.Join('|', games.Select(g => g.Id + g.CoverUrl));
+        if (Key(recent) is var key && key != _recentKey)
+        {
+            _recentKey = key;
+            Recent.ItemsSource = recent;
+            RecentHeader.Visibility = Show(recent.Count > 0);
+        }
+        if (Key(favorites) is var liked && liked != _favoritesKey)
+        {
+            _favoritesKey = liked;
+            Favorites.ItemsSource = favorites;
+            FavoritesHeader.Visibility = Show(favorites.Count > 0);
+        }
+        FavoritesHeader.Margin = new Thickness(0, recent.Count > 0 ? 18 : 0, 0, 10);
     }
 
     public void Tick()
     {
         var a = App.Host.Activity;
         Clock.Text = PlayClock.Format(a.Elapsed);
-        PreviewTime.Text = a.Status == ActivityStatus.Playing ? Clock.Text : "";
+        PreviewTime.Text = a.Status == ActivityStatus.Playing && App.Host.Settings.Current.ShowTime ? Clock.Text : "";
     }
 
     private void RefreshPreview()
@@ -108,12 +154,36 @@ public partial class HomePage : UserControl, IPage
         PreviewLine1.Text = asName ? h.Settings.Current.PlatformText : game?.Title;
         PreviewLine2.Text = asName ? "" : h.Settings.Current.PlatformText;
         PreviewLine2.Visibility = Show(!asName);
+        PreviewLine3.Text = h.Activity.DetailText;
+        PreviewLine3.Visibility = Show(game is not null && h.Activity.DetailText is not null);
         PreviewNote.Text = h.Activity.Status != ActivityStatus.Playing ? "Ahora mismo no se muestra nada en tu perfil."
-            : h.Discord.Published is null ? "Pendiente: se publicará cuando Discord esté conectado."
+            : h.Discord.Published is null ? h.Discord.State == DiscordState.DiscordNotRunning ? "Pendiente: abre Discord o conecta tu cuenta." : h.Discord.State == DiscordState.NotResponding ? "Pendiente: reinicia Discord o conecta tu cuenta." : "Pendiente: se publicará cuando Discord esté conectado."
             : h.Discord.LastResult is { CoverRegistered: true } ? "Publicado. Discord ha registrado la portada."
             : h.Activity.PublishedCover is null ? "Publicado sin portada. Edita el juego para añadir una URL de imagen."
+            : h.Discord.UsesAccount ? "Publicado con tu cuenta."
             : "Publicado. Discord no ha confirmado la portada; compruébala en tu perfil.";
     }
+
+    /// <summary>El móvil también puede cambiarlos. Lo que se está escribiendo no se pisa.</summary>
+    private void FillDetail(PlayDetail d)
+    {
+        _filling = true;
+        foreach (RadioButton chip in Modes.Children) chip.IsChecked = (ConsoleMode)chip.Tag == d.Mode;
+        Players.SelectedIndex = d.Players <= Players.Items.Count ? d.Players - 1 : -1;
+        if (!Message.IsKeyboardFocused) Message.Text = d.Note;
+        _filling = false;
+    }
+
+    private static void SetDetail(Func<PlayDetail, PlayDetail> change)
+    {
+        var d = change(App.Host.Activity.Detail);
+        App.Host.Activity.SetDetail(PlayDetail.Clean(d.Mode, d.Players, d.Note));
+    }
+
+    private void OnPlayers(object s, SelectionChangedEventArgs e) { if (!_filling && Players.SelectedIndex >= 0) SetDetail(d => d with { Players = Players.SelectedIndex + 1 }); }
+    // Al salir del cuadro o pulsar Intro: publicar cada letra agotaría el límite de Discord.
+    private void OnMessage(object s, RoutedEventArgs e) => SetDetail(d => d with { Note = Message.Text });
+    private void OnMessageKey(object s, System.Windows.Input.KeyEventArgs e) { if (e.Key == System.Windows.Input.Key.Enter) OnMessage(s, e); }
 
     private async void LoadDescription(Game? game)
     {
@@ -149,6 +219,8 @@ public partial class HomePage : UserControl, IPage
     private void Stop(object s, RoutedEventArgs e) => App.Host.Activity.Stop();
     private void Republish(object s, RoutedEventArgs e) => App.Host.Activity.Resume();
     private void PauseOrResume(object s, RoutedEventArgs e) { if (App.Host.Activity.Status == ActivityStatus.Playing) App.Host.Activity.Pause(); else App.Host.Activity.Resume(); }
+    private void OpenUpdate(object s, RoutedEventArgs e) => MainWindow.OpenReleases();
+    private void DismissUpdate(object s, RoutedEventArgs e) => App.Host.DismissUpdate();
     private void OpenLibrary(object s, RoutedEventArgs e) => Main.OpenLibrary();
     private void OpenSettings(object s, RoutedEventArgs e) => Main.OpenSettings();
     private void PlayRecent(object s, RoutedEventArgs e) => App.Host.Activity.Play((Game)((FrameworkElement)s).DataContext);

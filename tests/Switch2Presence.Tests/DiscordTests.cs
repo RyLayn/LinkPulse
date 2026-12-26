@@ -1,4 +1,5 @@
 using System.Text;
+using Switch2Presence.Core.Capture;
 using Switch2Presence.Core.Discord;
 using Switch2Presence.Core.Infrastructure;
 
@@ -39,6 +40,64 @@ public class DiscordTests
     }
 
     [Fact]
+    public void El_detalle_va_en_su_propia_linea()
+    {
+        var p = P("Mario Kart World") with { Detail = new PlayDetail(ConsoleMode.Dock, 4, "Copa Champiñón").Text(false) };
+        var a = p.ToActivity(gameAsName: true);
+        Assert.Equal(("Jugando en Nintendo Switch 2", "Modo dock, 4 jugadores, Copa Champiñón"), ((string?)a["details"], (string?)a["state"]));
+        Assert.Null(a["buttons"]);
+        Assert.Equal("Jugando en Nintendo Switch 2, modo dock, 4 jugadores, Copa Champiñón", (string?)p.ToActivity(gameAsName: false)["state"]);
+        a = (p with { Detail = new PlayDetail(ConsoleMode.Hidden).Text(true), ShowTime = false, LinkButton = true }).ToActivity(true);
+        Assert.True(a["state"] is null && a["timestamps"] is null);
+        Assert.Equal(UpdateCheck.Page, (string?)a["buttons"]![0]!["url"]);
+        Assert.Equal("SW-1234-5678-9012", PlayDetail.FriendCode("sw 1234 5678 9012"));
+        Assert.Equal("", PlayDetail.FriendCode(" "));
+        Assert.All(["123", "XX-1234-5678-9012", "hola"], x => Assert.Null(PlayDetail.FriendCode(x)));
+    }
+
+    /// <summary>Dock con señal o capturadora; portátil si no la hay o si la partida viene del móvil. Lo elegido a mano manda.</summary>
+    [Fact]
+    public void El_modo_de_la_consola_se_deduce_solo()
+    {
+        using var t = new TempFolder();
+        var (settings, _) = Setup(t);
+        settings.Update(s => s.StopOnSignalLost = false);
+        var sent = new List<Presence?>();
+        using var a = new Switch2Presence.Core.Sessions.ActivityController(settings, new(new Switch2Presence.Core.Data.Database(t.File("a.db"))), sent.Add);
+        Switch2Presence.Core.Library.Game G(string id) => new() { Id = id, Title = id, Platform = Switch2Presence.Core.Library.GamePlatform.Switch2 };
+        a.Play(G("Zelda"));
+        Assert.Equal("Modo portátil", sent[^1]!.Detail);
+        a.OnCapture(SignalState.Signal, true);
+        Assert.Equal("Modo dock", sent[^1]!.Detail);
+        Assert.Equal(sent[0]!.Start, sent[^1]!.Start, TimeSpan.FromMilliseconds(1)); // El tiempo no se reinicia.
+        a.OnCapture(SignalState.NoSignal, true); // Un corte breve, por ejemplo al cambiar de resolución.
+        Assert.Equal("Modo dock", sent[^1]!.Detail);
+        a.OnSignal(SignalTransition.Lost);
+        Assert.Equal("Modo portátil", sent[^1]!.Detail);
+
+        a.OnCapture(SignalState.InUse, true); // OBS está usando la capturadora.
+        Assert.Equal("Modo dock", sent[^1]!.Detail);
+        a.Play(G("Mario"), handheld: true); // Desde el móvil, sin señal confirmada.
+        Assert.Equal("Modo portátil", sent[^1]!.Detail);
+        a.OnCapture(SignalState.Signal, true);
+        Assert.Equal(("Modo dock", false), (sent[^1]!.Detail, a.Handheld));
+
+        a.OnCapture(SignalState.DeviceDisconnected, false); // Desconectar la capturadora no toca la partida en curso...
+        Assert.Equal("Modo dock", sent[^1]!.Detail);
+        a.Play(G("Pikmin")); // ...pero la siguiente ya no la tiene.
+        Assert.Equal("Modo portátil", sent[^1]!.Detail);
+        a.OnCapture(SignalState.Signal, true);
+
+        a.SetDetail(new(ConsoleMode.Handheld, 2, "Templo"));
+        Assert.Equal("Modo portátil, 2 jugadores, Templo", sent[^1]!.Detail);
+        a.Play(G("Zelda"));
+        Assert.Equal(new PlayDetail(ConsoleMode.Handheld), a.Detail); // El modo se recuerda; el mensaje es de cada juego.
+        Assert.Equal(ConsoleMode.Handheld, new SettingsStore(t.File("c.json")).Current.ConsoleMode);
+        a.OnSignal(SignalTransition.Restored); // La señal demuestra que ya no está en portátil.
+        Assert.Equal((ConsoleMode.Auto, "Modo dock"), (a.Detail.Mode, sent[^1]!.Detail));
+    }
+
+    [Fact]
     public async Task Si_Discord_ignora_el_titulo_usa_el_modo_compatible()
     {
         using var t = new TempFolder();
@@ -70,6 +129,27 @@ public class DiscordTests
         await using (var first = new FakeDiscord(prefix)) await Wait.Until(() => service.Published is not null);
         await Wait.Until(() => service.State == DiscordState.DiscordNotRunning && service.Published is null);
         await using var second = new FakeDiscord(prefix);
+        await Wait.Until(() => service.Published?.GameTitle == "Splatoon 3");
+    }
+
+    /// <summary>Discord abierto con el canal local colgado: no es lo mismo que cerrado, y hay que recuperarse solo.</summary>
+    [Fact]
+    public async Task Distingue_un_Discord_que_no_responde_de_uno_cerrado()
+    {
+        using var t = new TempFolder();
+        var (settings, prefix) = Setup(t);
+        await using var service = new DiscordPresenceService(settings, prefix, TimeSpan.FromMilliseconds(100));
+        using (var stuck = new System.IO.Pipes.NamedPipeServerStream(prefix + "0", System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous))
+        using (var other = new System.IO.Pipes.NamedPipeClientStream(".", prefix + "0", System.IO.Pipes.PipeDirection.InOut))
+        {
+            other.Connect(2000);
+            service.Start();
+            service.Set(P("Splatoon 3"));
+            await Wait.Until(() => service.State == DiscordState.NotResponding);
+            Assert.Null(service.Published);
+        }
+        await Wait.Until(() => service.State == DiscordState.DiscordNotRunning);
+        await using var discord = new FakeDiscord(prefix);
         await Wait.Until(() => service.Published?.GameTitle == "Splatoon 3");
     }
 

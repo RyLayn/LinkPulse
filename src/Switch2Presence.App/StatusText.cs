@@ -18,9 +18,12 @@ public static class StatusText
         {
             DiscordState.NotConfigured => new("Sin aplicación de Discord", "Esta copia se compiló sin el identificador de LinkPulse. Instala la versión publicada.", B("Warn")),
             DiscordState.InvalidApplicationId => new("Discord no reconoce LinkPulse", "Instala la última versión de LinkPulse.", B("Bad")),
-            DiscordState.DiscordNotRunning => new("Discord está cerrado", "Se conectará en cuanto abras Discord.", B("Warn")),
+            DiscordState.DiscordNotRunning => new("Discord está cerrado", "Ábrelo o conecta tu cuenta.", B("Warn")),
+            DiscordState.NotResponding => new("Discord no responde", "Está abierto, pero no contesta. Ciérralo del todo desde su icono junto al reloj y ábrelo de nuevo.", B("Warn")),
+            DiscordState.Offline => new("Sin conexión con Discord", "Se reintenta solo. Comprueba tu conexión a Internet.", B("Warn")),
             DiscordState.Connecting => new("Conectando", "Esperando respuesta de Discord.", B("Warn")),
             _ when error is not null => new("Discord rechazó la actividad", error, B("Bad")),
+            _ when d.UsesAccount => new("Cuenta conectada", (d.UserName is null ? "Con tu cuenta" : $"Con la cuenta de {d.UserName}") + (d.Published is null ? ", al empezar a jugar." : "."), B("Good")),
             _ => new("Conectado", d.UserName is null ? "Listo para publicar." : $"Sesión de {d.UserName}.", B("Good"))
         };
     }
@@ -33,6 +36,7 @@ public static class StatusText
         SignalState.NotDetectable => new("No detectable", "Este modelo se comporta igual con y sin señal. Detén la actividad a mano.", B("Muted")),
         SignalState.InUse => new("Capturadora en uso", "Otro programa la tiene abierta. La actividad no cambia.", B("Muted")),
         SignalState.Error => new("Error de captura", SignalProbe.Explain(c.LastProbe?.HResult ?? 0), B("Bad")),
+        SignalState.Viewing => new("Viendo la consola", "La imagen llega a LinkPulse.", B("Good")),
         SignalState.Checking => new("Comprobando", "Buscando la capturadora.", B("Muted")),
         SignalState.Disabled => new("No se vigila", "Detén la actividad cuando termines de jugar.", B("Muted")),
         _ => new("No se vigila", "Detén la actividad cuando termines de jugar.", B("Muted"))

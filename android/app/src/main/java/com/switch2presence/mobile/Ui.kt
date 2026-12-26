@@ -10,7 +10,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -63,9 +62,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
 import java.time.LocalDate
-import java.util.Date
+import java.util.Locale
 
 private enum class Tab(val label: String, val icon: Int) {
     HOME("Inicio", R.drawable.ic_home), GAMES("Juegos", R.drawable.ic_games), HISTORY("Historial", R.drawable.ic_history), SETTINGS("Ajustes", R.drawable.ic_tune)
@@ -76,7 +74,7 @@ private enum class Tab(val label: String, val icon: Int) {
 private fun TabLabel(t: Tab) = Text(t.label, fontSize = (12 * minOf(1f, 1.15f / LocalDensity.current.fontScale)).sp, maxLines = 1, softWrap = false)
 
 private enum class Section(val label: String, val note: String, val icon: Int) {
-    LOOK("Apariencia", "Tema, colores, fondo y animaciones", R.drawable.ic_palette), PC("Tu PC", "Usa el móvil como mando a distancia", R.drawable.ic_computer),
+    LOOK("Apariencia", "Tema, colores, fondo y animaciones", R.drawable.ic_palette), PLAY("Partidas", "Límite de horas y botón rápido", R.drawable.ic_history), PC("Tu PC", "Usa el móvil como mando a distancia", R.drawable.ic_computer),
     DISCORD("Discord", "Quién lo muestra y qué se ve", R.drawable.ic_chat), CATALOG("Juegos", "Catálogo y novedades", R.drawable.ic_games), ABOUT("Acerca de", "Versión y autor", R.drawable.ic_info)
 }
 
@@ -96,6 +94,9 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
     val message by hub.message.collectAsStateWithLifecycle()
     val pairing by hub.pairing.collectAsStateWithLifecycle()
     LaunchedEffect(message) { message?.let { hub.message.value = null; hub.scope.launch { snack.showSnackbar(it, duration = SnackbarDuration.Long) } } }
+    val connection by hub.pc.connection.collectAsStateWithLifecycle()
+    val shown by hub.shown.collectAsStateWithLifecycle()
+    LaunchedEffect(connection, shown?.status, shown?.game?.id) { hub.loadRecord() }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
     val go: (Tab) -> Unit = { if (it == tab) section = null; tab = it }
     val play: (Game) -> Unit = { if (hub.usesPhone()) askNotifications(); hub.play(it); tab = Tab.HOME }
@@ -125,7 +126,7 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
                             when (t) {
                                 Tab.HOME -> Home(hub, room, play, { tab = Tab.GAMES }, { section = Section.PC; tab = Tab.SETTINGS })
                                 Tab.GAMES -> Games(hub, room, play)
-                                Tab.HISTORY -> History(hub)
+                                Tab.HISTORY -> History(hub, play)
                                 Tab.SETTINGS -> Settings(hub, room, section) { section = it }
                             }
                         }
@@ -138,7 +139,7 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
 }
 
 @Composable
-private fun Cover(game: Game, modifier: Modifier) {
+internal fun Cover(game: Game, modifier: Modifier) {
     var alt by remember(game.id) { mutableStateOf(false) }
     val url = if (alt) game.alt else game.cover ?: game.alt
     val context = LocalContext.current
@@ -152,18 +153,22 @@ private fun Cover(game: Game, modifier: Modifier) {
 
 /** Con relleno propio para que se distinga sobre cualquier fondo. */
 @Composable
-private fun Chip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) =
-    FilterChip(selected, onClick, label, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, labelColor = MaterialTheme.colorScheme.onSurface, selectedContainerColor = LocalSkin.current.accent, selectedLabelColor = LocalSkin.current.onAccent), border = null)
+internal fun Chip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, line: Boolean = false) =
+    FilterChip(selected, onClick, label, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, labelColor = MaterialTheme.colorScheme.onSurface, selectedContainerColor = LocalSkin.current.accent, selectedLabelColor = LocalSkin.current.onAccent), border = if (line && !selected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant) else null)
 
 @Composable
 private fun LineButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
     OutlinedButton(onClick, modifier, enabled, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), content = content)
 
-@Composable
-private fun Title(text: String) = Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+/** La app está en español: fechas y números también, sea cual sea el idioma del móvil. Se respeta el país si ya es español. */
+internal val Spanish: Locale get() = Locale.getDefault().takeIf { it.language == "es" } ?: Locale("es", "ES")
+internal fun count(n: Int) = String.format(Spanish, "%,d", n)
 
 @Composable
-private fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) = Text(text, modifier, color = color, fontSize = 14.sp, lineHeight = 20.sp)
+internal fun Title(text: String) = Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+
+@Composable
+internal fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) = Text(text, modifier, color = color, fontSize = 14.sp, lineHeight = 20.sp)
 
 @Composable
 private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit, settings: () -> Unit) {
@@ -179,6 +184,12 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
     val card = @Composable {
         if (!room.low) Title("LinkPulse")
         PcLine(connection, pcName, settings)
+        UpdateCard(hub)
+        // Solo cuando hace falta: sin cuenta y sin la app de Discord, este móvil no puede mostrar nada.
+        val account by hub.account.view.collectAsStateWithLifecycle()
+        val invite = connection != PcConnection.CONNECTED && account.state != DiscordAccount.State.IN && (direct == DiscordDirect.State.NO_DISCORD || account.state != DiscordAccount.State.OUT)
+        val playing = now?.status.let { it == Status.PLAYING || it == Status.PAUSED } // Con partida, primero el juego y sus botones.
+        if (invite && !playing) AccountPanel(hub)
         val motion = LocalSkin.current.motion
         // La clave es el juego: al pausar o avanzar el tiempo no se anima la tarjeta entera.
         AnimatedContent(now, transitionSpec = {
@@ -193,6 +204,7 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
                 }
             }
         } else Now(hub, room, p, busy, connection, direct, pcDiscord, pcName) }
+        if (invite && playing) AccountPanel(hub)
     }
     val shelves = @Composable {
         val size = if (room.width >= 840.dp && !room.low) 144.dp else 112.dp
@@ -206,6 +218,25 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
         Column(page.weight(1f), Arrangement.spacedBy(16.dp)) { card() }
         Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(16.dp)) { shelves() }
     } else Column(page.fillMaxWidth(), Arrangement.spacedBy(16.dp)) { card(); shelves() }
+}
+
+/** Aviso de versión nueva. Se puede descartar hasta la siguiente. */
+@Composable
+private fun UpdateCard(hub: Hub) {
+    val version by hub.newVersion.collectAsStateWithLifecycle()
+    val dismissed by hub.dismissed.collectAsStateWithLifecycle()
+    if (version == null || version == dismissed) return
+    val uri = LocalUriHandler.current
+    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
+            Text("LinkPulse $version ya está disponible", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Note("Se instala encima de la actual y conserva tus datos.", MaterialTheme.colorScheme.onSurface)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MainButton({ runCatching { uri.openUri(RELEASES) } }) { Text("Descargar") }
+                TextButton({ hub.dismissUpdate() }) { Text("Ahora no", color = MaterialTheme.colorScheme.onSurface) }
+            }
+        }
+    }
 }
 
 @Composable
@@ -230,7 +261,9 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
         p.source == Source.PHONE -> phoneStatus(direct) to (direct == DiscordDirect.State.PUBLISHED)
         p.published -> "Visible en Discord desde $pcName" to true
         pcDiscord == "Connected" -> "Enviando a Discord…" to false
-        else -> "Abre Discord en el PC para que se vea" to false
+        pcDiscord == "Offline" || pcDiscord == "Connecting" -> "El PC está conectando con Discord…" to false
+        pcDiscord == "NotResponding" -> "Discord no responde en el PC. Reinícialo allí" to false
+        else -> "Abre Discord en el PC o conecta allí tu cuenta" to false
     }
     var help by remember { mutableStateOf(false) }
     if (help) NotShown { help = false }
@@ -247,7 +280,7 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
             FilledTonalButton({ if (p.status == Status.PLAYING) hub.pause() else hub.resume() }, Modifier.weight(1f), enabled = !busy) { Text(if (p.status == Status.PLAYING) "Pausar" else "Reanudar", maxLines = 1) }
             MainButton({ hub.stop() }, Modifier.weight(1f), enabled = !busy) { Text("Detener", maxLines = 1) }
         }
-        if (p.source == Source.PHONE && p.status == Status.PLAYING && good) TextButton({ help = true }) { Text("¿No aparece en tu perfil?") }
+        if (p.source == Source.PHONE && p.status == Status.PLAYING && good && !DiscordDirect.usesAccount) TextButton({ help = true }) { Text("¿No aparece en tu perfil?") }
         if (p.source == Source.PHONE && c == PcConnection.CONNECTED) TextButton({ hub.move() }, enabled = !busy) { Text("Mostrar desde el PC") }
         if (p.source == Source.PC && DiscordDirect.included) TextButton({ hub.move() }, enabled = !busy) { Text("Mostrar desde este móvil") }
     }
@@ -257,12 +290,47 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
                 Cover(p.game, Modifier.size(112.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { name(TextAlign.Start); Elapsed(p); state() }
             }
+            p.detail?.let { DetailButton(it, busy, hub::setDetail) }
             actions()
         } else Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
             Cover(p.game, Modifier.size((room.height * 0.27f).coerceIn(130.dp, 300.dp)))
-            name(TextAlign.Center); Elapsed(p); state(); actions()
+            name(TextAlign.Center); Elapsed(p); state()
+            p.detail?.let { DetailButton(it, busy, hub::setDetail) }
+            actions()
         }
     }
+}
+
+/** Muestra los detalles tal como los ve Discord; al tocarlos se cambian. */
+@Composable
+private fun DetailButton(d: Detail, busy: Boolean, set: (Detail) -> Unit) {
+    var editing by rememberSaveable { mutableStateOf(false) }
+    Surface(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !busy, onClickLabel = "Cambiar detalles") { editing = true }, RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Text(d.text() ?: "Sin detalles", Modifier.weight(1f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text("Cambiar", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+    if (editing) DetailDialog(d, { editing = false }) { editing = false; set(it) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DetailDialog(d: Detail, close: () -> Unit, save: (Detail) -> Unit) {
+    var mode by rememberSaveable { mutableStateOf(d.mode) }
+    var players by rememberSaveable { mutableIntStateOf(d.players) }
+    var note by rememberSaveable { mutableStateOf(d.note) }
+    AlertDialog(close, confirmButton = { TextButton({ save(d.copy(mode = mode, players = players, note = note)) }) { Text("Guardar") } },
+        dismissButton = { TextButton(close) { Text("Cancelar", color = MaterialTheme.colorScheme.onSurface) } }, title = { Text("¿Cómo juegas?") }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                Text("Modo de la consola", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ConsoleMode.entries.forEach { m -> Chip(mode == m, { mode = m }, { Text(m.label) }, line = true) } }
+                if (mode == ConsoleMode.Auto) Note("Dock si el PC recibe la consola por la capturadora; si no, portátil.")
+                Text("Jugadores", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (1..8).forEach { n -> Chip(players == n, { players = n }, { Text(if (n == 1) "Solo yo" else "$n", Modifier.widthIn(min = 18.dp), textAlign = TextAlign.Center) }, line = true) } }
+                OutlinedTextField(note, { note = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Mensaje (opcional)") }, singleLine = true, supportingText = { Text("Por ejemplo: Rey final. Se borra al cambiar de juego.") })
+            }
+        })
 }
 
 /** Discord acepta la partida aunque no vaya a mostrarla, así que la app no puede detectarlo: solo explicar cómo arreglarlo. */
@@ -274,7 +342,7 @@ private fun NotShown(close: () -> Unit) {
         runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:com.discord"))) }
     }) { Text("Abrir ajustes de Discord") } }, dismissButton = { TextButton(close) { Text("Cerrar") } },
         title = { Text("Si no aparece en Discord") },
-        text = { Text(modifier = Modifier.verticalScroll(rememberScrollState()), text = "1. En Discord, abre Configuración > Contenido y redes sociales y activa «Compartir mi actividad».\n\n2. Pulsa «Detener» en LinkPulse. Si cierras Discord con la partida en marcha, puede seguir mostrándola un buen rato.\n\n3. Cierra Discord del todo: en sus ajustes de Android, pulsa «Forzar cierre» y vuelve a abrirlo.\n\n4. Elige otra vez el juego. Si sigue sin salir en tu perfil, repítelo.") })
+        text = { Text(modifier = Modifier.verticalScroll(rememberScrollState()), text = "Lo más fiable es conectar tu cuenta en Ajustes > Discord. Si prefieres seguir con la app de Discord:\n\n1. En Discord, abre Configuración > Contenido y redes sociales y activa «Compartir mi actividad».\n\n2. Pulsa «Detener» en LinkPulse. Si cierras Discord con la partida en marcha, puede seguir mostrándola un buen rato.\n\n3. Cierra Discord del todo: en sus ajustes de Android, pulsa «Forzar cierre» y vuelve a abrirlo.\n\n4. Elige otra vez el juego. Si sigue sin salir en tu perfil, repítelo.") })
 }
 
 /** Enlace al autor. */
@@ -326,7 +394,7 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = if (room.low) 8.dp else 16.dp), Arrangement.spacedBy(10.dp)) {
         val focus = LocalFocusManager.current
-        val search = @Composable { m: Modifier -> OutlinedTextField(text, { text = it }, m, placeholder = { Text("Buscar entre ${games?.size ?: "los"} juegos", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
+        val search = @Composable { m: Modifier -> OutlinedTextField(text, { text = it }, m, placeholder = { Text("Buscar entre ${games?.let { count(it.size) } ?: "los"} juegos", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             trailingIcon = if (text.isEmpty()) null else ({ IconButton({ text = "" }) { Icon(painterResource(R.drawable.ic_close), "Borrar búsqueda") } })) }
         val filters = @Composable { m: Modifier -> LazyRow(m, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -367,15 +435,25 @@ private fun GameSheet(hub: Hub, g: Game, favorite: Boolean, play: (Game) -> Unit
                 Note(listOfNotNull(g.platformName, g.publisher, g.released?.let { if (g.upcoming(LocalDate.now().toString())) "Sale el ${day(it)}" else it.take(4) }).joinToString("\n"))
             }
         }
+        val record by hub.record.collectAsStateWithLifecycle()
+        record?.top?.firstOrNull { it.game.id == g.id }?.let { Note("Has jugado ${duration(it.seconds)} en ${if (it.sessions == 1) "1 partida" else "${count(it.sessions)} partidas"}.") }
         MainButton({ close(); play(g) }, Modifier.fillMaxWidth()) { Text("Jugar") }
         LineButton({ hub.toggleFavorite(g) }, Modifier.fillMaxWidth()) {
             Icon(painterResource(R.drawable.ic_star), null, Modifier.size(18.dp), tint = if (favorite) LocalSkin.current.warn else MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
             Text(if (favorite) "Quitar de favoritos" else "Añadir a favoritos")
         }
-        if (g.custom) TextButton({ close(); hub.deleteCustom(g) }, Modifier.fillMaxWidth()) { Text("Eliminar juego", color = MaterialTheme.colorScheme.error) }
+        if (g.custom) {
+            var sure by remember { mutableStateOf(false) }
+            TextButton({ sure = true }, Modifier.fillMaxWidth()) { Text("Eliminar juego", color = MaterialTheme.colorScheme.error) }
+            if (sure) Confirm("¿Eliminar ${g.title}?", "Se quitará de tu lista. Las partidas ya jugadas siguen en el historial.", "Eliminar", { sure = false }) { close(); hub.deleteCustom(g) }
+        }
     }
 }
+
+@Composable
+internal fun Confirm(title: String, text: String, action: String, close: () -> Unit, accept: () -> Unit) = AlertDialog(close,
+    confirmButton = { TextButton({ close(); accept() }) { Text(action, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(close) { Text("Cancelar", color = MaterialTheme.colorScheme.onSurface) } }, title = { Text(title) }, text = { Text(text) })
 
 @Composable
 private fun AddDialog(hub: Hub, initial: String, close: () -> Unit) {
@@ -387,40 +465,10 @@ private fun AddDialog(hub: Hub, initial: String, close: () -> Unit) {
         dismissButton = { TextButton(close) { Text("Cancelar") } }, title = { Text("Añadir un juego") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(title, { title = it.take(200) }, label = { Text("Nombre") }, singleLine = true)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(platform == 2, { platform = 2 }, { Text("Switch 2") }); Chip(platform == 1, { platform = 1 }, { Text("Switch") }) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(platform == 2, { platform = 2 }, { Text("Switch 2") }, line = true); Chip(platform == 1, { platform = 1 }, { Text("Switch") }, line = true) }
                 OutlinedTextField(cover, { cover = it }, label = { Text("Dirección de la portada (opcional)") }, singleLine = true, isError = problem != null, supportingText = problem?.let { { Text(it) } })
             }
         })
-}
-
-@Composable
-private fun History(hub: Hub) {
-    val connection by hub.pc.connection.collectAsStateWithLifecycle()
-    val shown by hub.shown.collectAsStateWithLifecycle()
-    var list by remember { mutableStateOf<List<Session>?>(null) }
-    var fromPc by remember { mutableStateOf(false) }
-    LaunchedEffect(connection, shown?.status, shown?.game?.id) {
-        // El PC reúne las partidas de ambos; sin PC se ven las de este móvil.
-        val remote = if (connection == PcConnection.CONNECTED) runCatching { hub.pc.history() }.getOrNull() else null
-        fromPc = remote != null
-        list = remote ?: withContext(Dispatchers.IO) { hub.store.sessions() }
-    }
-    val sessions = list ?: return
-    LazyColumn(Modifier.fillMaxHeight().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Title("Historial") }
-        item { Note(if (fromPc) "Partidas del PC y de este móvil." else "Partidas publicadas desde este móvil. Conecta el PC para verlas todas.") }
-        if (sessions.isEmpty()) item { Note("Todavía no hay partidas.") }
-        items(sessions) { s ->
-            Row(Modifier.animateItem(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Cover(s.game, Modifier.size(56.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(s.game.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                    Note(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(s.start * 1000)))
-                }
-                Text(duration(s.seconds), fontSize = 14.sp, maxLines = 1)
-            }
-        }
-    }
 }
 
 /** Categorías. En pantallas anchas se ven la lista y el contenido a la vez; en un móvil, primero la lista. */
@@ -473,14 +521,46 @@ private fun SectionRow(s: Section, selected: Boolean, full: Boolean, onClick: ()
 @Composable
 private fun SectionBody(hub: Hub, section: Section) = when (section) {
     Section.LOOK -> LookPanel(hub)
+    Section.PLAY -> PlayPanels(hub)
     Section.PC -> PcPanel(hub)
     Section.DISCORD -> DiscordPanels(hub)
     Section.CATALOG -> CatalogPanel(hub)
-    Section.ABOUT -> Panel("LinkPulse") {
+    Section.ABOUT -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Panel("LinkPulse") {
         Note("Versión ${BuildConfig.VERSION_NAME}. No oficial: sin relación con Nintendo ni Discord. Portadas y nombres: Nintendo.")
         Note("Tus favoritos, historial y ajustes se guardan en este móvil. Si vinculas un PC, se comparten con él.")
         Author()
     }
+        Panel("Versiones nuevas") {
+            val version by hub.newVersion.collectAsStateWithLifecycle()
+            val note by hub.updateNote.collectAsStateWithLifecycle()
+            var auto by remember { mutableStateOf(hub.store.checkUpdates) }
+            val uri = LocalUriHandler.current
+            Note(note ?: version?.let { "LinkPulse $it ya está disponible. Se instala encima de la actual y conserva tus datos." } ?: "LinkPulse pregunta a GitHub una vez al día. No instala nada por su cuenta.")
+            Toggle("Avisar cuando haya una versión nueva", auto) { auto = it; hub.store.checkUpdates = it }
+            LineButton({ hub.checkUpdate(force = true) }, Modifier.fillMaxWidth()) { Text("Comprobar ahora") }
+            LineButton({ runCatching { uri.openUri(RELEASES) } }, Modifier.fillMaxWidth()) { Text("Ver la última versión") }
+        }
+    }
+}
+
+@Composable
+private fun PlayPanels(hub: Hub) = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val limit by hub.limit.collectAsStateWithLifecycle()
+    Panel("Si te olvidas de detener la partida") {
+        Note("Se detiene sola tras estas horas seguidas y te avisa. Pausar y reanudar vuelve a empezar la cuenta. Las que publica el PC siguen su propio límite.")
+        Options("Detener tras", listOf("Nunca" to 0, "4 h" to 4, "6 h" to 6, "8 h" to 8, "12 h" to 12, "24 h" to 24), limit) { hub.setLimit(it) }
+    }
+    if (DiscordDirect.included) Panel("Botón en los ajustes rápidos") {
+        val context = LocalContext.current
+        val offer = android.os.Build.VERSION.SDK_INT >= 33
+        Note("Detén la partida o vuelve al último juego desde el panel que se desliza desde arriba, sin abrir la app." + if (offer) "" else " Para añadirlo, edita ese panel y arrastra LinkPulse.")
+        if (offer) LineButton({ PlayTile.offer(context) }, Modifier.fillMaxWidth()) { Text("Añadir el botón") }
+    }
+}
+
+@Composable
+private fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = set), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Text(text, Modifier.weight(1f)); Switch(on, null)
 }
 
 @Composable
@@ -488,6 +568,7 @@ private fun PcPanel(hub: Hub) {
     val connection by hub.pc.connection.collectAsStateWithLifecycle()
     val name by hub.pc.pcName.collectAsStateWithLifecycle()
     var pasting by rememberSaveable { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
     val accept: (String) -> Unit = { t -> PairingLink.parse(t.trim())?.let { hub.pairing.value = Pairing(it) } ?: run { hub.message.value = "Ese código no es de LinkPulse." } }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(accept) }
     Panel("Conexión") {
@@ -499,8 +580,9 @@ private fun PcPanel(hub: Hub) {
         })
         MainButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Apunta al código que muestra el PC").setBeepEnabled(false).setOrientationLocked(false)) }, Modifier.fillMaxWidth()) { Text("Escanear código") }
         LineButton({ pasting = true }, Modifier.fillMaxWidth()) { Text("Pegar enlace") }
-        if (connection != PcConnection.UNPAIRED) TextButton({ hub.pc.unpair() }) { Text("Olvidar este PC", color = MaterialTheme.colorScheme.error) }
+        if (connection != PcConnection.UNPAIRED) TextButton({ forgetting = true }) { Text("Olvidar este PC", color = MaterialTheme.colorScheme.error) }
     }
+    if (forgetting) Confirm("¿Olvidar $name?", "Para volver a usar el móvil como mando tendrás que escanear otra vez el código.", "Olvidar", { forgetting = false }) { hub.pc.unpair() }
     if (pasting) {
         var pasted by rememberSaveable { mutableStateOf("") }
         AlertDialog({ pasting = false }, confirmButton = { TextButton(onClick = { pasting = false; accept(pasted) }, enabled = pasted.isNotBlank()) { Text("Vincular") } }, dismissButton = { TextButton({ pasting = false }) { Text("Cancelar") } },
@@ -513,7 +595,9 @@ private fun DiscordPanels(hub: Hub) {
     val target by hub.target.collectAsStateWithLifecycle()
     val direct by DiscordDirect.state.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf(hub.store.platformText) }
+    val account by hub.account.view.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        AccountPanel(hub)
         if (DiscordDirect.included) Panel("Quién lo muestra") {
             Column(Modifier.selectableGroup()) {
                 Target.entries.forEach { t ->
@@ -527,8 +611,8 @@ private fun DiscordPanels(hub: Hub) {
         Panel("En este móvil") {
             Note(when (direct) {
                 DiscordDirect.State.NO_SDK -> "Esta versión no incluye el componente oficial de Discord, así que solo puede mostrar tu juego a través del PC. Sin PC guarda el tiempo jugado."
-                DiscordDirect.State.NO_DISCORD -> "Instala la app de Discord e inicia sesión en ella para mostrar tu juego sin el PC."
-                else -> "Usa la sesión de tu app de Discord. No pide contraseña. Estado: ${phoneStatus(direct).replaceFirstChar(Char::lowercase)}."
+                DiscordDirect.State.NO_DISCORD -> "Conecta tu cuenta de Discord para mostrar tu juego sin el PC."
+                else -> if (account.state == DiscordAccount.State.IN) "Publica con tu cuenta conectada. Mientras juegas mantiene la conexión, también con la pantalla apagada, y eso gasta algo más de batería. Estado: ${phoneStatus(direct).replaceFirstChar(Char::lowercase)}." else "Usa la sesión de tu app de Discord. No pide contraseña. Estado: ${phoneStatus(direct).replaceFirstChar(Char::lowercase)}."
             }, if (direct == DiscordDirect.State.NO_SDK || direct == DiscordDirect.State.NO_DISCORD) LocalSkin.current.warn else MaterialTheme.colorScheme.onSurfaceVariant)
             if (DiscordDirect.included) {
                 val focus = LocalFocusManager.current
@@ -536,6 +620,18 @@ private fun DiscordPanels(hub: Hub) {
                 // La partida en curso se actualiza al terminar de escribir, no con cada letra.
                 OutlinedTextField(text, { text = it.take(100); hub.store.platformText = text }, Modifier.fillMaxWidth().onFocusChanged { if (editing && !it.isFocused) hub.publish(); editing = it.isFocused },
                     label = { Text("Texto bajo el juego") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+                var code by rememberSaveable { mutableStateOf(hub.store.friendCode) }
+                var typing by remember { mutableStateOf(false) }
+                val valid = friendCode(code)
+                OutlinedTextField(code, { code = it.take(24) }, Modifier.fillMaxWidth().onFocusChanged {
+                    if (typing && !it.isFocused && valid != null) { code = valid; if (hub.store.friendCode != valid) { hub.store.friendCode = valid; hub.publish() } }
+                    typing = it.isFocused
+                }, label = { Text("Código de amigo (opcional)") }, singleLine = true, isError = valid == null && !typing, supportingText = { Text(if (valid == null && !typing) "No se ha guardado: son doce cifras, como SW-1234-5678-9012." else "Lo verá cualquiera que pueda ver tu actividad en Discord.") },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+                var time by remember { mutableStateOf(hub.store.showTime) }
+                Toggle("Mostrar el tiempo que llevas jugando", time) { time = it; hub.store.showTime = it; hub.publish() }
+                var link by remember { mutableStateOf(hub.store.linkButton) }
+                Toggle("Botón para que tus amigos descarguen LinkPulse", link) { link = it; hub.store.linkButton = it; hub.publish() }
             }
         }
     }
@@ -546,7 +642,7 @@ private fun CatalogPanel(hub: Hub) {
     Panel("Catálogo") {
         val games by hub.games.collectAsStateWithLifecycle()
         val note by hub.catalogNote.collectAsStateWithLifecycle()
-        Note("${games?.size ?: 0} juegos. La app busca sola los nuevos en la web de Nintendo, dos veces al día.")
+        Note("${count(games?.size ?: 0)} juegos. La app busca sola los nuevos en la web de Nintendo, dos veces al día.")
         note?.let { Note(it, MaterialTheme.colorScheme.onSurface) }
         LineButton({ hub.checkCatalog(force = true) }, Modifier.fillMaxWidth()) { Text("Buscar juegos nuevos ahora") }
     }
@@ -593,9 +689,7 @@ private fun LookPanel(hub: Hub) = Column(verticalArrangement = Arrangement.space
     Panel("Fondo, portadas y movimiento") {
         Options("Fondo", Backdrop.entries.map { it.label to it }, look.backdrop) { hub.setLook(look.copy(backdrop = it)) }
         Options("Portadas de la lista", CoverScale.entries.map { it.label to it }, look.covers) { hub.setLook(look.copy(covers = it)) }
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(look.motion, role = Role.Switch) { hub.setLook(look.copy(motion = it)) }, verticalAlignment = Alignment.CenterVertically) {
-            Text("Animaciones", Modifier.weight(1f)); Switch(look.motion, null)
-        }
+        Toggle("Animaciones", look.motion) { hub.setLook(look.copy(motion = it)) }
     }
 }
 

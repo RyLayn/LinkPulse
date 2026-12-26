@@ -6,7 +6,7 @@ using Switch2Presence.Core.Library;
 namespace Switch2Presence.Core.Discord;
 
 /// <summary>Actividad que se quiere mostrar, independiente del formato de Discord.</summary>
-public sealed record Presence(string GameTitle, string PlatformText, string? CoverUrl, string? SmallImage, string SmallText, DateTimeOffset Start)
+public sealed record Presence(string GameTitle, string PlatformText, string? CoverUrl, string? SmallImage, string SmallText, DateTimeOffset Start, string? Detail = null, bool ShowTime = true, bool LinkButton = false)
 {
     public static Presence For(Game game, AppSettings s, DateTimeOffset start) =>
         new(game.Title, s.PlatformText, game.CoverUrl, string.IsNullOrWhiteSpace(s.SmallImage) ? null : s.SmallImage.Trim(), "Nintendo Switch 2", start);
@@ -23,14 +23,15 @@ public sealed record Presence(string GameTitle, string PlatformText, string? Cov
         {
             activity["name"] = Fit(GameTitle);
             activity["details"] = Fit(PlatformText);
+            if (Detail is not null) activity["state"] = Fit(Detail);
         }
         else
         {
             activity["details"] = Fit(GameTitle);
-            activity["state"] = Fit(PlatformText);
+            activity["state"] = Fit(PlatformLine);
             activity["status_display_type"] = 2;
         }
-        activity["timestamps"] = new JsonObject { ["start"] = Start.ToUnixTimeMilliseconds() };
+        if (ShowTime) activity["timestamps"] = new JsonObject { ["start"] = Start.ToUnixTimeMilliseconds() };
         var assets = new JsonObject();
         if (CoverUrl is not null)
         {
@@ -43,9 +44,14 @@ public sealed record Presence(string GameTitle, string PlatformText, string? Cov
             assets["small_text"] = Fit(SmallText);
         }
         if (assets.Count > 0) activity["assets"] = assets;
+        if (LinkButton) activity["buttons"] = new JsonArray(new JsonObject { ["label"] = ButtonLabel, ["url"] = UpdateCheck.Page });
         activity["instance"] = false;
         return activity;
     }
+
+    public const string ButtonLabel = "Conseguir LinkPulse";
+    /// <summary>En el modo compatible solo queda una línea para la consola y los detalles.</summary>
+    public string PlatformLine => Detail is null ? PlatformText : $"{PlatformText}, {char.ToLower(Detail[0])}{Detail[1..]}";
 
     /// <summary>Ajusta a los límites prácticos de Discord: entre 2 y 128 bytes, sin partir caracteres.</summary>
     public static string Fit(string text)

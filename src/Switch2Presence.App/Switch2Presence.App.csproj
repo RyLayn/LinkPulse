@@ -10,12 +10,14 @@
     <ApplicationIcon>Assets/app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <TieredPGO>false</TieredPGO>
     <ConserveMemory>5</ConserveMemory>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Switch2Presence.Core/Switch2Presence.Core.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
     <PackageReference Include="Net.Codecrete.QrCodeGenerator" Version="3.2.1" />
     <Resource Include="Assets/app.ico" />
     <Resource Include="Assets/app.png" />

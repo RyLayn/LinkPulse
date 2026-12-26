@@ -36,10 +36,22 @@ internal static unsafe partial class Mf
     private static readonly Guid FrameSize = new("1652c33d-d6b2-4012-b834-72030849a37d");
     private static readonly Guid FrameRate = new("c459a2e8-3d2c-4e44-b132-fee5156c7bb0");
     private static readonly Guid AsyncCallback = new("1e3dbeac-bb43-4c35-b507-cd644464c965");
+    private static readonly Guid HardwareTransforms = new("a634a91c-822b-41b9-a494-4de4643612b0");
+    private static readonly Guid DeviceTimestamp = new("8f3e35e7-2dcd-4887-8622-2a58baa652b0");
+    private static readonly Guid LowLatency = new("9c27891a-ed7a-40e1-88e8-b22727a024ee");
+    private static readonly Guid ThreadClass = new("39384300-d0eb-40b1-87a0-3318871b5a53");
+    private static readonly Guid VideoProcessing = new("fb394f3d-ccf1-42ee-bbb3-f9b845d5681d");
+    private static readonly Guid MajorType = new("48eba18e-f8c9-4687-bf11-0a74c9f96a8f");
+    private static readonly Guid MediaVideo = new("73646976-0000-0010-8000-00aa00389b71");
+    private static readonly Guid DefaultStride = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6");
+    private static readonly Guid YuvMatrix = new("3e23d450-2c75-4d25-a00e-b91670d12327");
+    private static readonly Guid NominalRange = new("c21b8ee5-b956-4071-8daf-325edf5cab11");
+    private static readonly Guid DisplayAperture = new("d7388766-18fe-48c6-a177-ee894867c8c4");
     private static readonly Guid DisableConverters = new("98d5b065-1374-4847-8d5d-31520fee7156");
 
     [LibraryImport("mfplat.dll")] public static partial int MFStartup(uint version, uint flags);
     [LibraryImport("mfplat.dll")] private static partial int MFCreateAttributes(out nint attributes, uint size);
+    [LibraryImport("mfplat.dll")] private static partial int MFCreateMediaType(out nint type);
     [LibraryImport("mf.dll")] private static partial int MFEnumDeviceSources(nint attributes, out nint* activates, out uint count);
     [LibraryImport("mf.dll")] private static partial int MFCreateDeviceSource(nint attributes, out nint source);
     [LibraryImport("mfreadwrite.dll")] private static partial int MFCreateSourceReaderFromMediaSource(nint source, nint attributes, out nint reader);
@@ -51,9 +63,10 @@ internal static unsafe partial class Mf
 
     private static ComPtr Attributes(uint size) { Check(MFCreateAttributes(out var a, size)); return new ComPtr(a); }
 
-    // IMFAttributes: GetUINT64=8, GetGUID=10, GetAllocatedString=13, SetUINT32=21, SetGUID=24, SetString=25, SetUnknown=27
+    // IMFAttributes: GetUINT64=8, GetGUID=10, GetAllocatedString=13, SetUINT32=21, SetUINT64=22, SetGUID=24, SetString=25, SetUnknown=27
     private static void SetGuid(ComPtr a, Guid key, Guid value) => Check(((delegate* unmanaged<nint, Guid*, Guid*, int>)a.VTable[24])(a.Ptr, &key, &value));
     private static void SetUInt32(ComPtr a, Guid key, uint value) => Check(((delegate* unmanaged<nint, Guid*, uint, int>)a.VTable[21])(a.Ptr, &key, value));
+    private static void SetUInt64(ComPtr a, Guid key, ulong value) => Check(((delegate* unmanaged<nint, Guid*, ulong, int>)a.VTable[22])(a.Ptr, &key, value));
     private static void SetString(ComPtr a, Guid key, string value) { fixed (char* v = value) Check(((delegate* unmanaged<nint, Guid*, char*, int>)a.VTable[25])(a.Ptr, &key, v)); }
     private static void SetUnknown(ComPtr a, Guid key, nint value) => Check(((delegate* unmanaged<nint, Guid*, nint, int>)a.VTable[27])(a.Ptr, &key, value));
 
@@ -105,12 +118,25 @@ internal static unsafe partial class Mf
         return CreateReader(callback, a => { var hr = MFCreateSourceReaderFromURL(file, a, out var r); return (hr, r); });
     }
 
-    private static ComPtr CreateReader(IMFSourceReaderCallback callback, Func<nint, (int, nint)> create)
+    /// <summary>Lector para ver la imagen: puede descomprimir y evita guardar fotogramas en cola.</summary>
+    public static ComPtr CreateViewReader(ComPtr source, IMFSourceReaderCallback callback, bool hardware) =>
+        CreateReader(callback, a => { var hr = MFCreateSourceReaderFromMediaSource(source.Ptr, a, out var r); return (hr, r); }, decode: true, hardware: hardware);
+
+    public static ComPtr CreateViewFileReader(string file, IMFSourceReaderCallback callback, bool hardware)
     {
-        using var attributes = Attributes(2);
+        Start();
+        return CreateReader(callback, a => { var hr = MFCreateSourceReaderFromURL(file, a, out var r); return (hr, r); }, decode: true, convert: !hardware, hardware: hardware);
+    }
+
+    private static ComPtr CreateReader(IMFSourceReaderCallback callback, Func<nint, (int, nint)> create, bool decode = false, bool convert = false, bool hardware = false)
+    {
+        using var attributes = Attributes(4);
         using var cb = new ComPtr(Marshal.GetComInterfaceForObject<IMFSourceReaderCallback, IMFSourceReaderCallback>(callback));
         SetUnknown(attributes, AsyncCallback, cb.Ptr);
-        SetUInt32(attributes, DisableConverters, 1); // Sin decodificar: se reciben los datos tal como llegan.
+        SetUInt32(attributes, decode ? LowLatency : DisableConverters, 1); // Sin decodificar se reciben los datos tal como llegan.
+        if (decode) SetString(attributes, ThreadClass, "Games"); // Los hilos que reciben y descomprimen, con la misma prioridad que el que dibuja.
+        if (convert) SetUInt32(attributes, VideoProcessing, 1);
+        if (hardware) SetUInt32(attributes, HardwareTransforms, 1); // Descomprime la tarjeta gráfica, si sabe.
         var (hr, reader) = create(attributes.Ptr);
         Check(hr);
         return new ComPtr(reader);
@@ -143,6 +169,103 @@ internal static unsafe partial class Mf
         Check(((delegate* unmanaged<nint, uint, uint*, nint, int>)reader.VTable[7])(reader.Ptr, FirstVideoStream, null, type.Ptr));
     }
 
+    public static void SelectVideoOnly(ComPtr reader)
+    {
+        ((delegate* unmanaged<nint, uint, int, int>)reader.VTable[4])(reader.Ptr, AllStreams, 0);
+        Check(((delegate* unmanaged<nint, uint, int, int>)reader.VTable[4])(reader.Ptr, FirstVideoStream, 1));
+    }
+
+    /// <summary>
+    /// Pide el vídeo descomprimido en el primero de los formatos que Windows sepa entregar, con el tamaño y la velocidad del modo elegido.
+    /// Sin repetirlos, una capturadora que también da ese formato sin comprimir puede acabar en otro modo.
+    /// </summary>
+    public static void DecodeTo(ComPtr reader, string[] subtypes, int index)
+    {
+        nint n;
+        var (size, rate) = (0UL, 0UL);
+        if (((delegate* unmanaged<nint, uint, uint, nint*, int>)reader.VTable[5])(reader.Ptr, FirstVideoStream, (uint)index, &n) >= 0)
+        {
+            using var native = new ComPtr(n);
+            (size, rate) = (UInt64(native, FrameSize), UInt64(native, FrameRate));
+        }
+        var hr = 0;
+        foreach (var exact in new[] { true, false })
+            foreach (var name in subtypes)
+            {
+                if (exact && size == 0) continue;
+                Check(MFCreateMediaType(out var p));
+                using var type = new ComPtr(p);
+                SetGuid(type, MajorType, MediaVideo);
+                SetGuid(type, Subtype, SubtypeGuid(name));
+                if (exact) SetUInt64(type, FrameSize, size);
+                if (exact && rate != 0) SetUInt64(type, FrameRate, rate);
+                hr = ((delegate* unmanaged<nint, uint, uint*, nint, int>)reader.VTable[7])(reader.Ptr, FirstVideoStream, null, type.Ptr);
+                if (hr >= 0) return;
+            }
+        Check(hr);
+    }
+
+    /// <summary>Formato en el que la capturadora manda ahora el vídeo, antes de descomprimirlo. Null si no se sabe.</summary>
+    public static string? WireFormat(ComPtr reader)
+    {
+        nint p;
+        const uint current = 0xFFFFFFFF; // MF_SOURCE_READER_CURRENT_TYPE_INDEX
+        if (((delegate* unmanaged<nint, uint, uint, nint*, int>)reader.VTable[5])(reader.Ptr, FirstVideoStream, current, &p) < 0) return null;
+        using var type = new ComPtr(p);
+        Guid key = Subtype, subtype;
+        return ((delegate* unmanaged<nint, Guid*, Guid*, int>)type.VTable[10])(type.Ptr, &key, &subtype) < 0 ? null : SubtypeName(subtype);
+    }
+
+    /// <summary>Tamaño y velocidad que Windows ha dejado puestos de verdad. Velocidad 0 si no la indica.</summary>
+    public static (int Width, int Height, double Fps) CurrentMode(ComPtr reader)
+    {
+        nint p;
+        Check(((delegate* unmanaged<nint, uint, nint*, int>)reader.VTable[6])(reader.Ptr, FirstVideoStream, &p));
+        using var type = new ComPtr(p);
+        var (size, rate) = (UInt64(type, FrameSize), UInt64(type, FrameRate));
+        return ((int)(size >> 32), (int)(size & 0xFFFFFFFF), (rate & 0xFFFFFFFF) == 0 ? 0 : (double)(rate >> 32) / (rate & 0xFFFFFFFF));
+    }
+
+    public static Guid SubtypeGuid(string name) =>
+        new(name == "RGB32" ? 22 : BitConverter.ToInt32([.. name.Select(c => (byte)c)]), 0, 0x10, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71);
+
+    /// <summary>Tipo de los fotogramas que se están entregando. Matriz: 1 = BT.709, 2 = BT.601. Rango: 1 = completo, 2 = limitado.</summary>
+    public static (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) CurrentVideoType(ComPtr reader)
+    {
+        nint p;
+        Check(((delegate* unmanaged<nint, uint, nint*, int>)reader.VTable[6])(reader.Ptr, FirstVideoStream, &p));
+        using var type = new ComPtr(p);
+        Guid key = Subtype, subtype;
+        Check(((delegate* unmanaged<nint, Guid*, Guid*, int>)type.VTable[10])(type.Ptr, &key, &subtype));
+        var size = UInt64(type, FrameSize);
+        var (width, height) = ((int)(size >> 32), (int)(size & 0xFFFFFFFF));
+        // MFVideoArea: dos desplazamientos de 4 bytes y el tamaño visible.
+        var area = stackalloc int[4];
+        uint read;
+        key = DisplayAperture;
+        var cropped = ((delegate* unmanaged<nint, Guid*, void*, uint, uint*, int>)type.VTable[15])(type.Ptr, &key, area, 16, &read) >= 0 && read == 16 && area[2] > 0 && area[2] <= width && area[3] > 0 && area[3] <= height;
+        return (SubtypeName(subtype), width, height, cropped ? area[2] : width, cropped ? area[3] : height, (int)UInt32(type, DefaultStride), UInt32(type, YuvMatrix), UInt32(type, NominalRange));
+    }
+
+    /// <summary>Da acceso a los bytes de un fotograma mientras dura la llamada.</summary>
+    public static void WithBytes(ComPtr sample, SampleAction action)
+    {
+        nint p;
+        Check(((delegate* unmanaged<nint, nint*, int>)sample.VTable[41])(sample.Ptr, &p)); // ConvertToContiguousBuffer
+        using var buffer = new ComPtr(p);
+        byte* data; uint length;
+        Check(((delegate* unmanaged<nint, byte**, uint*, uint*, int>)buffer.VTable[3])(buffer.Ptr, &data, null, &length)); // IMFMediaBuffer: Lock=3, Unlock=4
+        try { action(data, (int)length); }
+        finally { ((delegate* unmanaged<nint, int>)buffer.VTable[4])(buffer.Ptr); }
+    }
+    public delegate void SampleAction(byte* data, int length);
+
+    private static uint UInt32(ComPtr a, Guid key)
+    {
+        uint value;
+        return ((delegate* unmanaged<nint, Guid*, uint*, int>)a.VTable[7])(a.Ptr, &key, &value) < 0 ? 0 : value;
+    }
+
     public static int RequestSample(ComPtr reader, uint stream) =>
         ((delegate* unmanaged<nint, uint, uint, uint*, uint*, long*, nint*, int>)reader.VTable[9])(reader.Ptr, stream, 0, null, null, null, null);
 
@@ -151,6 +274,14 @@ internal static unsafe partial class Mf
     {
         uint length;
         return ((delegate* unmanaged<nint, uint*, int>)(*(nint**)sample)[45])(sample, &length) < 0 ? 0 : (int)length;
+    }
+
+    /// <summary>Momento en que la capturadora entregó el fotograma, en unidades de 100 ns del reloj de Windows. 0 si el controlador no lo indica.</summary>
+    public static long DeviceTime(nint sample)
+    {
+        Guid key = DeviceTimestamp;
+        ulong value;
+        return ((delegate* unmanaged<nint, Guid*, ulong*, int>)(*(nint**)sample)[8])(sample, &key, &value) < 0 ? 0 : (long)value;
     }
 
     private static ulong UInt64(ComPtr a, Guid key)

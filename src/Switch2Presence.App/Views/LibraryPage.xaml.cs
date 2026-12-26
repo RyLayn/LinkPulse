@@ -11,7 +11,7 @@ public partial class LibraryPage : UserControl, IPage
 {
     private static readonly (string Text, LibraryFilter Filter)[] FilterItems =
     [
-        ("Todos", LibraryFilter.All), ("Nintendo Switch 2", LibraryFilter.Switch2), ("Nintendo Switch", LibraryFilter.Switch), ("Favoritos", LibraryFilter.Favorites), ("Novedades", LibraryFilter.NewReleases), ("Próximos", LibraryFilter.Upcoming),
+        ("Todos", LibraryFilter.All), ("Switch 2", LibraryFilter.Switch2), ("Switch", LibraryFilter.Switch), ("Favoritos", LibraryFilter.Favorites), ("Novedades", LibraryFilter.NewReleases), ("Próximos", LibraryFilter.Upcoming),
         ("Recientes", LibraryFilter.Recent), ("Más utilizados", LibraryFilter.MostUsed), ("Añadidos por mí", LibraryFilter.Custom)
     ];
 
@@ -59,6 +59,7 @@ public partial class LibraryPage : UserControl, IPage
         if (FilterBox.SelectedIndex >= 0 && Filters.Children[FilterBox.SelectedIndex] is RadioButton { IsChecked: not true } chip) chip.IsChecked = true;
     }
 
+    public void FocusSearch() { Search.Focus(); Search.SelectAll(); }
     public void Refresh() { }
     public void Tick() { }
     public void Reload() => Reload(scrollToTop: false);
@@ -139,7 +140,7 @@ public partial class LibraryPage : UserControl, IPage
         if (game.IsEdited) Add("Restaurar datos originales", () => lib.RestoreOriginal(game));
         if (game.IsCustom) Add("Eliminar juego…", () =>
         {
-            if (MessageBox.Show(Window.GetWindow(this)!, $"¿Eliminar «{game.Title}» de la biblioteca? Sus sesiones del historial se conservan.", "Eliminar juego", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) lib.DeleteCustom(game);
+            if (Ask.Confirm(this, $"¿Eliminar {game.Title}?", "Se quitará de la biblioteca. Las partidas ya jugadas siguen en el historial.", "Eliminar")) lib.DeleteCustom(game);
         });
     }
 }

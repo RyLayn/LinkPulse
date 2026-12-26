@@ -14,6 +14,7 @@ public sealed class CaptureMonitor : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly SemaphoreSlim _device = new(1);
+    private volatile Func<bool>? _viewing;
     private int _formatsHash;
     private bool _refreshDevices = true;
     private bool _hadCard;
@@ -56,6 +57,14 @@ public sealed class CaptureMonitor : IAsyncDisposable
         NotifyDevicesChanged();
     }
 
+    /// <summary>Olvida el dispositivo elegido y vuelve a buscar la capturadora.</summary>
+    public void SelectAutomatically()
+    {
+        _settings.Update(s => s.CaptureDevicePath = null);
+        _machine.Reset();
+        NotifyDevicesChanged();
+    }
+
     /// <summary>Una vuelta completa: dispositivos, medida, estado y transición. Público para poder probarlo.</summary>
     public async Task StepAsync(CancellationToken ct)
     {
@@ -77,7 +86,17 @@ public sealed class CaptureMonitor : IAsyncDisposable
         }
 
         SignalState state;
-        if (Selected is null)
+        SignalState? judged = null;
+        if (Selected is not null && _viewing is { } receiving)
+        {
+            _hadCard = true;
+            var frames = receiving();
+            // Si el corte de imagen no demuestra nada en este modelo, tampoco se usa aquí para dar la consola por apagada.
+            var proof = ProfileFor(Selected)?.Criterion is null or SignalCriterion.FramesStop;
+            state = frames ? SignalState.Viewing : proof ? SignalState.NoSignal : SignalState.InUse;
+            if (!proof) judged = SignalState.InUse;
+        }
+        else if (Selected is null)
         {
             LastProbe = null;
             // Arrancar sin la capturadora de otro día es normal; solo es una desconexión si estaba conectada.
@@ -91,7 +110,7 @@ public sealed class CaptureMonitor : IAsyncDisposable
             if (profile?.Criterion == SignalCriterion.NotDetectable) state = SignalState.NotDetectable; // Abrirla no aportaría nada.
             else
             {
-                await _device.WaitAsync(ct);
+                if (!await _device.WaitAsync(TimeSpan.FromSeconds(6), ct)) return; // La está usando el visor o una calibración.
                 try { LastProbe = await _probe(Selected.Path, ct); }
                 finally { _device.Release(); }
                 if (!s.CaptureEnabled) return; // Se pasó a manual durante la medida: ya no cuenta.
@@ -105,7 +124,7 @@ public sealed class CaptureMonitor : IAsyncDisposable
             if (state is SignalState.DeviceDisconnected or SignalState.Error) _refreshDevices = true;
         }
 
-        var transition = _machine.Update(state, TimeSpan.FromSeconds(s.SignalLostDelaySeconds));
+        var transition = _machine.Update(judged ?? state, TimeSpan.FromSeconds(s.SignalLostDelaySeconds));
         Set(state, Selected);
         if (transition == SignalTransition.DeviceRemoved) _hadCard = false;
         var card = Mode == OperatingMode.WithCard;
@@ -122,10 +141,34 @@ public sealed class CaptureMonitor : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Reserva la capturadora para verla en LinkPulse. Hasta que se libere no se hacen comprobaciones: el estado sale de si llegan imágenes.
+    /// </summary>
+    public async Task<IDisposable> HoldAsync(Func<bool> receiving)
+    {
+        await _device.WaitAsync();
+        _viewing = receiving;
+        Wake();
+        return new Held(this);
+    }
+
+    private sealed class Held(CaptureMonitor owner) : IDisposable
+    {
+        private CaptureMonitor? _owner = owner;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _owner, null) is not { } m) return;
+            m._viewing = null;
+            m._device.Release();
+            m.NotifyDevicesChanged();
+        }
+    }
+
     /// <summary>Medida larga para calibrar.</summary>
     public async Task<ProbeResult> MeasureAsync(CancellationToken ct = default)
     {
         var device = Selected ?? throw new InvalidOperationException("No hay ninguna capturadora seleccionada.");
+        if (_viewing is not null) throw new InvalidOperationException("La consola se está viendo en LinkPulse. Ciérrala en la página «Consola» antes de calibrar.");
         await _device.WaitAsync(ct);
         try { return await SignalProbe.RunAsync(device.Path, TimeSpan.FromSeconds(4), ct); }
         finally { _device.Release(); }

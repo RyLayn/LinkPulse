@@ -29,6 +29,8 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
@@ -166,10 +168,18 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         return List(a.length()) { a.getJSONObject(it) }.associate { it.getString("id") to Mark(it.getBoolean("fav"), now - it.getLong("ago")) } to o.getInt("favRev")
     }
 
-    suspend fun history(): List<Session> {
-        val a = ask("history").getJSONArray("history")
-        return List(a.length()) { i -> a.getJSONObject(i).let { o -> Session("", Game.fromJson(o), o.getLong("start"), o.getLong("start"), o.getLong("seconds")) } }
+    /** Un PC anterior a la 1.8 solo manda las últimas partidas: el resumen se calcula con ellas. */
+    suspend fun history(): HistoryData {
+        val r = ask("history")
+        val a = r.getJSONArray("history")
+        val list = List(a.length()) { i -> a.getJSONObject(i).let { o -> Session(o.text("uid").orEmpty(), Game.fromJson(o), o.getLong("start"), o.getLong("start"), o.getLong("seconds"), if (o.has("sid")) o.getLong("sid") else null) } }
+        val days = r.optJSONArray("days") ?: return summarize(list, LocalDate.now(), ZoneId.systemDefault(), true)
+        val top = r.getJSONArray("top")
+        return HistoryData(list, List(7) { days.getLong(it) }, List(top.length()) { i -> top.getJSONObject(i).let { o -> GameTotal(Game.fromJson(o), o.getInt("sessions"), o.getLong("seconds")) } }, r.getLong("total"), r.getInt("sessions"), r.getInt("games"), true)
     }
+
+    suspend fun detail(d: Detail) { ask("detail") { d.write(this) } }
+    suspend fun forget(id: Long) { ask("forget") { put("sid", id) } }
 
     private suspend fun serve(pc: PairedPc, socket: SSLSocket): Boolean {
         val l = Line(socket, socket.inputStream.bufferedReader())
@@ -203,7 +213,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         cardMode.value = s.getString("mode") == "WithCard"
         favoritesRevision.value = s.optInt("favRev", -1)
         playing.value = s.optJSONObject("game")?.let { g ->
-            Playing(Source.PC, status, Game.fromJson(g), System.currentTimeMillis() - elapsed, elapsed, s.optBoolean("handheld"), s.optBoolean("published"))
+            Playing(Source.PC, status, Game.fromJson(g), System.currentTimeMillis() - elapsed, elapsed, s.optBoolean("handheld"), s.optBoolean("published"), Detail.read(s))
         }
     }
 
@@ -249,7 +259,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
             s.receive(p)
             val answer = String(p.data, 0, p.length)
             require(answer.startsWith("S2DP!$id:"))
-            p.address.hostAddress!! to answer.substringAfter("$id:").toInt()
+            p.address.hostAddress!! to answer.substringAfter("$id:").toInt().also { require(it in 1..65535) } // Cualquiera en la red puede responder.
         }
     }.getOrNull()
 

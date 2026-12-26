@@ -34,7 +34,7 @@ Pasa las pruebas, sube la versión (1.0.3 → 1.0.4) y crea `dist\LinkPulse-Setu
 Necesita JDK 17 o posterior y el SDK de Android (plataforma 37.2). La ruta del SDK va en `android/local.properties`.
 
 - **Clave de firma:** está en `%USERPROFILE%\.switch2presence`, fuera del proyecto. Guarda una copia en un lugar seguro y no la compartas: sin ella, el móvil no acepta actualizaciones y hay que desinstalar la app.
-- **SDK de Discord:** para publicar sin el PC, copia `discord_partner_sdk.aar` (versión 1.10 o posterior) en `android/app/libs`. Se descarga del portal de desarrolladores de Discord y no debe subirse al repositorio (ya está en `.gitignore`). Si falta, el APK se crea igual, pero solo muestra el juego a través del PC.
+- **SDK de Discord:** para publicar sin el PC, copia `discord_partner_sdk.aar` (versión 1.10 o posterior) en `android/app/libs`. Se descarga del portal de desarrolladores de Discord y no debe subirse al repositorio (ya está en `.gitignore`). Si falta, el APK se crea igual, pero solo muestra el juego a través del PC. Para conectar la cuenta en Windows, copia también `discord_partner_sdk.dll` (en el ZIP de C++, carpeta `bin/release`) en `src/Switch2Presence.Core/sdk`. Sin ella, la aplicación funciona igual con Discord abierto y no ofrece conectar la cuenta.
 
 Necesita [Inno Setup 6](https://jrsoftware.org/isinfo.php): `winget install --id JRSoftware.InnoSetup --exact --scope user`. El instalador se define en `installer/LinkPulse.iss`. No cambies su `AppId`: identifica el programa entre versiones.
 
@@ -57,6 +57,9 @@ Para compilar tu propia copia:
 
 1. Crea una aplicación en el [portal de Discord](https://discord.com/developers/applications). Su nombre se ve en el modo compatible.
 2. Guarda su Application ID, solo el número, en `%USERPROFILE%\.switch2presence\discord-app-id.txt`.
+3. Para que se pueda conectar la cuenta, abre **OAuth2**, activa **Public Client** («Cliente público» con el portal en español) (LinkPulse no tiene servidor donde guardar un secreto) y añade estos **Redirects**, con tu Application ID en el segundo:
+   - `http://127.0.0.1/callback` (Windows)
+   - `discord-APPLICATION_ID:/authorize/callback` (Android)
 
 Sin ese archivo todo compila y las pruebas pasan, pero no se publica nada en Discord. En el PC puedes probar otro sin compilar: escríbelo en `DiscordApplicationId`, en `configuracion.json`.
 

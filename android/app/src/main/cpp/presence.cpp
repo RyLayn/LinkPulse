@@ -1,4 +1,4 @@
-// Puente con el SDK social oficial de Discord. Publica por RPC en la app de Discord del móvil: sin inicio de sesión ni token.
+// Puente con el SDK social oficial de Discord. Publica con la cuenta conectada o, sin ella, a través de la app de Discord del móvil.
 #define DISCORDPP_IMPLEMENTATION
 #include <discordpp.h>
 #include <jni.h>
@@ -10,6 +10,21 @@ std::shared_ptr<discordpp::Client> client;
 JavaVM* vm = nullptr;
 jobject listener = nullptr;
 jmethodID onResult = nullptr;
+jmethodID onStatus = nullptr;
+
+// RunCallbacks se llama desde Kotlin, así que estos avisos llegan en un hilo de la máquina virtual.
+void status(int value, int code) {
+    JNIEnv* e = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) == JNI_OK) e->CallVoidMethod(listener, onStatus, static_cast<jint>(value), static_cast<jint>(code));
+}
+void token(JNIEnv* env, jstring value, bool connect) {
+    const char* raw = env->GetStringUTFChars(value, nullptr); // El permiso solo lleva caracteres ASCII.
+    client->UpdateToken(discordpp::AuthorizationTokenType::Bearer, raw, [connect](const discordpp::ClientResult& result) {
+        if (!connect) return;
+        if (result.Successful()) client->Connect(); else status(0, static_cast<int>(result.Status()));
+    });
+    env->ReleaseStringUTFChars(value, raw);
+}
 
 // GetByteArrayRegion en lugar de GetStringUTFChars: JNI usa UTF-8 modificado y estropearía algunos símbolos.
 std::string text(JNIEnv* env, jbyteArray bytes) {
@@ -24,20 +39,31 @@ extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_
     env->GetJavaVM(&vm);
     listener = env->NewGlobalRef(self);
     onResult = env->GetMethodID(env->GetObjectClass(self), "onNativeResult", "(Z)V");
+    onStatus = env->GetMethodID(env->GetObjectClass(self), "onNativeStatus", "(II)V");
     client = std::make_shared<discordpp::Client>();
+    client->SetStatusChangedCallback([](discordpp::Client::Status s, discordpp::Client::Error, int32_t detail) { status(static_cast<int>(s), detail); });
     client->SetApplicationId(static_cast<uint64_t>(appId));
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeUpdate(JNIEnv* env, jobject, jbyteArray game, jbyteArray platform, jbyteArray cover, jlong startMillis) {
+extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeUpdate(JNIEnv* env, jobject, jbyteArray game, jbyteArray platform, jbyteArray detail, jbyteArray cover, jbyteArray page, jlong startMillis) {
     if (!client) return;
     discordpp::Activity activity;
     activity.SetType(discordpp::ActivityTypes::Playing);
     const auto title = text(env, game);
     activity.SetName(title);
     activity.SetDetails(text(env, platform));
-    discordpp::ActivityTimestamps timestamps;
-    timestamps.SetStart(static_cast<uint64_t>(startMillis));
-    activity.SetTimestamps(timestamps);
+    if (detail != nullptr) activity.SetState(text(env, detail));
+    if (startMillis > 0) {
+        discordpp::ActivityTimestamps timestamps;
+        timestamps.SetStart(static_cast<uint64_t>(startMillis));
+        activity.SetTimestamps(timestamps);
+    }
+    if (page != nullptr) {
+        discordpp::ActivityButton button;
+        button.SetLabel("Conseguir LinkPulse");
+        button.SetUrl(text(env, page));
+        activity.AddButton(button);
+    }
     if (cover != nullptr) {
         discordpp::ActivityAssets assets;
         assets.SetLargeImage(text(env, cover));
@@ -50,6 +76,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_
         if (vm->GetEnv(reinterpret_cast<void**>(&e), JNI_VERSION_1_6) == JNI_OK) e->CallVoidMethod(listener, onResult, static_cast<jboolean>(result.Successful()));
     });
 }
+
+extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeConnect(JNIEnv* env, jobject, jstring value) { if (client) token(env, value, true); }
+extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeRenew(JNIEnv* env, jobject, jstring value) { if (client) token(env, value, false); }
+extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeDisconnect(JNIEnv*, jobject) { if (client) client->Disconnect(); }
 
 extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeClear(JNIEnv*, jobject) {
     if (client) client->ClearRichPresence();

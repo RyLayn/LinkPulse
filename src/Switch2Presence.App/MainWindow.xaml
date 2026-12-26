@@ -7,7 +7,7 @@
       <Rectangle Fill="{DynamicResource GlowB}"/>
       <Image x:Name="BackCover" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
     </Grid>
-    <Border Background="{DynamicResource Sidebar}">
+    <Border x:Name="SideBar" Background="{DynamicResource Sidebar}">
       <DockPanel x:Name="Side" Margin="14,18">
         <StackPanel x:Name="Brand" DockPanel.Dock="Top" Orientation="Horizontal" Margin="6,0,0,22">
           <Image x:Name="Logo" Source="Assets/app.png" Width="46" Height="46" RenderOptions.BitmapScalingMode="HighQuality"/>
@@ -23,6 +23,7 @@
           <RadioButton x:Name="NavHome" Style="{StaticResource Nav}" Tag="&#xE80F;" Content="Inicio" AutomationProperties.Name="Inicio" Checked="Navigate"/>
           <RadioButton x:Name="NavLibrary" Style="{StaticResource Nav}" Tag="&#xE7FC;" Content="Biblioteca" AutomationProperties.Name="Biblioteca" Checked="Navigate"/>
           <RadioButton x:Name="NavHistory" Style="{StaticResource Nav}" Tag="&#xE81C;" Content="Historial" AutomationProperties.Name="Historial" Checked="Navigate"/>
+          <RadioButton x:Name="NavConsole" Style="{StaticResource Nav}" Tag="&#xE7F4;" Content="Consola" AutomationProperties.Name="Consola" Checked="Navigate"/>
           <RadioButton x:Name="NavSettings" Style="{StaticResource Nav}" Tag="&#xE713;" Content="Configuración" AutomationProperties.Name="Configuración" Checked="Navigate"/>
         </StackPanel><Border x:Name="NavMark" Width="3" Height="20" CornerRadius="1.5" Background="{DynamicResource AccentGradient}" HorizontalAlignment="Left" VerticalAlignment="Top" Opacity="0" IsHitTestVisible="False"/></Grid>
         <StackPanel x:Name="NowPanel" DockPanel.Dock="Bottom" VerticalAlignment="Bottom" Background="Transparent">

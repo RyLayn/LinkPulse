@@ -84,6 +84,7 @@ public partial class SettingsPage : UserControl, IPage
         GameAsTitle.IsChecked = s.TitleMode == TitleMode.Automatic;
         PlatformText.Text = s.PlatformText;
         SmallImage.Text = s.SmallImage;
+        (ShowTime.IsChecked, LinkButton.IsChecked, FriendCode.Text, FriendNote.Text) = (s.ShowTime, s.LinkButton, s.FriendCode, FriendHelp);
         SmallNote.Text = SmallHelp;
         (ModeAuto.IsChecked, ModeManual.IsChecked) = (s.CaptureEnabled, !s.CaptureEnabled);
         StopOnLost.IsChecked = s.StopOnSignalLost;
@@ -97,7 +98,9 @@ public partial class SettingsPage : UserControl, IPage
         AutoCatalog.IsChecked = s.AutoUpdateCatalog;
         CacheLimit.Text = s.CoverCacheLimitMb.ToString();
         Animate.IsChecked = s.Animations;
+        AutoUpdate.IsChecked = s.CheckUpdates;
         FillLook(s);
+        ShowUpdate();
         AboutNote.Text = $"Versión {typeof(App).Assembly.GetName().Version?.ToString(3)}. Aplicación no oficial, sin relación con Nintendo ni Discord. Nombres y portadas: Nintendo.";
         ShowCache();
         ShowCatalog();
@@ -135,6 +138,7 @@ public partial class SettingsPage : UserControl, IPage
         }
         Chips(Backdrops, s.Backdrop, (x, v) => x.Backdrop = v, ("Liso", BackdropStyle.Plain), ("Degradado", BackdropStyle.Gradient), ("Portada del juego", BackdropStyle.Cover));
         Chips(Scales, s.CoverScale, (x, v) => x.CoverScale = v, ("Pequeñas", CoverScale.Small), ("Medianas", CoverScale.Medium), ("Grandes", CoverScale.Large));
+        Chips(Limits, s.AutoStopHours, (x, v) => x.AutoStopHours = v, ("Nunca", 0), ("4 h", 4), ("6 h", 6), ("8 h", 8), ("12 h", 12), ("24 h", 24));
         Hue.Value = s.CustomHue;
         _hue.Tick += (_, _) => { _hue.Stop(); Host.Settings.Update(x => x.CustomHue = (int)Hue.Value); };
         ShowLook();
@@ -149,13 +153,29 @@ public partial class SettingsPage : UserControl, IPage
 
     private readonly System.Windows.Threading.DispatcherTimer _hue = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private void OnHue(object s, RoutedPropertyChangedEventArgs<double> e) { if (!_loading) { _hue.Stop(); _hue.Start(); } }
+    private const string FriendHelp = "Lo verá cualquiera que pueda ver tu actividad en Discord. Déjalo en blanco para no mostrarlo.";
     private const string SmallHelp = "Dirección https de una imagen. Aparece en la esquina de la portada.";
     private void OpenAuthor(object s, RoutedEventArgs e) => MainWindow.OpenAuthor();
+    private void OpenReleases(object s, RoutedEventArgs e) => MainWindow.OpenReleases();
+
+    private void ShowUpdate() => UpdateNote.Text = Host.NewVersion is { } v ? $"LinkPulse {v} ya está disponible. Se instala encima de la actual y conserva tus datos."
+        : Host.Settings.Current.LastUpdateCheckUtc is { } t ? $"Tienes la última versión. Comprobado el {t.ToLocalTime():d}." : "LinkPulse pregunta a GitHub una vez al día. No instala nada por su cuenta.";
+
+    private async void CheckUpdate(object s, RoutedEventArgs e)
+    {
+        UpdateButton.IsEnabled = false;
+        UpdateNote.Text = "Comprobando…";
+        try { await Host.CheckUpdateAsync(); ShowUpdate(); }
+        catch (Exception ex) { Log.Warn("Versión nueva sin comprobar: " + ex.Message); UpdateNote.Text = "No se pudo consultar GitHub. Comprueba tu conexión."; }
+        finally { UpdateButton.IsEnabled = true; }
+    }
 
     public void Tick() { }
 
     public void Refresh()
     {
+        Account.Visibility = AccountCard.Available ? Visibility.Visible : Visibility.Collapsed;
+        Account.Refresh();
         var info = StatusText.Discord(Host.Discord);
         (DiscordNote.Text, DiscordNote.Foreground) = ($"{info.Title}. {info.Detail}", info.Color);
 
@@ -208,12 +228,18 @@ public partial class SettingsPage : UserControl, IPage
         var smallOk = small.Length == 0 || !small.Contains(':') || CoverCache.ValidateUrl(small).Ok;
         SmallNote.Text = smallOk ? SmallHelp : "No se ha guardado: " + CoverCache.ValidateUrl(small).Problem;
         Tint(SmallNote, smallOk ? "Muted" : "Bad");
+        var friend = PlayDetail.FriendCode(FriendCode.Text);
+        if (friend is not null) FriendCode.Text = friend;
+        FriendNote.Text = friend is null ? "No se ha guardado: son doce cifras, como SW-1234-5678-9012." : FriendHelp;
+        Tint(FriendNote, friend is null ? "Bad" : "Muted");
         if (string.IsNullOrWhiteSpace(PlatformText.Text)) PlatformText.Text = "Jugando en Nintendo Switch 2";
         Host.Settings.Update(s =>
         {
             s.TitleMode = GameAsTitle.IsChecked == true ? TitleMode.Automatic : TitleMode.Compatible;
             s.PlatformText = PlatformText.Text.Trim();
             if (smallOk) s.SmallImage = small;
+            if (friend is not null) s.FriendCode = friend;
+            (s.ShowTime, s.LinkButton) = (ShowTime.IsChecked == true, LinkButton.IsChecked == true);
             s.CaptureEnabled = ModeAuto.IsChecked == true;
             s.StopOnSignalLost = StopOnLost.IsChecked == true;
             s.OnSignalReturn = ResumeOnReturn.IsChecked == true ? SignalReturnAction.ResumeAutomatically : SignalReturnAction.DoNothing;
@@ -223,6 +249,7 @@ public partial class SettingsPage : UserControl, IPage
             s.MinimizeToTray = Tray.IsChecked == true;
             s.ResumeLastGameOnStart = ResumeLast.IsChecked == true;
             s.AutoUpdateCatalog = AutoCatalog.IsChecked == true;
+            s.CheckUpdates = AutoUpdate.IsChecked == true;
             s.Animations = Animate.IsChecked == true;
             s.CoverCacheLimitMb = Number(CacheLimit, 50, 20000, s.CoverCacheLimitMb);
         });
@@ -246,7 +273,7 @@ public partial class SettingsPage : UserControl, IPage
         {
             var remove = new Button { Content = "Desvincular", Style = (Style)FindResource("BtnGhost"), Padding = new Thickness(10, 4, 10, 4) };
             System.Windows.Automation.AutomationProperties.SetName(remove, "Desvincular " + d.Name);
-            remove.Click += (_, _) => r.Unpair(d.Id);
+            remove.Click += (_, _) => { if (Ask.Confirm(this, $"¿Desvincular {d.Name}?", "Dejará de controlar este PC. Para volver a usarlo tendrás que escanear otra vez el código.", "Desvincular")) r.Unpair(d.Id); };
             DockPanel.SetDock(remove, Dock.Right);
             var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
             row.Children.Add(remove);
@@ -285,7 +312,7 @@ public partial class SettingsPage : UserControl, IPage
             _loading = true;
             StartWithWindows.IsChecked = AutoStart.IsEnabled;
             _loading = false;
-            MessageBox.Show(Window.GetWindow(this)!, "Windows no permitió cambiar el inicio automático.\n\n" + ex.Message, "Inicio con Windows");
+            Ask.Tell(this, "Windows no permitió cambiar el inicio automático", ex.Message);
         }
     }
 

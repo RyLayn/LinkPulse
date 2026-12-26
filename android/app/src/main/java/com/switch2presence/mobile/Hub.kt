@@ -10,11 +10,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
@@ -31,6 +36,7 @@ class Hub(private val context: Context) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val store = Store(context)
     val pc = PcLink(store, scope)
+    val account = DiscordAccount(store, scope)
     val games = MutableStateFlow<List<Game>?>(null)
     private var loading = false
     private var marks = store.marks
@@ -53,8 +59,23 @@ class Hub(private val context: Context) {
     val pairing = MutableStateFlow<Pairing?>(null)
     private var uid = ""
     private var began = 0L
+    /** Tiempo jugado cuando el usuario tocó la partida por última vez. */
+    private var touched = 0L
+    /** Lo que la partida ya llevaba en el PC. Se ve en el cronómetro, pero el historial lo cuenta en la sesión del PC. */
+    private var carried = 0L
+    /** Historial del PC si está conectado; si no, el de este móvil. */
+    val record = MutableStateFlow<HistoryData?>(null)
+    val newVersion = MutableStateFlow(store.latest?.takeIf { isNewer(it, BuildConfig.VERSION_NAME) })
+    val dismissed = MutableStateFlow(store.dismissed)
+    val updateNote = MutableStateFlow<String?>(null)
+    val limit = MutableStateFlow(store.limit)
 
     init {
+        DiscordDirect.account = account
+        // Al conectar o desconectar la cuenta con una partida en marcha, se cambia de vía sin perderla.
+        scope.launch {
+            account.view.map { it.state == DiscordAccount.State.IN }.distinctUntilChanged().drop(1).collect { DiscordDirect.clear(); DiscordDirect.refresh(context); publish() }
+        }
         pc.onConnected = { syncedRevision = -1; syncHistory(); syncFavorites() }
         scope.launch { pc.favoritesRevision.collect { if (it >= 0 && it != syncedRevision) syncFavorites() } }
         // Si el PC empieza una partida mientras el móvil publica otra, se queda la más reciente.
@@ -95,6 +116,38 @@ class Hub(private val context: Context) {
         }
     }
 
+    /** Las partidas de aquí se ven ya; las del PC, al llegar. */
+    suspend fun loadRecord() {
+        val connected = pc.connection.value == PcConnection.CONNECTED
+        if (record.value == null || !connected) record.value = withContext(Dispatchers.IO) { summarize(store.sessions(limit = 5000), LocalDate.now(), ZoneId.systemDefault()) }
+        if (connected) runCatching { pc.history() }.onSuccess { record.value = it }
+    }
+
+    fun forget(s: Session) = act {
+        s.pcId?.let { pc.forget(it) }
+        if (s.uid.isNotEmpty()) withContext(Dispatchers.IO) { store.deleteSession(s.uid) }
+        loadRecord()
+    }
+
+    /** Pregunta a GitHub, una vez al día como mucho, si hay una versión nueva. Solo avisa. */
+    fun checkUpdate(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && (!store.checkUpdates || now - store.updateChecked in 0..24 * 3_600_000L)) return
+        if (force) updateNote.value = "Comprobando…"
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { latestVersion() } }.onSuccess {
+                store.latest = it
+                store.updateChecked = now
+                newVersion.value = it.takeIf { v -> isNewer(v, BuildConfig.VERSION_NAME) }
+                if (force) updateNote.value = if (newVersion.value == null) "Tienes la última versión." else null
+            }.onFailure { if (force) updateNote.value = "No se pudo consultar GitHub. Comprueba tu conexión." }
+        }
+    }
+
+    fun dismissUpdate() { store.dismissed = newVersion.value; dismissed.value = newVersion.value }
+
+    fun setLimit(hours: Int) { limit.value = hours; store.limit = hours }
+
     fun setLook(l: Look) { look.value = l; store.look = l }
 
     fun usesPhone() = target.value == Target.PHONE || (target.value == Target.AUTO && pc.connection.value != PcConnection.CONNECTED)
@@ -119,16 +172,31 @@ class Hub(private val context: Context) {
     }
     fun stop() = act { if (local.value != null) stopLocal() else pc.ask("stop") }
 
-    /** Pasa la partida del móvil al PC, o al revés, sin perder de vista el juego. */
+    /** Pasa la partida del móvil al PC, o al revés, sin perder de vista el juego ni el tiempo que lleva. */
     fun move() = act {
         val now = shown.value ?: return@act
         if (now.source == Source.PHONE) {
-            pc.ask("play") { put("game", now.game.toJson()); put("handheld", true) }
+            pc.ask("play") { put("game", now.game.toJson()); put("handheld", true); put("elapsed", now.elapsedNow()) }
+            // Un PC antiguo no admite los detalles; la partida pasa igual.
+            if (now.detail != null && pc.playing.value?.detail != null) pc.detail(now.detail)
             stopLocal()
         } else {
             pc.ask("stop")
-            startLocal(now.game)
+            startLocal(now.game, carry = now.elapsedNow())
+            now.detail?.let { setDetail(it.copy(docked = false)) }
         }
+    }
+
+    /** Cambia el modo de consola, los jugadores o el mensaje sin tocar el tiempo. */
+    fun setDetail(new: Detail) {
+        val d = new.clean()
+        store.consoleMode = d.mode
+        val p = local.value
+        if (p == null) { act { pc.detail(d) }; return }
+        if (p.detail == d) return
+        local.value = p.copy(detail = d)
+        save()
+        publish()
     }
 
     private fun act(block: suspend () -> Unit) {
@@ -142,15 +210,23 @@ class Hub(private val context: Context) {
         }
     }
 
-    private fun startLocal(game: Game) {
+    /** Desde los ajustes rápidos: sigue la partida en pausa o repite el último juego. El servicio ya está en marcha. */
+    fun again() {
+        if (restore()) resumeLocal() else store.last?.let { remember(it); startLocal(it, service = false) }
+    }
+
+    private fun startLocal(game: Game, service: Boolean = true, carry: Long = 0) {
         closeSession()
         val now = System.currentTimeMillis()
         uid = UUID.randomUUID().toString()
         began = now
-        local.value = Playing(Source.PHONE, Status.PLAYING, game, now, 0)
+        touched = carry
+        carried = carry
+        store.last = game
+        local.value = Playing(Source.PHONE, Status.PLAYING, game, now - carry, carry, detail = Detail(store.consoleMode))
         save()
         publish()
-        ContextCompat.startForegroundService(context, Intent(context, PresenceService::class.java))
+        if (service) ContextCompat.startForegroundService(context, Intent(context, PresenceService::class.java))
     }
 
     fun pauseLocal() {
@@ -163,6 +239,7 @@ class Hub(private val context: Context) {
     fun resumeLocal() {
         val p = local.value?.takeIf { it.status == Status.PAUSED } ?: return
         local.value = p.copy(status = Status.PLAYING, since = System.currentTimeMillis() - p.elapsed)
+        touched = p.elapsed
         publish()
         save()
     }
@@ -176,16 +253,25 @@ class Hub(private val context: Context) {
         scope.launch { syncHistory() }
     }
 
-    fun publish() { local.value?.let { if (it.status == Status.PLAYING) DiscordDirect.publish(context, scope, it.game, store.platformText, it.since) } }
+    fun publish() { local.value?.let { if (it.status == Status.PLAYING) DiscordDirect.publish(context, scope, it.game, store.platformText, (it.detail ?: Detail()).text(store.friendCode), if (store.showTime) it.since else 0, store.linkButton) } }
 
-    private fun session(p: Playing) = System.currentTimeMillis().let { now -> Session(uid, p.game, began / 1000, now / 1000, p.elapsedNow(now) / 1000).sane() }
+    private fun session(p: Playing) = System.currentTimeMillis().let { now -> Session(uid, p.game, began / 1000, now / 1000, (p.elapsedNow(now) - carried) / 1000).sane() }
     private fun closeSession() { local.value?.let { store.saveSession(session(it), closed = true) } }
 
-    /** Guarda el progreso; lo llama el servicio cada minuto y en cada cambio. */
+    /** Lo llama el servicio cada minuto: guarda y, si la partida parece olvidada, la detiene. Devuelve lo jugado si la detuvo. */
+    fun minute(): Playing? {
+        val p = local.value ?: return null
+        if (p.status != Status.PLAYING || !forgotten(p.elapsedNow(), touched, limit.value)) { save(); return null }
+        val end = p.copy(elapsed = p.elapsedNow(), status = Status.STOPPED)
+        stopLocal()
+        return end
+    }
+
+    /** Guarda el progreso. */
     fun save() {
         val p = local.value ?: return
         store.saveSession(session(p), closed = false)
-        store.active = JSONObject().put("uid", uid).put("began", began).put("game", p.game.toJson()).put("status", p.status.name).put("since", p.since).put("elapsed", p.elapsed).put("saved", System.currentTimeMillis()).toString()
+        store.active = JSONObject().put("uid", uid).put("began", began).put("game", p.game.toJson()).put("status", p.status.name).put("since", p.since).put("elapsed", p.elapsed).put("touched", touched).put("carried", carried).put("saved", System.currentTimeMillis()).also { (p.detail ?: Detail()).write(it) }.toString()
     }
 
     /** Recupera la partida si Android cerró la app. Con la pantalla apagada se guarda cada cuarto de hora, a veces más tarde: hasta 40 minutos se considera la misma. */
@@ -199,7 +285,9 @@ class Hub(private val context: Context) {
         }
         uid = o.getString("uid")
         began = o.getLong("began")
-        local.value = Playing(Source.PHONE, Status.valueOf(o.getString("status")), Game.fromJson(o.getJSONObject("game")), o.getLong("since"), o.getLong("elapsed"))
+        touched = o.optLong("touched")
+        carried = o.optLong("carried")
+        local.value = Playing(Source.PHONE, Status.valueOf(o.getString("status")), Game.fromJson(o.getJSONObject("game")), o.getLong("since"), o.getLong("elapsed"), detail = Detail.read(o) ?: Detail(store.consoleMode))
         store.closeInterrupted(uid)
         publish()
         return true

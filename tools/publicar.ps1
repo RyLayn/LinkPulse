@@ -15,6 +15,7 @@ elseif ([version]$Version -lt $actual) { throw "La versión $Version es anterior
 $iscc = "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) { throw 'Falta Inno Setup 6. Instálalo con: winget install --id JRSoftware.InnoSetup --exact --scope user' }
 
+if (-not (Test-Path "$raiz\src\Switch2Presence.Core\sdk\discord_partner_sdk.dll")) { Write-Warning 'Falta el SDK de Discord en src\Switch2Presence.Core\sdk: la aplicación de Windows necesitará Discord abierto.' }
 if (-not $SinPruebas) {
     Write-Host 'Ejecutando pruebas...'
     dotnet test "$raiz\tests\Switch2Presence.Tests" -c Release -nologo -v q
@@ -43,7 +44,7 @@ dotnet publish "$raiz\src\Switch2Presence.Diagnostics" @comunes -o "$dist\diagno
 if ($LASTEXITCODE) { throw 'Falló la compilación del diagnóstico.' }
 Copy-Item "$dist\diagnostico\Diagnostico.*" $app
 Remove-Item "$dist\diagnostico" -Recurse -Force
-Copy-Item "$raiz\docs\GUIA.md" $app
+Copy-Item "$raiz\docs\GUIA.md", "$raiz\THIRD-PARTY.md", "$raiz\android\app\src\main\assets\avisos-discord-sdk.txt" $app
 
 Write-Host 'Creando el instalador...'
 & $iscc /Qp "/DVersion=$Version" "/DOrigen=$app" "$raiz\installer\LinkPulse.iss"

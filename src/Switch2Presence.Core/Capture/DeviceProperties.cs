@@ -12,6 +12,7 @@ internal static partial class DeviceProperties
     private static DevPropKey _instanceId = new("78c34fc8-104a-4aca-9ea4-524d52996e57", 256);
     private static DevPropKey _busDescription = new("540b947e-8b40-45bc-a8a2-6a0b894cbda2", 4);
     private static DevPropKey _manufacturer = new("a45c254e-df1c-4efd-8020-67d146a850e0", 13);
+    private static DevPropKey _container = new("8c7ed206-3f8a-4827-b3ab-ae9e1faefc6c", 2);
     private static DevPropKey _class = new("a45c254e-df1c-4efd-8020-67d146a850e0", 9);
 
     [LibraryImport("cfgmgr32.dll", StringMarshalling = StringMarshalling.Utf16)]
@@ -47,6 +48,19 @@ internal static partial class DeviceProperties
                 audio |= string.Equals(Get(child, ref _class), "MEDIA", StringComparison.OrdinalIgnoreCase);
         }
         return new(id, manufacturer, model, audio);
+    }
+
+    /// <summary>Identificador del aparato físico: lo comparten su vídeo y su sonido.</summary>
+    public static Guid Container(string interfacePath)
+    {
+        uint size = 0;
+        CM_Get_Device_Interface_PropertyW(interfacePath, ref _instanceId, out _, null, ref size, 0);
+        if (size == 0) return Guid.Empty;
+        var buffer = new byte[size];
+        if (CM_Get_Device_Interface_PropertyW(interfacePath, ref _instanceId, out _, buffer, ref size, 0) != 0 || CM_Locate_DevNodeW(out var node, Decode(buffer), 0) != 0) return Guid.Empty;
+        size = 16;
+        buffer = new byte[16];
+        return CM_Get_DevNode_PropertyW(node, ref _container, out _, buffer, ref size, 0) == 0 && size == 16 ? new Guid(buffer) : Guid.Empty;
     }
 
     private static string? Get(uint node, ref DevPropKey key)

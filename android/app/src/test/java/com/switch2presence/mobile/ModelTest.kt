@@ -48,6 +48,64 @@ class ModelTest {
         assertEquals(good, good.sane())
     }
 
+    @Test fun `el resumen reparte el tiempo por días y por juego`() {
+        val zone = java.time.ZoneOffset.UTC; val today = java.time.LocalDate.of(2026, 12, 24)
+        fun s(game: String, ago: Long, minutes: Long) = today.minusDays(ago).atStartOfDay().plusHours(23).toEpochSecond(zone).let { Session("$game$ago$minutes", g(game), it, it + minutes * 60, minutes * 60) }
+        val h = summarize(listOf(s("a", 0, 30), s("a", 0, 15), s("b", 6, 60), s("a", 7, 500), s("b", -1, 5)), today, zone)
+        assertEquals(listOf(500L, 0, 0, 0, 0, 0, 45), h.days.map { it / 60 }) // 60 y los 440 minutos que siguieron tras medianoche.
+        assertEquals(listOf("a" to 545L, "b" to 65L), h.top.map { it.game.title to it.seconds / 60 })
+        assertEquals(Triple(610L, 5, 2), Triple(h.total / 60, h.count, h.games))
+        assertEquals(7, summarize(emptyList(), today, zone).days.size)
+    }
+
+    @Test fun `una partida olvidada se reconoce y el límite se puede quitar`() {
+        val h = 3_600_000L
+        assertTrue(forgotten(4 * h, 0, 4)); assertFalse(forgotten(4 * h - 1, 0, 4))
+        assertFalse(forgotten(6 * h, 3 * h, 4)); assertFalse(forgotten(900 * h, 0, 0))
+    }
+
+    @Test fun `reconoce una versión nueva`() {
+        for (yes in listOf("v1.8.1", "1.10.0", "2.0.0")) assertTrue(yes, isNewer(yes, "1.8.0"))
+        for (no in listOf("1.8.0", "v1.6.1", "beta", "", null, "1.9")) assertFalse(isNewer(no, "1.8.0"))
+    }
+
+    @Test fun `las partidas de un PC antiguo, sin identificador, no comparten clave ni se pueden borrar`() {
+        val old = List(3) { Session("", g("A"), 100, 100, 60) }
+        assertEquals(3, old.mapIndexed { i, s -> s.key(i) }.toSet().size)
+        assertFalse(old[0].removable)
+        val known = listOf(old[0].copy(pcId = 7), old[0].copy(uid = "x"))
+        assertEquals(listOf<Any>(7L, "x"), known.mapIndexed { i, s -> s.key(i) })
+        assertTrue(known.all { it.removable })
+    }
+
+    @Test fun `el detalle reúne modo, jugadores, mensaje y código de amigo`() {
+        assertEquals("Modo portátil", Detail().text())
+        assertEquals("Modo dock", Detail(docked = true).text())
+        assertEquals("Modo portátil", Detail(ConsoleMode.Handheld, docked = true).text())
+        assertEquals(null, Detail(ConsoleMode.Hidden).text())
+        assertEquals("Modo dock, 2 jugadores, Rey final, SW-1", Detail(ConsoleMode.Dock, 2, "Rey final").text("SW-1"))
+        assertEquals(Detail(ConsoleMode.Dock, 1, "a b"), Detail(ConsoleMode.Dock, 0, "  a \n b ").clean())
+        assertEquals(60, Detail(note = "x".repeat(90)).clean().note.length)
+        for (ok in listOf("SW-1234-5678-9012", "123456789012", "sw 1234 5678 9012")) assertEquals("SW-1234-5678-9012", friendCode(ok))
+        assertEquals("", friendCode(" - "))
+        for (no in listOf("1234", "XX-1234-5678-9012", "hola")) assertEquals(null, friendCode(no))
+    }
+
+    @Test fun `una partida que pasa de medianoche se reparte entre los días`() {
+        val zone = java.time.ZoneId.of("America/Lima"); val today = java.time.LocalDate.of(2026, 12, 26)
+        val start = today.minusDays(2).atTime(9, 0).atZone(zone).toEpochSecond()
+        val g = g("Zelda")
+        val d = summarize(listOf(Session("a", g, start, start + 47 * 3600, 47 * 3600L), Session("", g, start, start, 0)), today, zone).days
+        assertEquals(listOf(0L, 0L, 0L, 0L, 15 * 3600L, 24 * 3600L, 8 * 3600L), d)
+        // Con pausas, el tiempo jugado se reparte en proporción.
+        assertEquals(1800L, summarize(listOf(Session("b", g, today.atStartOfDay(zone).toEpochSecond() - 3600, today.atStartOfDay(zone).toEpochSecond() + 3600, 3600)), today, zone).days.last())
+    }
+
+    @Test fun `el tiempo se lee de un vistazo`() {
+        assertEquals(listOf("30 s", "45 min", "1 h", "1,5 h", "2 h", "26 h"), listOf(30L, 2700, 3590, 5400, 7200, 93600).map(::brief))
+        assertEquals("2 h", duration(7_200))
+    }
+
     @Test fun `el nombre del móvil no repite la marca`() {
         assertEquals("Google Pixel 9", deviceName("Google", "Pixel 9"))
         assertEquals("Samsung SM-S926B", deviceName("samsung", "SM-S926B"))

@@ -1,0 +1,353 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Switch2Presence.Core.Capture;
+using Switch2Presence.Core.Infrastructure;
+
+namespace Switch2Presence.Core.Viewer;
+
+public enum ViewerState { Closed, Opening, Open, Failed }
+
+/// <summary>Medidas de la aplicación. No incluyen lo que tarden la capturadora, el monitor ni los auriculares.</summary>
+/// <param name="Timed">El retraso de la imagen cuenta desde que la capturadora la entregó, descompresión incluida.</param>
+public readonly record struct ViewerStats(double Fps, double VideoMs, double VideoWorstMs, double AudioMs, long Skipped, int AudioCuts, bool Timed);
+
+/// <summary>
+/// Muestra y hace sonar la consola dentro de LinkPulse. La imagen y el sonido van directos a la pantalla y a los altavoces:
+/// no se guardan, no se analizan y no salen del equipo.
+/// </summary>
+public sealed class ConsoleViewer : IAsyncDisposable
+{
+    private readonly SettingsStore _settings;
+    private readonly CaptureMonitor _monitor;
+    private readonly SemaphoreSlim _gate = new(1);
+    private readonly Timer _timer;
+    private nint _window;
+    private bool _wanted;
+    private IDisposable? _hold;
+    private VideoStream? _stream;
+    private VideoWindow? _video;
+    private AudioLink? _audio;
+    private long _lastShown, _lastTime, _audioRetry, _reopenAt, _openedAt;
+    private double _fps;
+    /// <summary>La tarjeta gráfica no pudo con el vídeo de esta capturadora: se usa el procesador hasta cerrar LinkPulse.</summary>
+    private bool _software;
+    private bool _stallTried;
+    /// <summary>Puntos por segundo que aguanta este equipo. Se aprende si no da abasto y solo cuenta al elegir el formato solo.</summary>
+    private double _limit = double.MaxValue;
+    private LoadGuard _load = new();
+    private int _audioLogged;
+    /// <summary>ERROR_GEN_FAILURE. Muchos controladores lo dan cuando otro programa ya usa la capturadora.</summary>
+    private const int NotAnswering = unchecked((int)0x8007001F);
+
+    internal Func<string, string?, bool, double, VideoStream> OpenVideo { get; set; } = VideoStream.Open;
+    internal Func<IReadOnlyList<CaptureDevice>> Enumerate { get; set; } = CaptureEnumerator.Enumerate;
+
+    /// <summary>Usa un vídeo en lugar de la capturadora, para medir un equipo que no la tiene conectada.</summary>
+    public void UseFile(string file) => (OpenVideo, Enumerate) = ((_, _, hardware, _) => VideoStream.OpenFile(file, hardware), () => [new("", "Vídeo de prueba", null, null, null, null, null, 100, [])]);
+
+    /// <summary>Tarjetas gráficas de este equipo. La primera es la que dibuja la consola.</summary>
+    public static IReadOnlyList<string> Graphics()
+    {
+        var names = new List<string>();
+        using var factory = Vortice.DXGI.DXGI.CreateDXGIFactory1<Vortice.DXGI.IDXGIFactory1>();
+        for (uint i = 0; factory.EnumAdapters1(i, out var adapter).Success; i++)
+            using (adapter) if ((adapter.Description1.Flags & Vortice.DXGI.AdapterFlags.Software) == 0) names.Add(adapter.Description1.Description);
+        return names;
+    }
+
+    public ConsoleViewer(SettingsStore settings, CaptureMonitor monitor)
+    {
+        (_settings, _monitor) = (settings, monitor);
+        _timer = new Timer(_ => _ = TickAsync());
+    }
+
+    public ViewerState State { get; private set; }
+    /// <summary>Por qué no se ve la consola, con lo que hay que hacer.</summary>
+    public string? Problem { get; private set; }
+    /// <summary>Por qué no se oye, aunque se vea.</summary>
+    public string? AudioProblem { get; private set; }
+    public CaptureDevice? Device { get; private set; }
+    public VideoFormat? Format => _stream?.Format;
+    public IReadOnlyList<VideoFormat> Formats { get; private set; } = [];
+    /// <summary>Lo que hay conectado ahora, sin abrirlo.</summary>
+    public IReadOnlyList<CaptureDevice> Devices() => Enumerate();
+    /// <summary>Cómo llega la imagen y quién la descomprime, para diagnosticar colores y rendimiento.</summary>
+    public string? Detail => _stream is { } s ? $"{s.Info.Layout} {s.Info.CropWidth}x{s.Info.CropHeight}, niveles {(s.Info.FullRange ? "completos" : "limitados")}, {(s.Info.Bt709 ? "BT.709" : "BT.601")}, {(s.Format is { Name: not "MJPEG" } ? "sin comprimir" : s.Hardware ? "descomprime la gráfica" : "descomprime el procesador")}" : null;
+    public string? AudioDetail => _audio?.Path;
+    public string? OutputName => _audio?.OutputName;
+    public bool OutputIsBluetooth => _audio?.Bluetooth == true;
+    /// <summary>Se bajó la calidad porque el equipo no podía con la máxima.</summary>
+    public bool Reduced => _limit < double.MaxValue && ViewerFormats.Automatic(_settings.Current.ViewerFormat);
+    /// <summary>Hay imagen de la capturadora ahora mismo.</summary>
+    public bool Receiving => _stream is { } s && s.Received > 0 && Stopwatch.GetElapsedTime(s.LastArrival) < TimeSpan.FromSeconds(2);
+    /// <summary>Puede llegar desde cualquier hilo.</summary>
+    public event Action? Changed;
+
+    public ViewerStats Stats
+    {
+        get { var d = _video?.Delay ?? default; return new(_fps, d.Median, d.Worst, _audio?.LatencyMs ?? 0, _stream?.Skipped ?? 0, _audio?.Underruns ?? 0, _stream?.Timed ?? false); }
+    }
+
+    /// <summary>Empieza a mostrar la consola en una ventana de Windows.</summary>
+    public async Task OpenAsync(nint window)
+    {
+        await _gate.WaitAsync();
+        try { (_window, _wanted, _stallTried, _limit) = (window, true, false, double.MaxValue); await StartAsync(); }
+        finally { _gate.Release(); }
+    }
+
+    public async Task CloseAsync()
+    {
+        await _gate.WaitAsync();
+        try { _wanted = false; await StopAsync(); Set(ViewerState.Closed, null); }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Se eligió otra capturadora u otro formato.</summary>
+    public async Task RestartAsync()
+    {
+        await _gate.WaitAsync();
+        try { if (_wanted) { await StopAsync(); _limit = double.MaxValue; await StartAsync(); } } // Pudo ser algo pasajero: se vuelve a probar el máximo.
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Se eligió otra entrada o salida de sonido.</summary>
+    public async Task RestartAudioAsync()
+    {
+        await _gate.WaitAsync();
+        try { if (State == ViewerState.Open) { AudioProblem = null; await Task.Run(StartAudio); } }
+        finally { _gate.Release(); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Aplica imagen y volumen al momento, sin cortar nada.</summary>
+    public void Apply()
+    {
+        var s = _settings.Current;
+        _video?.Set(s.ViewerPicture, s.ViewerRange, s.ViewerMatrix);
+        if (_audio is { } a) (a.Volume, a.DelayMs) = (Gain(s), s.ViewerAudioDelay);
+    }
+
+    public void Redraw() => _video?.Redraw();
+
+    /// <summary>El oído percibe el volumen de forma no lineal; con el cuadrado, la mitad del mando suena a la mitad.</summary>
+    private static float Gain(AppSettings s) => s.ViewerMuted ? 0 : MathF.Pow(s.ViewerVolume / 100f, 2);
+
+    /// <param name="quiet">Reintento automático: no cambia el mensaje en pantalla hasta saber si funcionó.</param>
+    private async Task StartAsync(bool quiet = false)
+    {
+        if (State == ViewerState.Open) return;
+        if (!quiet) Set(ViewerState.Opening, null);
+        try
+        {
+            var s = _settings.Current;
+            var devices = await Task.Run(Enumerate);
+            var before = Device?.Path;
+            Device = CaptureEnumerator.Choose(devices, s.CaptureDevicePath);
+            // Lo aprendido de un dispositivo no vale para otro: una cámara lenta no debe limitar a la capturadora.
+            if (Device is not null && Device.Path != before) (_software, _stallTried, _limit) = (false, false, double.MaxValue);
+            if (Device is null)
+            {
+                _reopenAt = Environment.TickCount64 + 3000;
+                Set(ViewerState.Failed, devices.Count == 0 ? "No se encuentra ninguna capturadora. Conéctala por USB y se abrirá sola."
+                    : "No se reconoce cuál es tu capturadora. Conéctala por USB o, si ya lo está, elígela arriba, en «Dispositivo».");
+                _timer.Change(1000, 1000);
+                return;
+            }
+            // La vigilancia deja de abrir la capturadora mientras se está viendo.
+            _hold = await _monitor.HoldAsync(() => Receiving);
+            PowerUse.KeepFast(true);
+            var device = Device;
+            await Task.Run(() =>
+            {
+                try { _stream = OpenVideo(device.Path, s.ViewerFormat, !_software, _limit); }
+                catch (Exception ex) when (!_software && SignalProbe.FromHResult(ex.HResult).Outcome == ProbeOutcome.Error && ex is not UnauthorizedAccessException && ex.HResult != NotAnswering)
+                {
+                    Log.Warn("La tarjeta gráfica no descomprime este vídeo; se usa el procesador: " + ex.Message);
+                    _software = true;
+                    _stream = OpenVideo(device.Path, s.ViewerFormat, false, _limit);
+                }
+                Formats = ViewerFormats.List(_stream.Formats);
+                _video = new VideoWindow(_window, _stream, s.ViewerPicture, s.ViewerRange, s.ViewerMatrix);
+                StartAudio();
+            });
+            _load = new();
+            (_lastShown, _lastTime, _openedAt) = (0, Stopwatch.GetTimestamp(), Environment.TickCount64);
+            Log.Info($"Consola abierta: {device.DisplayName}, {Format}");
+            Set(ViewerState.Open, null);
+        }
+        catch (Exception ex)
+        {
+            if (!quiet) Log.Warn($"No se pudo ver la consola: {ex.Message}");
+            await StopAsync();
+            Fail(ex.HResult, ex);
+        }
+        _timer.Change(1000, 1000);
+    }
+
+    private void Fail(int hr, Exception? ex)
+    {
+        _timer.Change(1000, 1000); // Al cerrar se para; sin él, nadie volvería a abrirla.
+        var outcome = SignalProbe.FromHResult(hr).Outcome;
+        if (hr == NotAnswering)
+        {
+            _reopenAt = Environment.TickCount64 + 3000;
+            Set(ViewerState.Failed, "La capturadora no responde. Cierra OBS o cualquier programa que la use y se abrirá sola. Si sigue igual, desconéctala y vuelve a conectarla.");
+            return;
+        }
+        _reopenAt = outcome is ProbeOutcome.Missing or ProbeOutcome.InUse ? Environment.TickCount64 + 3000 : 0;
+        Set(ViewerState.Failed, outcome switch
+        {
+            ProbeOutcome.InUse => "Otro programa está usando la capturadora. Cierra OBS o el que la tenga abierta y se abrirá sola.",
+            ProbeOutcome.Missing => "La capturadora se desconectó. Vuelve a conectarla y se abrirá sola.",
+            _ => ex is NotSupportedException ? ex.Message : SignalProbe.Explain(hr)
+        });
+    }
+
+    private void StartAudio()
+    {
+        _audio?.Dispose();
+        _audio = null; // El aviso anterior se mantiene hasta que suene: borrarlo en cada reintento lo haría parpadear.
+        var s = _settings.Current;
+        try
+        {
+            // Nunca se usa un micrófono por su cuenta: o es el sonido de la capturadora o el que elija el usuario.
+            var inputs = AudioDevices.Inputs();
+            var own = AudioDevices.ForCard(Device!.Path) ?? (Device.IsCaptureCard ? AudioDevices.ByName(Device.Name, inputs) : null);
+            var input = s.ViewerInput.Length > 0 ? inputs.FirstOrDefault(i => i.Id == s.ViewerInput) : own;
+            if (input is null) { AudioProblem = "No se reconoce la entrada de sonido de la capturadora. Elígela en «Entrada»."; return; }
+            var output = s.ViewerOutput.Length > 0 && AudioDevices.Outputs().Any(o => o.Id == s.ViewerOutput) ? s.ViewerOutput : null;
+            _audio = new AudioLink(input.Id, output, Gain(s), paired: input.Id == own?.Id && AudioDevices.PairsStereo(Device.Vid, Device.Pid), own: input.Id == own?.Id) { DelayMs = s.ViewerAudioDelay };
+        }
+        catch (Exception ex) { AudioFailed(ex); }
+    }
+
+    private void AudioFailed(Exception ex)
+    {
+        AudioProblem = Explain(ex);
+        if (_audioLogged != ex.HResult) Log.Warn($"Sonido de la consola: {ex.Message}"); // Se reintenta cada poco: basta con anotarlo una vez.
+        _audioLogged = ex.HResult;
+    }
+
+    private static string Explain(Exception ex) => ex.HResult switch
+    {
+        unchecked((int)0x80070005) => "Windows bloquea el sonido de la capturadora. Actívalo en Configuración > Privacidad y seguridad > Micrófono, incluido el acceso de aplicaciones de escritorio.",
+        unchecked((int)0x8889000A) => "Otro programa usa en exclusiva la entrada o la salida de audio. Ciérralo o elige otra.",
+        unchecked((int)0x88890004) => "El equipo de audio se desconectó.",
+        unchecked((int)0x80070490) => "No hay ninguna salida de audio conectada.",
+        _ => $"No se pudo abrir el sonido (0x{ex.HResult:X8})."
+    };
+
+    private async Task TickAsync()
+    {
+        if (!await _gate.WaitAsync(0)) return;
+        try
+        {
+            if (!_wanted) return;
+            if (State == ViewerState.Failed)
+            {
+                if (_reopenAt == 0 || Environment.TickCount64 < _reopenAt) return;
+                _reopenAt = Environment.TickCount64 + 3000;
+                if (await Task.Run(() => CaptureEnumerator.Choose(Enumerate(), _settings.Current.CaptureDevicePath)) is not null) await StartAsync(quiet: true);
+                return;
+            }
+            if (_stream is not { } stream || _video is not { } video) return;
+            var (shown, now) = (stream.Received, Stopwatch.GetTimestamp());
+            _fps = (shown - _lastShown) / Stopwatch.GetElapsedTime(_lastTime, now).TotalSeconds;
+            (_lastShown, _lastTime) = (shown, now);
+            if (Receiving) _stallTried = false;
+            var silent = Stopwatch.GetElapsedTime(stream.Received > 0 ? stream.LastArrival : stream.Opened).TotalSeconds;
+            // Descomprimir con la tarjeta gráfica falla en algún equipo o capturadora: se repite con el procesador.
+            if (stream.Hardware && !_software && !_stallTried && Format?.Name == "MJPEG" && stream.Failure != NotAnswering && (stream.Failure != 0 && SignalProbe.FromHResult(stream.Failure).Outcome == ProbeOutcome.Error || stream.Received == 0 && silent > 4))
+            {
+                Log.Warn($"Sin imagen con la tarjeta gráfica (0x{stream.Failure:X8}); se prueba con el procesador.");
+                _software = true;
+                await StopAsync();
+                await StartAsync();
+                return;
+            }
+            if (stream.Failure == 0 && silent > 6 && !_stallTried)
+            {
+                // Al desenchufarla o volver de una suspensión, algunas dejan de enviar imagen sin avisar. Se reabre una sola vez.
+                _stallTried = true;
+                if (stream.Received == 0) _software = false; // Con la consola apagada tampoco llega nada: la gráfica no tenía la culpa.
+                await StopAsync();
+                await StartAsync();
+                return;
+            }
+            if (stream.Failure != 0 || video.Error is not null)
+            {
+                var (hr, error) = (stream.Failure != 0 ? stream.Failure : video.Error!.HResult, video.Error);
+                Log.Warn($"La consola dejó de verse: 0x{hr:X8} {error?.Message}");
+                await StopAsync();
+                Fail(hr, null);
+                // Un reinicio del controlador gráfico se resuelve abriendo de nuevo, pero sin insistir si vuelve a fallar.
+                if (error is not null && Environment.TickCount64 - _openedAt > 10000) _reopenAt = Environment.TickCount64;
+                return;
+            }
+            if (Overloaded(stream, video) && Format is { } heavy)
+            {
+                // Más vale un poco menos de calidad que una imagen a tirones o con retraso.
+                _limit = ViewerFormats.Load(heavy) * 0.99;
+                Log.Warn($"Este equipo no da abasto con {heavy}; se baja la calidad.");
+                await StopAsync();
+                await StartAsync(quiet: true);
+                return;
+            }
+            await CheckAudioAsync();
+            Changed?.Invoke();
+        }
+        catch (Exception ex) { Log.Error("Visor", ex); }
+        finally { _gate.Release(); }
+    }
+
+    private bool Overloaded(VideoStream stream, VideoWindow video)
+    {
+        if (!_load.Step(stream.Skipped, video.Shown, stream.Timed ? video.Delay.Median : 0) || !ViewerFormats.Automatic(_settings.Current.ViewerFormat) || Format is not { } now) return false;
+        return Formats.Any(f => f.Name != "P010" && f.Fps >= 49 && ViewerFormats.Load(f) < ViewerFormats.Load(now) * 0.99);
+    }
+
+    /// <summary>Sigue a la salida predeterminada de Windows y se recupera si se desconecta un equipo de audio.</summary>
+    private async Task CheckAudioAsync()
+    {
+        if (_audio is null || _audio.Error is not null)
+        {
+            // Incluye el caso de que Windows tarde más en reconocer el sonido de la capturadora que su imagen.
+            if (_audio?.Error is { } error) AudioFailed(error);
+            if (Environment.TickCount64 < _audioRetry) return;
+            _audioRetry = Environment.TickCount64 + 3000;
+            await Task.Run(StartAudio);
+        }
+        else if (_audio is { Running: true, OutputId: { } current })
+        {
+            (AudioProblem, _audioLogged) = (null, 0);
+            var wanted = _settings.Current.ViewerOutput;
+            var target = await Task.Run(() => wanted.Length > 0 && AudioDevices.Outputs().Any(o => o.Id == wanted) ? wanted : AudioDevices.DefaultOutput());
+            if (target is not null && target != current) await Task.Run(StartAudio);
+        }
+    }
+
+    private async Task StopAsync()
+    {
+        _timer.Change(Timeout.Infinite, Timeout.Infinite);
+        var (audio, video, stream) = (_audio, _video, _stream);
+        (_audio, _video, _stream, _fps, AudioProblem) = (null, null, null, 0, null);
+        if (State == ViewerState.Open) State = ViewerState.Closed;
+        await Task.Run(() => { audio?.Dispose(); video?.Dispose(); stream?.Dispose(); });
+        if (_hold is not null) PowerUse.KeepFast(false);
+        _hold?.Dispose();
+        _hold = null;
+    }
+
+    private void Set(ViewerState state, string? problem)
+    {
+        (State, Problem) = (state, problem);
+        Changed?.Invoke();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await CloseAsync();
+        await _timer.DisposeAsync();
+    }
+}

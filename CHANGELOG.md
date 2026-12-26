@@ -1,5 +1,109 @@
 # Changelog
 
+## 1.10.7
+
+- **Steadier at 1440p 120 Hz and in compressed modes** in the experimental Console page: Windows no longer slows LinkPulse down to save power while you are watching. No system setting is changed.
+- If your computer cannot keep up with the resolution you chose, LinkPulse now says so and tells you what to do (plug in the charger, turn off battery saver).
+- The console diagnostic also reports the power source and the Windows power mode, and how much of the processor each mode uses.
+
+## 1.10.6
+
+- Fixed in the experimental Console page: sound could be lost after changing the resolution or reopening the page, because LinkPulse had not fully released the capture card's sound.
+- Fixed: if the capture card was unplugged while you were watching, the console did not come back when you plugged it in again.
+- Fixed: a brief slowdown could leave lower quality or a longer sound delay until you restarted LinkPulse. Both now recover.
+- A microphone you choose as the sound input is never reserved, so Discord can still use it.
+- Fixed: after trying a compressed mode, the automatic choice could stay at 1080p 60 Hz.
+
+## 1.10.5
+
+- **Less sound delay** in the experimental Console page: smaller buffers, and the capture card's sound is opened in exclusive mode when the card allows it. If your computer cannot keep up, the margin grows back on its own.
+- **Less picture delay at 60 Hz:** it now prefers the video format that takes less time to cross USB.
+- Fixed in the experimental Console page: with some capture cards, 1.10.4 could show 1080p when 4K or 1440p was selected. LinkPulse now checks the mode Windows really set.
+
+## 1.10.4
+
+Console page (experimental):
+
+- **Full screen no longer has anything on top of the game.** The bar now sits at the top, appears only when you move the pointer there, and leaves after two seconds. Before, it could stay on screen for good.
+- Shorter resolution list: Switch 2 modes first, and the rest under "Ver todos los formatos".
+- 1440p at 120 Hz can now be chosen on cards that offer 144 Hz instead of 120.
+- LinkPulse tells you if your card delivers fewer frames than it promised.
+
+## 1.10.3
+
+Console page (experimental):
+
+- **Choose the device on the page itself.** Every connected capture card and camera is listed, and cameras are labelled. "Buscar la capturadora" goes back to finding the card on its own.
+- **Clearer resolution list, now at the top.** It shows every mode Switch 2 can output from the dock (4K 60 Hz, 1440p and 1080p at 120 or 60 Hz, 720p) and greys out the ones your capture card does not offer.
+- Sound: the automatic choices are now labelled as such, so they do not look like one more device.
+- LinkPulse warns you if it is showing a camera instead of your capture card.
+- Fixed: quality limits learned from one device were kept after switching to another.
+
+## 1.10.2
+
+Console page (experimental):
+
+- **Up to 120 Hz or 4K.** It now picks the most your capture card offers, instead of stopping at 1080p and 60 Hz. Choose between smoother and more detailed. It steps down only if your computer cannot keep up, and tells you.
+- HDR (P010) formats can be chosen and are adapted to a normal display.
+- `Diagnostico.exe consola` measures picture and sound with your real capture card and writes a report.
+
+## 1.10.1
+
+Mostly improvements to the experimental Console page:
+
+- **Smoother and much lighter.** Compressed video is now decoded by the graphics card, and by the processor only if that fails. On the test laptop, 1080p at 60 Hz went from 52-60 to a steady 59-60 frames per second, with a fraction of the processor use.
+- Fixed: changing the resolution stopped the picture.
+- Fixed: there was no sound if Windows took longer to recognize the card's sound than its picture.
+- If another program is using the card, the console now opens on its own when you close it. It also recovers when the card stops sending pictures without notice.
+- Sound: Windows no longer applies microphone effects such as noise suppression, the volume changes without clicks, and the delay returns to its minimum after an interruption.
+- Moving a game between the phone and the PC keeps its timer running instead of starting over. The history still counts each part once.
+- Works with capture cards that only offer UYVY, I420 or YV12 pictures.
+- Sharper picture when it is enlarged, for example full screen on a 1440p or 4K monitor.
+- New setting to delay the sound, for cards whose sound arrives before the picture.
+- Low-cost cards with a MacroSilicon MS2109 or MS210x chip announce their stereo sound as mono; it is now put back together. Not tried with a real one yet.
+- Finds the sound of internal (PCIe) capture cards, and keeps trying when a card does not answer because another program has it.
+- New color standard setting, and cleaner fine lines in a small window.
+
+## 1.10.0
+
+- **Watch and hear your console in LinkPulse (experimental, Windows).** The new Console page shows your capture card with its sound, so you can play without opening OBS. Full screen with F11 or a double click.
+- Picture controls: brightness, contrast, saturation, gamma, hue and sharpness, with four ready-made looks.
+- Choose which speakers or headphones the console plays through, with its own volume. The page shows how much delay LinkPulse adds and warns you when Bluetooth adds more.
+- The picture and sound are not recorded, analyzed or sent anywhere.
+
+## 1.9.0
+
+- **Docked or handheld, on your profile.** Automatic by default: docked when the capture card receives the console, handheld when it does not or when you start the game from the phone. You can also pick it yourself, or hide it.
+- **Players and a message**, such as "2 jugadores, Rey final", from Windows or Android, without restarting the timer.
+- Optional, in the settings: your Nintendo friend code, hiding the time played, and a button on your profile that links to LinkPulse.
+- Fixed: in the weekly chart, a session that runs past midnight is now split between the days it lasted.
+- Fixed: on Android, opening History closed the app when the paired PC was still on a version older than 1.8.
+- Windows and Android tell a closed Discord apart from one that is open but not answering, and say what to do.
+- Fixed: the weekly chart could keep yesterday's day names after midnight, and the time played on the home page did not change when a session was deleted from the phone.
+
+## 1.8.0
+
+- **Clearer history** on Windows and Android: a chart of the last seven days, readable times and total time per game. On Android you can also play a game again or delete a session, including those stored on a paired PC.
+- **Forgotten sessions stop on their own** after 12 hours in a row, with a notice. You can change the limit or turn it off.
+- **New version notice.** LinkPulse asks GitHub once a day whether there is a newer release. It never installs anything, and you can turn it off.
+- Windows: favorites on the home page, recent games in the tray menu, and shortcuts (Ctrl+1 to Ctrl+4, Ctrl+F).
+- Android: a Quick Settings button to stop the game or go back to the last one.
+- Each game shows how long you have played it.
+
+## 1.7.1
+
+- Confirmation before deleting a session or a custom game, unpairing a phone or forgetting a PC, in dialogs that follow the chosen theme.
+- Android: while playing, the game and its buttons come first. History shows local sessions right away, and dates and numbers are always in Spanish.
+- Android: switching games quickly reuses the connection to Discord, and stopping removes the game from your profile right away.
+- Settings link to the latest release.
+- Fixed: an unreadable reply from Discord could close the Android app; an unexpected error could stop the Windows app from reconnecting; some elements flickered when the sign-in window opened.
+
+## 1.7.0
+
+- **Show your game without opening Discord.** Connect your Discord account once, from Windows or Android, and LinkPulse publishes on its own. You sign in on Discord's official page, inside LinkPulse; it never sees your password. This is optional: without it, everything works as before.
+- LinkPulse connects to your account only while a game is active.
+- You can disconnect at any time, which also asks Discord to cancel the permission.
+
 ## 1.6.1
 
 First public release.

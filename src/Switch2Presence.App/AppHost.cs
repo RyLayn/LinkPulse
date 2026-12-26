@@ -8,6 +8,7 @@ using Switch2Presence.Core.Infrastructure;
 using Switch2Presence.Core.Library;
 using Switch2Presence.Core.Remote;
 using Switch2Presence.Core.Sessions;
+using Switch2Presence.Core.Viewer;
 
 namespace Switch2Presence.App;
 
@@ -19,7 +20,7 @@ public sealed class AppHost : IAsyncDisposable
         Timeout = TimeSpan.FromMinutes(3), DefaultRequestVersion = HttpVersion.Version20, DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
     };
     private readonly CancellationTokenSource _stop = new();
-    private (TitleMode, string, string) _presenceSettings;
+    private (TitleMode, string, string, bool, string, bool) _presenceSettings;
     private (bool, int, int) _captureSettings;
 
     /// <summary>Lectura de la biblioteca, en paralelo con la creación de la ventana.</summary>
@@ -31,10 +32,16 @@ public sealed class AppHost : IAsyncDisposable
     public HistoryRepository History { get; }
     public CoverCache Covers { get; }
     public NintendoCatalog Catalog { get; }
+    public DiscordAccount Account { get; }
     public DiscordPresenceService Discord { get; }
     public ActivityController Activity { get; }
     public CaptureMonitor Capture { get; }
+    public ConsoleViewer Viewer { get; }
     public RemoteServer Remote { get; }
+    /// <summary>Hay una versión nueva publicada, o se dejó de avisar de ella.</summary>
+    public event Action? UpdateChanged;
+    /// <summary>Versión publicada más reciente que esta, o null.</summary>
+    public string? NewVersion => UpdateCheck.IsNewer(Settings.Current.LatestVersion, typeof(AppHost).Assembly.GetName().Version) ? Settings.Current.LatestVersion : null;
 
     public AppHost()
     {
@@ -49,10 +56,13 @@ public sealed class AppHost : IAsyncDisposable
         _loading = Task.Run(() => Library.Load(AppPaths.SeedCatalog));
         Covers = new CoverCache(_http, Paths.Covers);
         Catalog = new NintendoCatalog(_http);
-        Discord = new DiscordPresenceService(Settings);
+        Account = new DiscordAccount(_http, Paths.DiscordAccount);
+        Discord = new DiscordPresenceService(Settings, account: Account, social: SocialClient.Included ? id => new SocialClient(id) : null);
         Activity = new ActivityController(Settings, History, Discord.Set, Covers);
         Capture = new CaptureMonitor(Settings);
+        Viewer = new ConsoleViewer(Settings, Capture);
         Capture.Transition += Activity.OnSignal;
+        Capture.Changed += () => Activity.OnCapture(Capture.State, Capture.Mode == OperatingMode.WithCard);
         Remote = new RemoteServer(Settings, Activity, Library, History, Discord, Capture, Paths.RemoteIdentity);
         Library.Changed += () => Activity.Refresh(Library);
         (_presenceSettings, _captureSettings) = (PresenceKey(), CaptureKey());
@@ -87,6 +97,15 @@ public sealed class AppHost : IAsyncDisposable
         return result;
     }
 
+    public async Task CheckUpdateAsync()
+    {
+        var latest = await UpdateCheck.LatestAsync(_http, _stop.Token);
+        Settings.Update(s => (s.LatestVersion, s.LastUpdateCheckUtc) = (latest, DateTime.UtcNow));
+        UpdateChanged?.Invoke();
+    }
+
+    public void DismissUpdate() { Settings.Update(s => s.DismissedVersion = s.LatestVersion); UpdateChanged?.Invoke(); }
+
     private async Task MaintenanceAsync()
     {
         try
@@ -101,6 +120,11 @@ public sealed class AppHost : IAsyncDisposable
                     if (Settings.Current.AutoUpdateCatalog && DateTime.UtcNow - (Settings.Current.LastCatalogUpdateUtc ?? DateTime.MinValue) > TimeSpan.FromHours(12)) await UpdateCatalogAsync(null, _stop.Token);
                 }
                 catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Catálogo sin actualizar: " + ex.Message); }
+                try
+                {
+                    if (Settings.Current.CheckUpdates && DateTime.UtcNow - (Settings.Current.LastUpdateCheckUtc ?? DateTime.MinValue) > TimeSpan.FromHours(24)) await CheckUpdateAsync();
+                }
+                catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Versión nueva sin comprobar: " + ex.Message); }
                 await Task.Delay(TimeSpan.FromHours(1), _stop.Token);
             }
         }
@@ -114,7 +138,7 @@ public sealed class AppHost : IAsyncDisposable
         if (CaptureKey() is var c && c != _captureSettings) { _captureSettings = c; Capture.CheckNow(); }
     }
 
-    private (TitleMode, string, string) PresenceKey() => (Settings.Current.TitleMode, Settings.Current.PlatformText, Settings.Current.SmallImage);
+    private (TitleMode, string, string, bool, string, bool) PresenceKey() => (Settings.Current.TitleMode, Settings.Current.PlatformText, Settings.Current.SmallImage, Settings.Current.ShowTime, Settings.Current.FriendCode, Settings.Current.LinkButton);
     private (bool, int, int) CaptureKey() => (Settings.Current.CaptureEnabled, Settings.Current.ProbeIntervalSeconds, Settings.Current.SignalLostDelaySeconds);
 
     public async ValueTask DisposeAsync()
@@ -122,6 +146,7 @@ public sealed class AppHost : IAsyncDisposable
         await _stop.CancelAsync();
         try { await _loading; } catch (Exception ex) { Log.Error("Biblioteca", ex); }
         await Remote.DisposeAsync();
+        await Viewer.DisposeAsync();
         Activity.Dispose();
         await Capture.DisposeAsync();
         await Discord.DisposeAsync();

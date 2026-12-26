@@ -22,12 +22,18 @@ public sealed class ActivityController : IDisposable
     private long? _session;
     private bool _stoppedBySignal;
     private bool _pausedBySleep;
+    /// <summary>Tiempo jugado cuando el usuario tocó la partida por última vez.</summary>
+    private TimeSpan _touched;
+    /// <summary>Tiempo que la partida ya llevaba en el móvil. Se ve en el cronómetro, pero el historial lo cuenta en la sesión del móvil.</summary>
+    private TimeSpan _carried;
+    private TimeSpan Own => _clock.Elapsed - _carried;
 
     public ActivityController(SettingsStore settings, HistoryRepository history, Action<Presence?> publish, CoverCache? covers = null, TimeProvider? time = null)
     {
         (_settings, _history, _publish, _covers, _time) = (settings, history, publish, covers, time ?? TimeProvider.System);
         _clock = new PlayClock(_time);
-        _autosave = _time.CreateTimer(_ => SaveProgress(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        Detail = new PlayDetail(settings.Current.ConsoleMode);
+        _autosave = _time.CreateTimer(_ => Minute(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>Último juego elegido; se conserva al detener para poder volver a publicarlo.</summary>
@@ -38,30 +44,40 @@ public sealed class ActivityController : IDisposable
     public string? PublishedCover { get; private set; }
     /// <summary>Sesión en modo portátil, iniciada desde el móvil: la falta de señal HDMI es normal y no la detiene.</summary>
     public bool Handheld { get; private set; }
+    /// <summary>Modo de consola, jugadores y mensaje de la partida. El modo se recuerda; lo demás es de cada juego.</summary>
+    public PlayDetail Detail { get; private set; }
     public event Action? Changed;
+    /// <summary>Se detuvo sola por llevar demasiadas horas seguidas.</summary>
+    public event Action<Game, TimeSpan>? AutoStopped;
 
     /// <summary>Selecciona y publica al instante. Si había otro juego, guarda antes su sesión.</summary>
-    public void Play(Game game, bool handheld = false)
+    /// <param name="carried">Lo que ya llevaba jugado, si la partida pasa del móvil a este PC.</param>
+    public void Play(Game game, bool handheld = false, TimeSpan carried = default)
     {
         lock (_gate)
         {
             var same = Status == ActivityStatus.Playing && Game?.Id == game.Id;
+            if (!same) _hint = _seen;
+            handheld = Portable(handheld);
             if (same && Handheld == handheld) return;
+            var before = DetailText;
             Handheld = handheld;
-            if (!same) Begin(game);
+            if (!same) Begin(game, carried); else if (DetailText != before) Publish();
         }
         _settings.Update(s => s.LastGameId = game.Id);
         Changed?.Invoke();
         if (_covers is not null) _ = VerifyCoverAsync(game);
     }
 
-    private void Begin(Game game)
+    private void Begin(Game game, TimeSpan carried)
     {
         CloseSession();
+        if (Game?.Id != game.Id) Detail = new PlayDetail(Detail.Mode);
         Game = game;
         PublishedCover = game.CoverUrl ?? game.AltCoverUrl;
         _stoppedBySignal = false;
-        _clock.Restart();
+        _clock.Restart(carried);
+        (_touched, _carried) = (carried, carried);
         _session = _history.Begin(game, _time.GetUtcNow());
         Status = ActivityStatus.Playing;
         _autosave.Change(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
@@ -80,7 +96,8 @@ public sealed class ActivityController : IDisposable
 
     public void OnSystemWake()
     {
-        if (_pausedBySleep && Status == ActivityStatus.Paused) Resume();
+        var touched = _touched; // Despertar el PC no es volver a la partida.
+        if (_pausedBySleep && Status == ActivityStatus.Paused) { Resume(); _touched = touched; }
         _pausedBySleep = false;
     }
 
@@ -103,16 +120,72 @@ public sealed class ActivityController : IDisposable
         Game? restart = null;
         lock (_gate)
         {
-            if (handheld is { } h && Status == ActivityStatus.Paused) Handheld = h;
+            if (handheld is { } h && Status == ActivityStatus.Paused) Handheld = Portable(h);
             if (Status == ActivityStatus.Paused)
             {
                 _clock.Resume();
+                _touched = _clock.Elapsed;
                 Status = ActivityStatus.Playing;
                 Publish();
             }
             else if (Status == ActivityStatus.Stopped) restart = Game;
         }
         if (restart is not null) Play(restart, handheld ?? false); else Changed?.Invoke();
+    }
+
+    /// <summary>Si el usuario indicó el modo, manda sobre lo que suponga quien inició la partida.</summary>
+    private bool Portable(bool guess) => Detail.Mode switch { ConsoleMode.Dock => false, ConsoleMode.Handheld => true, _ => guess && _hint != DockHint.Signal };
+
+    /// <summary>Lo que cuenta para la partida, y lo último que dijo la capturadora.</summary>
+    private DockHint _hint, _seen;
+    /// <summary>La consola parece estar en el dock: llega señal HDMI o, si no se puede confirmar, hay capturadora y la partida no viene del móvil.</summary>
+    public bool Docked => _hint == DockHint.Signal || (_hint == DockHint.Card && !Handheld);
+    /// <summary>Segunda línea que ve Discord.</summary>
+    public string? DetailText => Detail.Text(Docked, _settings.Current.FriendCode);
+
+    /// <summary>Lo que cuenta la capturadora. Un corte breve de señal no cambia nada: eso lo confirma <see cref="OnSignal"/>.
+    /// Desconectarla a media partida tampoco: no demuestra que la consola haya salido del dock.</summary>
+    public void OnCapture(SignalState state, bool withCard)
+    {
+        if (state == SignalState.Checking) return;
+        if (!withCard)
+        {
+            lock (_gate) { _seen = DockHint.None; if (Status != ActivityStatus.Stopped) return; }
+            Hint(DockHint.None);
+        }
+        else if (state == SignalState.Signal) Hint(DockHint.Signal);
+        else if (state != SignalState.NoSignal) Hint(DockHint.Card);
+        else if (_hint != DockHint.Signal) Hint(DockHint.None);
+    }
+
+    private void Hint(DockHint hint)
+    {
+        lock (_gate)
+        {
+            _seen = hint;
+            if (hint == _hint) return;
+            var before = DetailText;
+            _hint = hint;
+            if (hint == DockHint.Signal) Handheld = Portable(Handheld);
+            if (DetailText == before) return;
+            if (Status == ActivityStatus.Playing) Publish();
+        }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Cambia los detalles sin tocar el cronómetro.</summary>
+    public void SetDetail(PlayDetail detail)
+    {
+        lock (_gate)
+        {
+            if (detail == Detail) return;
+            var moved = detail.Mode != Detail.Mode;
+            Detail = detail;
+            if (moved) Handheld = Portable(Handheld);
+            if (Status == ActivityStatus.Playing) Publish();
+        }
+        if (_settings.Current.ConsoleMode != detail.Mode) _settings.Update(s => s.ConsoleMode = detail.Mode);
+        Changed?.Invoke();
     }
 
     /// <summary>Recuerda un juego sin publicarlo, para ofrecer "volver a publicar" al abrir la aplicación.</summary>
@@ -144,6 +217,7 @@ public sealed class ActivityController : IDisposable
     public void OnSignal(SignalTransition transition)
     {
         var s = _settings.Current;
+        if (transition == SignalTransition.Restored) Hint(DockHint.Signal);
         switch (transition)
         {
             case SignalTransition.Lost when s.StopOnSignalLost && !Handheld:
@@ -151,12 +225,13 @@ public sealed class ActivityController : IDisposable
                 break;
             case SignalTransition.Restored when Handheld && Status != ActivityStatus.Stopped:
                 Handheld = false; // La consola ha vuelto al dock: la señal vuelve a contar.
-                Changed?.Invoke();
+                if (Detail.Mode == ConsoleMode.Handheld) SetDetail(Detail with { Mode = ConsoleMode.Auto }); else Changed?.Invoke();
                 break;
             case SignalTransition.Restored when _stoppedBySignal && s.OnSignalReturn == SignalReturnAction.ResumeAutomatically:
                 Resume();
                 break;
         }
+        if (transition == SignalTransition.Lost) Hint(DockHint.None); // Después de detener, para no publicar un cambio que dura un instante.
     }
 
     private void Stop(bool bySignal)
@@ -191,12 +266,33 @@ public sealed class ActivityController : IDisposable
     private void Publish()
     {
         var p = Presence.For(Game!, _settings.Current, _clock.VirtualStart);
-        _publish(p with { CoverUrl = CoverCache.ValidateUrl(PublishedCover).Ok ? PublishedCover : null });
+        _publish(p with { Detail = DetailText, ShowTime = _settings.Current.ShowTime, LinkButton = _settings.Current.LinkButton, CoverUrl = CoverCache.ValidateUrl(PublishedCover).Ok ? PublishedCover : null });
+    }
+
+    /// <summary>Cada minuto: guarda el progreso y detiene la partida si parece olvidada.</summary>
+    public void Minute()
+    {
+        SaveProgress();
+        try
+        {
+            var hours = _settings.Current.AutoStopHours;
+            Game game;
+            TimeSpan length;
+            lock (_gate)
+            {
+                if (hours <= 0 || Status != ActivityStatus.Playing || _clock.Elapsed - _touched < TimeSpan.FromHours(hours)) return;
+                (game, length) = (Game!, _clock.Elapsed);
+            }
+            Stop(bySignal: false);
+            Log.Info($"{game.Title}: detenido solo tras {hours} horas seguidas");
+            AutoStopped?.Invoke(game, length);
+        }
+        catch (Exception ex) { Log.Error("No se pudo detener la partida olvidada", ex); }
     }
 
     private void SaveProgress()
     {
-        try { lock (_gate) if (_session is { } id) _history.Save(id, _time.GetUtcNow(), _clock.Elapsed, closed: false); }
+        try { lock (_gate) if (_session is { } id) _history.Save(id, _time.GetUtcNow(), Own, closed: false); }
         catch (Exception ex) { Log.Error("No se pudo guardar el progreso de la sesión", ex); }
     }
 
@@ -204,7 +300,7 @@ public sealed class ActivityController : IDisposable
     {
         if (_session is not { } id) return;
         _clock.Pause();
-        _history.Save(id, _time.GetUtcNow(), _clock.Elapsed, closed: true);
+        _history.Save(id, _time.GetUtcNow(), Own, closed: true);
         _session = null;
         _autosave.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }

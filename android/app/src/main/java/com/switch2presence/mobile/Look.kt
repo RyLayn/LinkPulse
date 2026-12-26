@@ -83,7 +83,7 @@ fun LinkPulseTheme(hub: Hub, content: @Composable () -> Unit) {
         (context as? Activity)?.window?.let { w -> WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = skin.palette.light; isAppearanceLightNavigationBars = skin.palette.light } }
     }
     CompositionLocalProvider(LocalSkin provides skin) {
-        MaterialTheme(remember(skin) { scheme(skin.palette) }) {
+        MaterialTheme(remember(skin) { scheme(skin.palette) }, typography = Type) {
             CompositionLocalProvider(LocalContentColor provides skin.palette.text.color()) {
                 Box(if (look.backdrop == Backdrop.PLAIN) Modifier.fillMaxSize().background(skin.palette.bg.color()) else Modifier.fillMaxSize()) {
                     BackdropLayer(look.backdrop, skin, tint?.image)
@@ -184,3 +184,6 @@ fun Elapsed(p: Playing) {
         }
     }
 }
+
+/** Los títulos de los diálogos, con el mismo peso que los de las tarjetas. */
+private val Type = Typography().run { copy(headlineSmall = headlineSmall.copy(fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)) }

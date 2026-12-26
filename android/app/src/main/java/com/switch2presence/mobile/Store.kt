@@ -88,6 +88,8 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
             buildList { while (c.moveToNext()) add(Session(c.getString(0), Game.fromJson(JSONObject(c.getString(1))), c.getLong(2), c.getLong(3), c.getLong(4))) }
         }
 
+    fun deleteSession(uid: String) { writableDatabase.delete("sessions", "uid=? AND closed=1", arrayOf(uid)) }
+
     fun markSent(list: List<Session>) = writableDatabase.run {
         beginTransaction()
         try { list.forEach { execSQL("UPDATE sessions SET sent=1 WHERE uid=?", arrayOf(it.uid)) }; setTransactionSuccessful() } finally { endTransaction() }
@@ -102,6 +104,44 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
     var recent: List<String>
         get() = prefs.getString("recientes", null)?.split('\n') ?: emptyList()
         set(v) = prefs.edit { putString("recientes", v.take(60).joinToString("\n")) }
+    /** Último juego publicado desde este móvil, para repetirlo desde los ajustes rápidos. */
+    var last: Game?
+        get() = prefs.getString("ultimo", null)?.let { runCatching { Game.fromJson(JSONObject(it)) }.getOrNull() }
+        set(v) = prefs.edit { putString("ultimo", v?.toJson()?.toString()) }
+    /** Horas seguidas tras las que se detiene una partida olvidada; 0 = nunca. */
+    var limit: Int
+        get() = prefs.getInt("limite", 12)
+        set(v) = prefs.edit { putInt("limite", v) }
+
+    /** Último modo de consola elegido. */
+    var consoleMode: ConsoleMode
+        get() = runCatching { ConsoleMode.valueOf(prefs.getString("consola", null)!!) }.getOrDefault(ConsoleMode.Auto)
+        set(v) = prefs.edit { putString("consola", v.name) }
+    var showTime: Boolean
+        get() = prefs.getBoolean("mostrar_tiempo", true)
+        set(v) = prefs.edit { putBoolean("mostrar_tiempo", v) }
+    /** Vacío = no se muestra. */
+    var friendCode: String
+        get() = prefs.getString("codigo_amigo", null).orEmpty()
+        set(v) = prefs.edit { putString("codigo_amigo", v) }
+    /** Botón del perfil que lleva a la descarga de LinkPulse. */
+    var linkButton: Boolean
+        get() = prefs.getBoolean("boton_enlace", false)
+        set(v) = prefs.edit { putBoolean("boton_enlace", v) }
+
+    var checkUpdates: Boolean
+        get() = prefs.getBoolean("avisar_version", true)
+        set(v) = prefs.edit { putBoolean("avisar_version", v) }
+    var updateChecked: Long
+        get() = prefs.getLong("version_vista", 0)
+        set(v) = prefs.edit { putLong("version_vista", v) }
+    var latest: String?
+        get() = prefs.getString("version_ultima", null)
+        set(v) = prefs.edit { putString("version_ultima", v) }
+    var dismissed: String?
+        get() = prefs.getString("version_descartada", null)
+        set(v) = prefs.edit { putString("version_descartada", v) }
+
     /** Partida en curso, para recuperarla si Android reinicia el servicio. */
     var active: String?
         get() = prefs.getString("partida", null)
@@ -121,6 +161,20 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
         set(v) = prefs.edit {
             if (v == null) remove("pc") else putString("pc", JSONObject().put("name", v.name).put("hosts", JSONArray(v.hosts)).put("port", v.port).put("fingerprint", v.fingerprint).put("token", encrypt(v.token)).toString())
         }
+
+    /** Cuenta de Discord. Todo cifrado, también el nombre. */
+    var account: SavedAccount?
+        get() = prefs.getString("cuenta", null)?.let { text ->
+            runCatching { JSONObject(decrypt(text)).run { SavedAccount(getString("app"), getString("access"), getString("refresh"), getLong("expires"), optString("name").ifEmpty { null }, optString("avatar").ifEmpty { null }) } }.getOrNull()
+        }
+        set(v) = prefs.edit(commit = true) {
+            if (v == null) remove("cuenta") else putString("cuenta", encrypt(JSONObject().put("app", v.app).put("access", v.access).put("refresh", v.refresh).put("expires", v.expires).put("name", v.name.orEmpty()).put("avatar", v.avatar.orEmpty()).toString()))
+        }
+
+    /** Inicio de sesión en curso: Android puede cerrar la app mientras se usa el navegador. */
+    var login: LoginAttempt?
+        get() = prefs.getString("inicio", null)?.let { t -> runCatching { decrypt(t).split('\n').let { LoginAttempt(it[0], it[1], it[2]) } }.getOrNull() }
+        set(v) = prefs.edit(commit = true) { if (v == null) remove("inicio") else putString("inicio", encrypt(listOf(v.app, v.state, v.verifier).joinToString("\n"))) }
 
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

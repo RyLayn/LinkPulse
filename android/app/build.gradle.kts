@@ -31,6 +31,7 @@ android {
         targetSdk = 36
         versionCode = major * 10000 + minor * 100 + patch
         versionName = appVersion
+        manifestPlaceholders["discordAppId"] = discordAppId.toString()
         buildConfigField("boolean", "DISCORD_SDK", (discordSdk.exists() && discordAppId != 0L).toString())
         buildConfigField("String", "CATALOG_DATE", "\"$catalogDate\"")
         buildConfigField("long", "DISCORD_APP_ID", "${discordAppId}L")
@@ -104,10 +105,8 @@ dependencies {
     implementation("io.coil-kt.coil3:coil-compose:3.7.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.7.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    if (discordSdk.exists()) {
-        implementation(files(discordSdk))
-        implementation("androidx.browser:browser:1.8.0")
-    }
+    implementation("androidx.browser:browser:1.10.0")
+    if (discordSdk.exists()) implementation(files(discordSdk))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }
