@@ -7,6 +7,7 @@ using Switch2Presence.Core.Data;
 using Switch2Presence.Core.Discord;
 using Switch2Presence.Core.Infrastructure;
 using Switch2Presence.Core.Library;
+using Switch2Presence.Core.Personal;
 using Switch2Presence.Core.Remote;
 using Switch2Presence.Core.Sessions;
 using Switch2Presence.Core.Viewer;
@@ -22,7 +23,7 @@ public sealed class AppHost : IAsyncDisposable
     };
     private readonly Database _db;
     private readonly CancellationTokenSource _stop = new();
-    private (TitleMode, string, string, bool, string, bool) _presenceSettings;
+    private (TitleMode, string) _presenceSettings;
     private (bool, int, int) _captureSettings;
 
     /// <summary>Lectura de la biblioteca, en paralelo con la creación de la ventana.</summary>
@@ -32,6 +33,7 @@ public sealed class AppHost : IAsyncDisposable
     public SettingsStore Settings { get; }
     public GameLibrary Library { get; }
     public HistoryRepository History { get; }
+    public PersonalStore Personal { get; }
     public CoverCache Covers { get; }
     public NintendoCatalog Catalog { get; }
     public DiscordAccount Account { get; }
@@ -59,17 +61,20 @@ public sealed class AppHost : IAsyncDisposable
         Library = new GameLibrary(db);
         History = new HistoryRepository(db);
         if (History.RecoverUnclosed() is > 0 and var n) Log.Warn($"{n} sesión(es) recuperadas de un cierre inesperado");
+        Personal = new PersonalStore(db);
+        Personal.Adopt(Settings);
         _loading = Task.Run(() => Library.Load(AppPaths.SeedCatalog));
         Covers = new CoverCache(_http, Paths.Covers) { Online = HasInternet };
         Catalog = new NintendoCatalog(_http);
         Account = new DiscordAccount(_http, Paths.DiscordAccount);
         Discord = new DiscordPresenceService(Settings, account: Account, social: SocialClient.Included ? id => new SocialClient(id) : null);
-        Activity = new ActivityController(Settings, History, Discord.Set, Covers);
+        Activity = new ActivityController(Settings, History, Discord.Set, Covers, personal: Personal);
         Capture = new CaptureMonitor(Settings);
         Viewer = new ConsoleViewer(Settings, Capture);
         Capture.Transition += Activity.OnSignal;
         Capture.Changed += () => Activity.OnCapture(Capture.State, Capture.Mode == OperatingMode.WithCard, Capture.FramesProveSignal);
-        Remote = new RemoteServer(Settings, Activity, Library, History, Discord, Capture, Paths.RemoteIdentity);
+        Remote = new RemoteServer(Settings, Activity, Library, History, Discord, Capture, Paths.RemoteIdentity, personal: Personal);
+        Personal.Changed += Activity.OnPersonal;
         Library.Changed += () => Activity.Refresh(Library);
         (_presenceSettings, _captureSettings) = (PresenceKey(), CaptureKey());
         Settings.Changed += OnSettingsChanged;
@@ -219,6 +224,8 @@ public sealed class AppHost : IAsyncDisposable
         Library.Load();
         Library.NotifyFavorites(); // Para los móviles conectados.
         History.NotifyChanged();
+        Personal.Reload();
+        Personal.Adopt(Settings); // Lo que traiga una copia anterior a la 1.14.
         Log.Info($"Copia importada: {result.Sessions} sesiones y {result.Games} juegos nuevos");
         return result;
     }
@@ -277,7 +284,7 @@ public sealed class AppHost : IAsyncDisposable
         if (CaptureKey() is var c && c != _captureSettings) { _captureSettings = c; Capture.CheckNow(); }
     }
 
-    private (TitleMode, string, string, bool, string, bool) PresenceKey() => (Settings.Current.TitleMode, Settings.Current.ShownPlatformText, Settings.Current.SmallImage, Settings.Current.ShowTime, Settings.Current.FriendCode, Settings.Current.LinkButton);
+    private (TitleMode, string) PresenceKey() => (Settings.Current.TitleMode, Settings.Current.SmallImage);
     private (bool, int, int) CaptureKey() => (Settings.Current.CaptureEnabled, Settings.Current.ProbeIntervalSeconds, Settings.Current.SignalLostDelaySeconds);
 
     public async ValueTask DisposeAsync()

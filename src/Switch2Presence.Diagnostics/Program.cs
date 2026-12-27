@@ -76,7 +76,7 @@ static async Task<int> DiscordAsync(int seconds)
         ];
         foreach (var (title, cover) in games.Append(games[0]))
         {
-            var p = new Presence(title, settings.Current.PlatformText, cover, null, "", DateTimeOffset.UtcNow);
+            var p = new Presence(title, AppSettings.DefaultPlatformText, cover, null, "", DateTimeOffset.UtcNow);
             service.Set(p);
             var end = DateTime.UtcNow.AddSeconds(30);
             while (service.LastResult is null || (service.Published != p && service.LastResult.Accepted)) { if (DateTime.UtcNow > end) { Console.WriteLine($"Sin conexión: {service.State}"); return 1; } await Task.Delay(100); }

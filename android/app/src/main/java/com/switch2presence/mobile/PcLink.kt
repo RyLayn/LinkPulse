@@ -63,6 +63,8 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
     val cardMode = MutableStateFlow(false)
     /** Cambia cuando cambian los favoritos del PC; -1 con un PC anterior a la 1.5, que no los sincroniza. */
     val favoritesRevision = MutableStateFlow(-1)
+    /** Versión de lo personalizado en el PC; -1 si no lo admite (anterior a la 1.14). */
+    val ownRevision = MutableStateFlow(-1)
     /** Último cambio del historial del PC; -1 con un PC anterior a la 1.12, que no lo sincroniza, y -2 si aún no se sabe. */
     val historyRevision = MutableStateFlow(-2L)
     var onConnected: suspend () -> Unit = {}
@@ -171,6 +173,24 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         return List(a.length()) { a.getJSONObject(it) }.associate { it.getString("id") to Mark(it.getBoolean("fav"), now - it.getLong("ago")) } to o.getInt("favRev")
     }
 
+    /** Envía lo personalizado y recibe el resultado de unirlo. Por partes: un envío muy grande lo rechaza el PC. */
+    suspend fun personal(mine: Collection<PersonalItem>): Pair<List<PersonalItem>, Int> {
+        val parts = ArrayList<ArrayList<PersonalItem>>().apply { add(ArrayList()) }
+        var size = 0
+        for (i in mine) { if (size > 100_000) { parts += ArrayList<PersonalItem>(); size = 0 }; parts.last() += i; size += i.data.length + i.id.length + 60 }
+        lateinit var o: JSONObject
+        parts.forEachIndexed { n, part ->
+            o = ask("personal") {
+                val now = System.currentTimeMillis()
+                put("items", JSONArray(part.map { JSONObject().put("k", it.kind).put("i", it.id).put("d", it.data).put("ago", (now - it.at).coerceAtLeast(0)) }))
+                put("last", n == parts.lastIndex)
+            }
+        }
+        val now = System.currentTimeMillis()
+        val a = o.getJSONArray("personal")
+        return List(a.length()) { a.getJSONObject(it) }.map { PersonalItem(it.getString("k"), it.getString("i"), it.getString("d"), now - it.getLong("ago")) }.filter(Personal::valid) to o.getInt("ownRev")
+    }
+
     /** Historial y fichas en los dos sentidos. */
     suspend fun sync(out: Outgoing): Incoming {
         val o = ask("sync") {
@@ -255,9 +275,10 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         discord.value = s.getString("discord")
         cardMode.value = s.getString("mode") == "WithCard"
         favoritesRevision.value = s.optInt("favRev", -1)
+        ownRevision.value = s.optInt("ownRev", -1)
         historyRevision.value = s.optJSONObject("history")?.getLong("rev") ?: -1
         playing.value = s.optJSONObject("game")?.let { g ->
-            Playing(Source.PC, status, Game.fromJson(g), System.currentTimeMillis() - elapsed, elapsed, s.optBoolean("handheld"), s.optBoolean("published"), Detail.read(s))
+            Playing(Source.PC, status, Game.fromJson(g), System.currentTimeMillis() - elapsed, elapsed, s.optBoolean("handheld"), s.optBoolean("published"), Detail.read(s), s.optJSONArray("lines")?.let { l -> l.optString(0) to l.optString(1) })
         }
     }
 

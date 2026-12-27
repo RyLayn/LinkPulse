@@ -17,17 +17,6 @@ public sealed record PlayDetail(ConsoleMode Mode = ConsoleMode.Auto, int Players
 {
     public const int MaxNote = 60, MaxPlayers = 99;
 
-    /// <summary>Texto para Discord, o null si no hay nada que añadir.</summary>
-    public string? Text(bool docked, string friendCode = "")
-    {
-        var parts = new List<string>();
-        if (Mode != ConsoleMode.Hidden) parts.Add(Mode == ConsoleMode.Dock || (Mode == ConsoleMode.Auto && docked) ? Tr("Modo dock") : Tr("Modo portátil"));
-        if (Players > 1) parts.Add(Tf($"{Players} jugadores"));
-        if (Note.Length > 0) parts.Add(Note);
-        if (friendCode.Length > 0) parts.Add(friendCode);
-        return parts.Count > 0 ? string.Join(", ", parts) : null;
-    }
-
     public static string Label(ConsoleMode m) => m switch { ConsoleMode.Auto => Tr("Automático"), ConsoleMode.Dock => Tr("Dock"), ConsoleMode.Handheld => Tr("Portátil"), _ => Tr("No mostrar") };
 
     /// <summary>Una sola línea, sin espacios de más y con longitud razonable; también vale para lo que llega del móvil.</summary>

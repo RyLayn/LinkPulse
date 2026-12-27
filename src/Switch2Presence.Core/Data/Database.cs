@@ -46,6 +46,8 @@ public sealed class Database
         // Momento del último cambio (ms Unix): al sincronizar con el móvil gana el más reciente.
         if (version < 3) Execute(c, "BEGIN; ALTER TABLE games ADD COLUMN favorite_at INTEGER NOT NULL DEFAULT 0; PRAGMA user_version=3; COMMIT;");
         if (version < 4) AddSync(c);
+        // Perfiles, listas, ajustes por juego, filtros y temas (PersonalStore).
+        if (version < 5) Execute(c, "BEGIN; CREATE TABLE IF NOT EXISTS personal(kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(kind,id)) WITHOUT ROWID; PRAGMA user_version=5; COMMIT;");
     }
 
     /// <summary>Cada cambio del historial y de las fichas recibe un número creciente, para que un móvil pida solo lo que le falta. Lo ponen los disparadores: da igual quién escriba.</summary>

@@ -7,7 +7,6 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +16,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -156,7 +156,7 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
 }
 
 /** Para que girar el móvil no cierre la ficha abierta. */
-private val GameSaver = listSaver<Game?, String?>({ g -> if (g == null) emptyList() else listOf(g.id, g.title, g.platform.toString(), g.cover, g.alt, g.publisher, g.released) },
+internal val GameSaver = listSaver<Game?, String?>({ g -> if (g == null) emptyList() else listOf(g.id, g.title, g.platform.toString(), g.cover, g.alt, g.publisher, g.released) },
     { v -> if (v.isEmpty()) null else Game(v[0]!!, v[1]!!, v[2]!!.toInt(), v[3], v[4], v[5], v[6]) })
 
 @Composable
@@ -168,7 +168,7 @@ internal fun Cover(game: Game, modifier: Modifier, large: Boolean = false) {
     val url: Any? = all.getOrNull(failed)
     val fade = LocalSkin.current.motion
     val request = remember(url, fade) { url?.let { ImageRequest.Builder(context).data(it).crossfade(if (fade) 180 else 0).build() } }
-    Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+    Box(modifier.clip(round(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
         if (url == null) Icon(painterResource(R.drawable.ic_games), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         else AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { (url as? File)?.let(context.hub.covers::check); failed = minOf(failed + 1, all.size) })
     }
@@ -176,12 +176,12 @@ internal fun Cover(game: Game, modifier: Modifier, large: Boolean = false) {
 
 /** Con relleno propio para que se distinga sobre cualquier fondo. */
 @Composable
-internal fun Chip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, line: Boolean = false) =
-    FilterChip(selected, onClick, label, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, labelColor = MaterialTheme.colorScheme.onSurface, selectedContainerColor = LocalSkin.current.accent, selectedLabelColor = LocalSkin.current.onAccent), border = if (line && !selected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant) else null)
+internal fun Chip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, line: Boolean = false, icon: (@Composable () -> Unit)? = null) =
+    FilterChip(selected, onClick, label, colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh, labelColor = MaterialTheme.colorScheme.onSurface, selectedContainerColor = LocalSkin.current.accent, selectedLabelColor = LocalSkin.current.onAccent, iconColor = MaterialTheme.colorScheme.onSurfaceVariant, selectedLeadingIconColor = LocalSkin.current.onAccent), leadingIcon = icon, border = if (line && !selected) androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant) else null)
 
 @Composable
-private fun LineButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
-    OutlinedButton(onClick, modifier, enabled, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), content = content)
+internal fun LineButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) =
+    OutlinedButton(onClick, modifier, enabled, buttonShape, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), content = content)
 
 /** La app está en español: fechas y números también, sea cual sea el idioma del móvil. Se respeta el país si ya es español. */
 internal val Spoken: Locale get() = Locale.getDefault().takeIf { it.language == "es" || it.language == "en" } ?: Locale.UK
@@ -232,22 +232,39 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, see: (Game) -> Unit
     val shelves = @Composable {
         val size = if (room.width >= 840.dp && !room.low) 144.dp else 112.dp
         val record by hub.record.collectAsStateWithLifecycle()
-        record?.let { r -> if (r.count > 0) WeekCard(r, Modifier.enter(2)) }
-        Strip(tr("Recientes"), remember(games, recent, record) { pick(games.orEmpty(), recents(recent, record?.sessions.orEmpty())) }, size, play, Modifier.enter(3), action = tr("Jugar"))
-        Strip(tr("Favoritos"), remember(games, favorites) { if (favorites.isEmpty()) emptyList() else games.orEmpty().filter { it.id in favorites } }, size, play, Modifier.enter(4), action = tr("Jugar"))
+        val personal by hub.personal.collectAsStateWithLifecycle()
+        val saved by hub.home.collectAsStateWithLifecycle()
+        val blocks = remember(saved, personal.lists) { HomeLayout.of(saved, personal.lists.map { it.id }).filter { it.second }.map { it.first } }
         val cards by hub.cards.collectAsStateWithLifecycle()
         val today = LocalDate.now()
-        // Recorrer 20.000 juegos no debe retrasar el dibujo de la pantalla.
-        val news by produceState(emptyList<Game>() to emptyList<Game>(), games, today) {
-            val all = games ?: return@produceState
+        // Recorrer 20.000 juegos no debe retrasar el dibujo de la pantalla; si no se van a ver, ni se recorren.
+        val wanted = HomeLayout.NEW in blocks || HomeLayout.SOON in blocks
+        val news by produceState(emptyList<Game>() to emptyList<Game>(), games, today, wanted) {
+            val all = games?.takeIf { wanted } ?: return@produceState
             value = withContext(Dispatchers.Default) { all.filter { it.platform == 2 && it.cover != null }.let { new -> released(new, today).take(16) to upcoming(new, today).take(16) } }
         }
-        Strip(tr("Pendientes de jugar"), remember(games, cards) { pick(games.orEmpty(), cards.values.filter { it.state == CardState.PENDING }.sortedByDescending { it.at }.map { it.game.id }) }, size, see, Modifier.enter(5))
-        Strip(tr("Recién salidos en Switch 2"), news.first, size, see, Modifier.enter(5))
-        Strip(tr("Próximamente en Switch 2"), news.second, size, see, Modifier.enter(6), dates = true)
+        blocks.forEachIndexed { i, id -> key(id) { val enter = Modifier.enter(i + 2); when (id) {
+            HomeLayout.WEEK -> record?.let { r -> if (r.count > 0) WeekCard(r, enter) }
+            HomeLayout.CODE -> CodeCard(hub, enter)
+            HomeLayout.RECENT -> Strip(tr("Recientes"), remember(games, recent, record) { pick(games.orEmpty(), recents(recent, record?.sessions.orEmpty())) }, size, play, enter, action = tr("Jugar"))
+            HomeLayout.LIKED -> Strip(tr("Favoritos"), remember(games, favorites) { if (favorites.isEmpty()) emptyList() else games.orEmpty().filter { it.id in favorites } }, size, play, enter, action = tr("Jugar"))
+            HomeLayout.PENDING -> Strip(tr("Pendientes de jugar"), remember(games, cards) { pick(games.orEmpty(), cards.values.filter { it.state == CardState.PENDING }.sortedByDescending { it.at }.map { it.game.id }) }, size, see, enter)
+            HomeLayout.NEW -> Strip(tr("Recién salidos en Switch 2"), news.first, size, see, enter)
+            HomeLayout.SOON -> Strip(tr("Próximamente en Switch 2"), news.second, size, see, enter, dates = true)
+            else -> personal.lists.firstOrNull { HomeLayout.LIST + it.id == id }?.let { l ->
+                Strip(l.name, remember(games, personal.games, l.id) { personal.of(l.id).let { ids -> if (ids.isEmpty()) emptyList() else games.orEmpty().filter { it.id in ids } } }, size, see, enter, icon = { GlyphIcon(l.icon, l.tint, 20.dp) })
+            }
+        } } }
+        var arranging by rememberSaveable { mutableStateOf(false) }
+        TextButton({ arranging = true }, Modifier.fillMaxWidth()) { Text(tr("Personalizar Inicio")) }
+        if (arranging) HomeSheet(hub) { arranging = false }
         Author()
     }
-    val page = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp)
+    val scroll = rememberScrollState()
+    // Al empezar una partida se enseña su tarjeta, aunque la página estuviera más abajo.
+    var seen by rememberSaveable { mutableStateOf(now?.game?.id) }
+    LaunchedEffect(now?.game?.id) { val id = now?.game?.id; if (id != seen) { seen = id; if (id != null) scroll.scrollTo(0) } }
+    val page = Modifier.fillMaxHeight().verticalScroll(scroll).padding(16.dp)
     // Con anchura de sobra, la partida a un lado y los juegos al otro.
     if (room.width >= 700.dp) Row(Modifier.fillMaxSize().widthIn(max = 1200.dp)) {
         Column(page.weight(1f), Arrangement.spacedBy(16.dp)) { card() }
@@ -263,7 +280,7 @@ private fun UpdateCard(hub: Hub) {
     val tell by hub.tellUpdates.collectAsStateWithLifecycle()
     if (!tell || version == null || version == dismissed) return
     val uri = LocalUriHandler.current
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+    Surface(shape = round(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
             Text(tr("LinkPulse {0} ya está disponible", version), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Note(tr("Se instala encima de la actual y conserva tus datos."), MaterialTheme.colorScheme.onSurface)
@@ -315,12 +332,22 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
     val card = @Composable { TextButton({ see(p.game) }) { Text(cards[p.game.id]?.line?.ifEmpty { null } ?: tr("Ficha del juego")) } }
     val actions = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalButton({ if (p.status == Status.PLAYING) hub.pause() else hub.resume() }, Modifier.weight(1f), enabled = !busy) { ActionText(if (p.status == Status.PLAYING) tr("Pausar") else tr("Reanudar")) }
+            FilledTonalButton({ if (p.status == Status.PLAYING) hub.pause() else hub.resume() }, Modifier.weight(1f), enabled = !busy, shape = buttonShape) { ActionText(if (p.status == Status.PLAYING) tr("Pausar") else tr("Reanudar")) }
             MainButton({ hub.stop() }, Modifier.weight(1f), enabled = !busy) { ActionText(tr("Detener")) }
         }
         if (p.source == Source.PHONE && p.status == Status.PLAYING && good && !DiscordDirect.usesAccount) TextButton({ help = true }) { Text(tr("¿No aparece en tu perfil?")) }
         if (p.source == Source.PHONE && c == PcConnection.CONNECTED) TextButton({ hub.move() }, enabled = !busy) { Text(tr("Mostrar desde el PC")) }
         if (p.source == Source.PC && DiscordDirect.included) TextButton({ askNotifications(); hub.move() }, enabled = !busy) { Text(tr("Mostrar desde este móvil")) }
+    }
+    val said = @Composable {
+        val personal by hub.personal.collectAsStateWithLifecycle()
+        val own by hub.pc.ownRevision.collectAsStateWithLifecycle()
+        val profiles = p.source == Source.PHONE || own >= 0 // Un PC anterior a la 1.14 no tiene perfiles.
+        if (profiles) ProfileChips(personal, p.game.id) { hub.use(it, p.game.id) }
+        p.detail?.let { d ->
+            val lines = p.lines ?: remember(personal, p.game, d) { hub.linesOf(personal.profileOf(p.game.id), p.game, d) }
+            DetailButton(d, listOf(lines.first, lines.second).filter { it.isNotEmpty() }.joinToString("\n"), busy, hub::setDetail)
+        }
     }
     ArtCard(Modifier.enter(1)) {
         if (room.low) Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
@@ -329,12 +356,11 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { name(TextAlign.Start); Elapsed(p); state() }
             }
             card()
-            p.detail?.let { DetailButton(it, busy, hub::setDetail) }
+            said()
             actions()
         } else Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
             Cover(p.game, Modifier.size((room.height * 0.27f).coerceIn(130.dp, 300.dp)), large = true)
-            name(TextAlign.Center); Elapsed(p); state(); card()
-            p.detail?.let { DetailButton(it, busy, hub::setDetail) }
+            name(TextAlign.Center); Elapsed(p); state(); card(); said()
             actions()
         }
     }
@@ -346,7 +372,7 @@ private fun greeting() = when (java.time.LocalTime.now().hour) { in 6..12 -> tr(
 @Composable
 private fun ArtCard(modifier: Modifier, content: @Composable () -> Unit) {
     val art = LocalArt.current; val motion = LocalSkin.current.motion; val light = LocalSkin.current.palette.light
-    Surface(modifier, RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainer) {
+    Surface(modifier, round(20.dp), MaterialTheme.colorScheme.surfaceContainer) {
         Box {
             Crossfade(art, Modifier.matchParentSize(), if (motion) tween(500) else snap(), label = "portada") { if (it != null) androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (light) 0.16f else 0.24f) }
             content()
@@ -355,7 +381,7 @@ private fun ArtCard(modifier: Modifier, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun WeekCard(r: HistoryData, modifier: Modifier) = Surface(modifier, RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainer) {
+private fun WeekCard(r: HistoryData, modifier: Modifier) = Surface(modifier, round(20.dp), MaterialTheme.colorScheme.surfaceContainer) {
     Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(14.dp)) {
         Text(tr("Tu semana"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Row { Figure(tr("Últimos 7 días"), duration(r.days.sum())); if (r.streak > 0) Figure(tr("Racha"), if (r.streak == 1) tr("1 día") else tr("{0} días", r.streak)) else Figure(tr("Tiempo total"), duration(r.total)) }
@@ -365,11 +391,11 @@ private fun WeekCard(r: HistoryData, modifier: Modifier) = Surface(modifier, Rou
 
 /** Muestra los detalles tal como los ve Discord; al tocarlos se cambian. */
 @Composable
-private fun DetailButton(d: Detail, busy: Boolean, set: (Detail) -> Unit) {
+private fun DetailButton(d: Detail, text: String, busy: Boolean, set: (Detail) -> Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
-    Surface(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !busy, onClickLabel = tr("Cambiar detalles")) { editing = true }, RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !busy, onClickLabel = tr("Cambiar detalles")) { editing = true }, round(12.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Text(d.text() ?: tr("Sin detalles"), Modifier.weight(1f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(text.ifEmpty { tr("Solo el nombre del juego") }, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 5, overflow = TextOverflow.Ellipsis)
             Text(tr("Cambiar"), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
@@ -378,7 +404,7 @@ private fun DetailButton(d: Detail, busy: Boolean, set: (Detail) -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DetailDialog(d: Detail, close: () -> Unit, save: (Detail) -> Unit) {
+internal fun DetailDialog(d: Detail, close: () -> Unit, save: (Detail) -> Unit) {
     var mode by rememberSaveable { mutableStateOf(d.mode) }
     var players by rememberSaveable { mutableIntStateOf(d.players) }
     var note by rememberSaveable { mutableStateOf(d.note) }
@@ -418,11 +444,11 @@ private fun Author() {
 }
 
 @Composable
-private fun Strip(title: String, games: List<Game>, size: Dp, play: (Game) -> Unit, modifier: Modifier = Modifier, dates: Boolean = false, action: String = tr("Ver la ficha")) {
+private fun Strip(title: String, games: List<Game>, size: Dp, play: (Game) -> Unit, modifier: Modifier = Modifier, dates: Boolean = false, action: String = tr("Ver la ficha"), icon: (@Composable () -> Unit)? = null) {
     if (games.isEmpty()) return
     val motion = LocalSkin.current.motion
     Column(modifier, Arrangement.spacedBy(10.dp)) {
-        Text(title, Modifier.semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { icon?.invoke(); Text(title, Modifier.semantics { heading() }, fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(games, key = { it.id }) { g ->
                 Column((if (motion) Modifier.animateItem() else Modifier).width(size).press(action) { play(g) }, Arrangement.spacedBy(6.dp)) {
@@ -440,37 +466,75 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
     val games by hub.games.collectAsStateWithLifecycle()
     val favorites by hub.favorites.collectAsStateWithLifecycle()
     var text by rememberSaveable { mutableStateOf("") }
-    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val personal by hub.personal.collectAsStateWithLifecycle()
+    val cards by hub.cards.collectAsStateWithLifecycle()
+    /** «0» a «6»: los de siempre; «lista:…» o «filtro:…»: los del usuario. */
+    var tab by rememberSaveable { mutableStateOf("0") }
+    /** Condiciones que se suman a lo elegido. */
+    var extra by rememberSaveable(stateSaver = FilterSaver) { mutableStateOf(GameFilter()) }
+    var filtering by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val mine = personal.lists.firstOrNull { "lista:" + it.id == tab }
+    val saved = personal.filters.firstOrNull { "filtro:" + it.id == tab }
+    val filter = tab.toIntOrNull() ?: 0
+    val wanted = extra.copy(list = mine?.id ?: extra.list?.takeIf { l -> personal.lists.any { it.id == l } })
+    fun choose(key: String, conditions: GameFilter? = null) {
+        if (conditions != null) extra = conditions else if (tab.toIntOrNull() == null || key.toIntOrNull() == null) { if (key != tab) extra = GameFilter() }
+        tab = key
+    }
+    LaunchedEffect(tab, mine == null && saved == null) { if (tab.toIntOrNull() == null && mine == null && saved == null) choose("0") } // Se borró, aquí o en el PC.
     var selected by rememberSaveable(stateSaver = GameSaver) { mutableStateOf(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<Game>?>(null) }
     val grid = rememberLazyGridState()
     val today = LocalDate.now()
-    var applied by rememberSaveable { mutableStateOf("0|") }
-    LaunchedEffect(games, text, filter, if (filter == 3) favorites else null) {
+    var applied by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(games, text, tab, wanted, if (filter == 3 || wanted.favorites) favorites else null, if (wanted.state != null || wanted.stars > 0) cards else null, if (wanted.list != null) personal.games else null) {
         val all = games ?: return@LaunchedEffect
         if (list != null && text.isNotEmpty()) delay(120) // No busca en cada pulsación.
         list = withContext(Dispatchers.Default) {
-            search(when (filter) { 1 -> all.filter { it.platform == 2 }; 2 -> all.filter { it.platform == 1 }; 3 -> all.filter { it.id in favorites }; 4 -> released(all, today); 5 -> upcoming(all, today); 6 -> all.filter { it.custom }; else -> all }, text)
+            search(when (filter) { 1 -> all.filter { it.platform == 2 }; 2 -> all.filter { it.platform == 1 }; 3 -> all.filter { it.id in favorites }; 4 -> released(all, today); 5 -> upcoming(all, today); 6 -> all.filter { it.custom }; else -> all }.let { l -> if (wanted.conditions == 0) l else l.filter { wanted.matches(it, favorites, cards, personal.games) } }, text)
         }
         // Al volver a la pestaña, o al llegar juegos nuevos, se queda donde estaba.
-        if (applied != "$filter|$text") { applied = "$filter|$text"; grid.scrollToItem(0) }
+        val now = "$tab|$text|${wanted.copy(id = "", name = "", order = 0)}"
+        if (applied != now) { if (applied != null) grid.scrollToItem(0); applied = now }
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = if (room.low) 8.dp else 16.dp), Arrangement.spacedBy(10.dp)) {
         val focus = LocalFocusManager.current
         val search = @Composable { m: Modifier -> OutlinedTextField(text, { text = it }, m, placeholder = { Text(games?.let { tr("Buscar entre {0} juegos", count(it.size)) } ?: tr("Buscar un juego"), maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
             trailingIcon = if (text.isEmpty()) null else ({ IconButton({ text = "" }) { Icon(painterResource(R.drawable.ic_close), tr("Borrar búsqueda")) } })) }
-        val filters = @Composable { m: Modifier -> LazyRow(m, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf(tr("Todos"), "Switch 2", "Switch", tr("Favoritos"), tr("Novedades"), tr("Próximos"), tr("Añadidos por mí")).withIndex().toList()) { (i, label) -> Chip(filter == i, { filter = i }, { Text(label) }) }
+        val chips = rememberLazyListState()
+        // Una lista recién creada o elegida debe quedar a la vista.
+        LaunchedEffect(tab, personal.lists.size, personal.filters.size) {
+            val at = tab.toIntOrNull() ?: personal.lists.indexOf(mine).takeIf { it >= 0 }?.plus(7) ?: personal.filters.indexOf(saved).takeIf { it >= 0 }?.plus(7 + personal.lists.size) ?: return@LaunchedEffect
+            val v = chips.layoutInfo.visibleItemsInfo.firstOrNull { it.index == at }
+            if (v == null || v.offset < 0 || v.offset + v.size > chips.layoutInfo.viewportEndOffset) chips.animateScrollToItem((at - 1).coerceAtLeast(0))
+        }
+        val filters = @Composable { m: Modifier -> LazyRow(m, chips, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(listOf(tr("Todos"), "Switch 2", "Switch", tr("Favoritos"), tr("Novedades"), tr("Próximos"), tr("Añadidos por mí")).withIndex().toList()) { (i, label) -> Chip(tab == "$i", { choose("$i") }, { Text(label) }) }
+            items(personal.lists, key = { "l" + it.id }) { l -> val key = "lista:" + l.id; Chip(tab == key, { choose(key) }, { Text(l.name) }, icon = { GlyphIcon(l.icon, if (tab == key) LocalSkin.current.onAccent else l.tint) }) }
+            items(personal.filters, key = { "f" + it.id }) { f -> val key = "filtro:" + f.id; Chip(tab == key, { choose(key, f) }, { Text(f.name) }, icon = { Icon(painterResource(R.drawable.ic_filter), null, Modifier.size(18.dp)) }) }
+            item(key = "nueva") { TextButton({ editing = "" }) { Text(tr("+ Lista")) } }
         } }
         if (room.wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { search(Modifier.weight(0.42f)); filters(Modifier.weight(0.58f)) }
         else { search(Modifier.fillMaxWidth()); filters(Modifier.fillMaxWidth()) }
         val shown = list
+        val look by hub.look.collectAsStateWithLifecycle()
+        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(shown?.let { if (it.size == 1) tr("1 juego") else tr("{0} juegos", count(it.size)) }.orEmpty(), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (mine != null) Tool(R.drawable.ic_edit, tr("Cambiar lista"), false) { editing = mine.id }
+            val n = extra.conditions
+            Tool(R.drawable.ic_filter, if (n == 0) tr("Filtros") else tr("Filtros ({0})", n), n > 0) { filtering = true }
+            Spacer(Modifier.width(8.dp))
+            LibraryView.entries.forEach { v -> Tool(when (v) { LibraryView.GRID -> R.drawable.ic_grid; LibraryView.LIST -> R.drawable.ic_list; LibraryView.COVERS -> R.drawable.ic_image }, v.label, look.view == v) { hub.setLook(look.copy(view = v)) } }
+        }
         if (shown == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-        else LazyVerticalGrid(GridCells.Adaptive((LocalSkin.current.covers.dp * if (room.width >= 840.dp && !room.low) 1.35f else 1f).dp), Modifier.fillMaxSize(), grid, PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(shown, key = { it.id }) { g ->
-                Column(Modifier.press { selected = g }, Arrangement.spacedBy(6.dp)) {
+        else LazyVerticalGrid(GridCells.Adaptive(if (look.view == LibraryView.LIST) 300.dp else (look.covers.dp * (if (room.width >= 840.dp && !room.low) 1.35f else 1f) * (if (look.view == LibraryView.COVERS) 1.45f else 1f)).dp), Modifier.fillMaxSize().fresh(look.view), grid, PaddingValues(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(if (look.view == LibraryView.LIST) 4.dp else 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(shown, key = { it.id }, contentType = { look.view }) { g ->
+                if (look.view == LibraryView.LIST) GameLine(g, g.id in favorites, today.toString()) { selected = g }
+                else if (look.view == LibraryView.COVERS) GameArt(g, g.id in favorites) { selected = g }
+                else Column(Modifier.press { selected = g }, Arrangement.spacedBy(6.dp)) {
                     Cover(g, Modifier.fillMaxWidth().aspectRatio(1f))
                     Text(g.title, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     if (g.upcoming(today.toString())) Text(tr("Sale el {0}", day(g.released!!)), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 16.sp)
@@ -478,7 +542,7 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                    Note(if (shown.isEmpty()) tr("No hay juegos aquí.") else tr("¿No encuentras el tuyo?"))
+                    Note(if (shown.isEmpty()) (if (mine != null && text.isEmpty() && extra.conditions == 0) tr("Esta lista está vacía. Toca un juego y añádelo desde su ficha.") else if (extra.conditions > 0) tr("Ningún juego cumple estas condiciones.") else tr("No hay juegos aquí.")) else tr("¿No encuentras el tuyo?"))
                     LineButton({ adding = true }) { Text(tr("Añadir un juego")) }
                 }
             }
@@ -486,6 +550,8 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
     }
     selected?.let { GameSheet(hub, it, it.id in favorites, play) { selected = null } }
     if (adding) AddDialog(hub, text) { adding = false }
+    if (filtering) FilterSheet(hub, personal, extra, saved, mine != null, filter, { extra = it }, { choose("filtro:" + it.id, it) }) { filtering = false }
+    editing?.let { id -> ListSheet(hub, personal.lists.firstOrNull { it.id == id }, { choose("lista:" + it.id) }) { editing = null } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -502,7 +568,7 @@ internal fun GameSheet(hub: Hub, g: Game, favorite: Boolean, play: (Game) -> Uni
         val record by hub.record.collectAsStateWithLifecycle()
         record?.top?.firstOrNull { it.game.id == g.id }?.let { Note(tr("Has jugado {0} en {1}.", duration(it.seconds), if (it.sessions == 1) tr("1 partida") else tr("{0} partidas", count(it.sessions)))) }
         MainButton({ close(); play(g) }, Modifier.fillMaxWidth()) { Text(tr("Jugar")) }
-        CardEditor(hub, g)
+        CardTabs(hub, g)
         LineButton({ hub.toggleFavorite(g) }, Modifier.fillMaxWidth()) {
             Icon(painterResource(R.drawable.ic_star), null, Modifier.size(18.dp), tint = if (favorite) LocalSkin.current.warn else MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
@@ -574,7 +640,7 @@ private fun Settings(hub: Hub, room: Room, section: Section?, open: (Section?) -
 @Composable
 private fun SectionRow(s: Section, selected: Boolean, full: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(shape = RoundedCornerShape(14.dp), color = if (selected) colors.primaryContainer else if (full) colors.surfaceContainer else Color.Transparent) {
+    Surface(shape = round(14.dp), color = if (selected) colors.primaryContainer else if (full) colors.surfaceContainer else Color.Transparent) {
         Row(Modifier.fillMaxWidth().heightIn(min = if (full) 68.dp else 48.dp).selectable(selected, role = Role.Tab, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
             Icon(painterResource(s.icon), null, tint = colors.primary)
             Column(Modifier.weight(1f)) { Text(s.label, fontSize = 16.sp, fontWeight = FontWeight.Medium); if (full) Note(s.note) }
@@ -624,7 +690,7 @@ private fun PlayPanels(hub: Hub) = Column(verticalArrangement = Arrangement.spac
 }
 
 @Composable
-private fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = set), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+internal fun Toggle(text: String, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = set), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
     Text(text, Modifier.weight(1f)); Switch(on, null)
 }
 
@@ -659,7 +725,6 @@ private fun PcPanel(hub: Hub) {
 private fun DiscordPanels(hub: Hub) {
     val target by hub.target.collectAsStateWithLifecycle()
     val direct by DiscordDirect.state.collectAsStateWithLifecycle()
-    var text by rememberSaveable { mutableStateOf(hub.store.platformText) }
     val account by hub.account.view.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AccountPanel(hub)
@@ -673,33 +738,14 @@ private fun DiscordPanels(hub: Hub) {
             }
             Note(tr("Automático usa el PC cuando está conectado y este móvil cuando no."))
         }
+        ProfilesPanel(hub)
+        FriendPanel(hub)
         Panel(tr("En este móvil")) {
             Note(when (direct) {
                 DiscordDirect.State.NO_SDK -> tr("Esta versión no incluye el componente oficial de Discord, así que solo puede mostrar tu juego a través del PC. Sin PC guarda el tiempo jugado.")
                 DiscordDirect.State.NO_DISCORD -> tr("Conecta tu cuenta de Discord para mostrar tu juego sin el PC.")
                 else -> if (account.state == DiscordAccount.State.IN) tr("Publica con tu cuenta conectada. Mientras juegas mantiene la conexión, también con la pantalla apagada, y eso gasta algo más de batería. Estado: {0}.", phoneStatus(direct).replaceFirstChar(Char::lowercase)) else tr("Usa la sesión de tu app de Discord. No pide contraseña. Estado: {0}.", phoneStatus(direct).replaceFirstChar(Char::lowercase))
             }, if (direct == DiscordDirect.State.NO_SDK || direct == DiscordDirect.State.NO_DISCORD) LocalSkin.current.warn else MaterialTheme.colorScheme.onSurfaceVariant)
-            if (DiscordDirect.included) {
-                val focus = LocalFocusManager.current
-                var editing by remember { mutableStateOf(false) }
-                // La partida en curso se actualiza al terminar de escribir, no con cada letra.
-                OutlinedTextField(text, { text = it.take(100); hub.store.platformText = text }, Modifier.fillMaxWidth().onFocusChanged { if (editing && !it.isFocused) hub.publish(); editing = it.isFocused },
-                    label = { Text(tr("Texto bajo el juego")) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
-                var code by rememberSaveable { mutableStateOf(hub.store.friendCode) }
-                var typing by remember { mutableStateOf(false) }
-                val valid = friendCode(code)
-                val finish by rememberUpdatedState { if (valid != null) { code = valid; if (hub.store.friendCode != valid) { hub.store.friendCode = valid; hub.publish() } } }
-                DisposableEffect(Unit) { onDispose { if (typing) finish() } } // Cambiar de pestaña también es terminar de escribir.
-                OutlinedTextField(code, { code = it.take(24) }, Modifier.fillMaxWidth().onFocusChanged {
-                    if (typing && !it.isFocused) finish()
-                    typing = it.isFocused
-                }, label = { Text(tr("Código de amigo (opcional)")) }, singleLine = true, isError = valid == null && !typing, supportingText = { Text(if (valid == null && !typing) tr("No se ha guardado: son doce cifras, como SW-1234-5678-9012.") else tr("Lo verá cualquiera que pueda ver tu actividad en Discord.")) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
-                var time by remember { mutableStateOf(hub.store.showTime) }
-                Toggle(tr("Mostrar el tiempo que llevas jugando"), time) { time = it; hub.store.showTime = it; hub.publish() }
-                var link by remember { mutableStateOf(hub.store.linkButton) }
-                Toggle(tr("Botón para que tus amigos descarguen LinkPulse"), link) { link = it; hub.store.linkButton = it; hub.publish() }
-            }
         }
     }
 }
@@ -768,20 +814,20 @@ private fun UpdateDialog(hub: Hub, askNotifications: () -> Unit, close: () -> Un
 private fun size(megas: Int) = if (megas >= 1000) String.format(Spoken, "%.1f GB", megas / 1024.0) else "${megas.coerceAtLeast(1)} MB"
 
 @Composable
-private fun Option(name: String, text: String, enabled: Boolean, click: () -> Unit) = Surface(click, Modifier.fillMaxWidth(), enabled, RoundedCornerShape(14.dp), Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f))) {
+private fun Option(name: String, text: String, enabled: Boolean, click: () -> Unit) = Surface(click, Modifier.fillMaxWidth(), enabled, round(14.dp), Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f))) {
     Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) { Text(name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface); Note(text) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> Options(title: String, all: List<Pair<String, T>>, current: T, set: (T) -> Unit) {
+internal fun <T> Options(title: String, all: List<Pair<String, T>>, current: T, set: (T) -> Unit) {
     Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { all.forEach { (label, value) -> Chip(value == current, { set(value) }, { Text(label) }) } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Swatches(title: String, all: List<Swatch>, current: String, set: (String) -> Unit) {
+internal fun Swatches(title: String, all: List<Swatch>, current: String, set: (String) -> Unit) {
     Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     val ring = MaterialTheme.colorScheme.onSurface
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -810,19 +856,35 @@ private fun LookPanel(hub: Hub) = Column(verticalArrangement = Arrangement.space
             Slider(hue, { hue = it }, Modifier.semantics { contentDescription = tr("Tono del color") }, valueRange = 0f..359f, onValueChangeFinished = { hub.setLook(look.copy(hue = hue.toInt())) })
         }
     }
+    ThemesPanel(hub, look)
     Panel(tr("Fondo, portadas y movimiento")) {
         Options(tr("Fondo"), Backdrop.entries.map { it.label to it }, look.backdrop) { hub.setLook(look.copy(backdrop = it)) }
         Options(tr("Portadas de la lista"), CoverScale.entries.map { it.label to it }, look.covers) { hub.setLook(look.copy(covers = it)) }
         Toggle(tr("Animaciones"), look.motion) { hub.setLook(look.copy(motion = it)) }
+        if (look.motion) Options(tr("Ritmo"), Pace.entries.map { it.label to it }, look.pace) { hub.setLook(look.copy(pace = it)) }
+    }
+    Panel(tr("Detalles")) {
+        Options(tr("Esquinas"), Corners.entries.map { it.label to it }, look.corners) { hub.setLook(look.copy(corners = it)) }
+        Options(tr("Paneles"), Glass.entries.map { it.label to it }, look.glass) { hub.setLook(look.copy(glass = it)) }
+        val activity = androidx.activity.compose.LocalActivity.current
+        Options(tr("Tamaño del texto"), TextSize.entries.map { it.label to it }, look.text) { hub.setLook(look.copy(text = it)); activity?.recreate() }
+        Note(tr("Se suma al tamaño de letra de tu móvil."))
+    }
+    IconPanel(hub)
+    Panel(tr("Página de Inicio")) {
+        var arranging by rememberSaveable { mutableStateOf(false) }
+        Note(tr("Elige qué bloques se ven y en qué orden."))
+        LineButton({ arranging = true }, Modifier.fillMaxWidth()) { Text(tr("Personalizar Inicio")) }
+        if (arranging) HomeSheet(hub) { arranging = false }
     }
 }
 
 /** De 2027-03-05 a 05/03/2027. */
 /** Con el mes en letra: 07/01 se lee distinto en cada país. */
-private fun day(iso: String) = runCatching { LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Spoken)) }.getOrDefault(iso)
+internal fun day(iso: String) = runCatching { LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Spoken)) }.getOrDefault(iso)
 
 @Composable
-private fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) = Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+internal fun Panel(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) = Surface(modifier, round(16.dp), MaterialTheme.colorScheme.surfaceContainer) {
     Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(10.dp)) { Text(title, Modifier.semantics { heading() }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); content() }
 }
 

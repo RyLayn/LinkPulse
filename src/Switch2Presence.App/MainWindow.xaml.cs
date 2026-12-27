@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
 using System.Windows.Threading;
 using Switch2Presence.App.Views;
 using Switch2Presence.Core.Appearance;
@@ -19,6 +20,7 @@ public partial class MainWindow : Window
     private int _beat;
     private bool _rail;
     private ConsolePage? _console;
+    private readonly CaptionButtons _buttons;
     /// <summary>Estado de la ventana antes de la pantalla completa; null si no lo está.</summary>
     private WindowState? _before;
 
@@ -27,6 +29,8 @@ public partial class MainWindow : Window
         InitializeComponent();
         Localize.Apply(this);
         var h = App.Host;
+        Grid.SetColumnSpan(_buttons = new CaptionButtons(this), 2);
+        Whole.Children.Add(_buttons);
         Place(h.Settings.Current.Window);
         if (h.Settings.Current.WindowMaximized) WindowState = WindowState.Maximized;
         SizeChanged += (_, _) => Adapt();
@@ -34,6 +38,7 @@ public partial class MainWindow : Window
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplay;
         h.Discord.Changed += QueueRefresh;
         h.Activity.Changed += QueueRefresh;
+        h.Personal.Changed += OnPersonal;
         h.Capture.Changed += QueueRefresh;
         h.Viewer.Changed += QueueRefresh;
         h.UpdateChanged += QueueRefresh;
@@ -49,6 +54,7 @@ public partial class MainWindow : Window
             Controls.CoverLoader.Release();
             h.Discord.Changed -= QueueRefresh;
             h.Activity.Changed -= QueueRefresh;
+            h.Personal.Changed -= OnPersonal;
             h.Capture.Changed -= QueueRefresh;
             h.Viewer.Changed -= QueueRefresh;
             h.UpdateChanged -= QueueRefresh;
@@ -114,13 +120,16 @@ public partial class MainWindow : Window
     /// <summary>En ventanas estrechas la barra lateral se queda en los iconos.</summary>
     private void Adapt()
     {
-        if (_before is not null) return;
-        var rail = ActualWidth < 900;
-        NowPanel.Tag = ActualHeight < 470;
-        if (rail != _rail)
+        if (_before is not null || ActualWidth == 0) return;
+        var zoom = ThemeManager.Zoom;
+        var rail = ActualWidth < 900 * zoom;
+        NowPanel.Tag = ActualHeight < 470 * zoom;
+        if (rail != _rail || zoom != _zoom)
         {
-            _rail = rail;
-            SideColumn.Width = new GridLength(rail ? 64 : 220);
+            (_rail, _zoom) = (rail, zoom);
+            Side.LayoutTransform = zoom == 1 ? null : new System.Windows.Media.ScaleTransform(zoom, zoom);
+            Magnify();
+            SideColumn.Width = new GridLength(Rail);
             Side.Margin = rail ? new Thickness(8, 14, 8, 14) : new Thickness(14, 18, 14, 18);
             Brand.Margin = rail ? new Thickness(3, 0, 0, 14) : new Thickness(6, 0, 0, 22);
             Logo.Width = Logo.Height = rail ? 42 : 46;
@@ -139,6 +148,14 @@ public partial class MainWindow : Window
         ShowNow();
     }
 
+    private double _zoom = 1;
+    private double Rail => (_rail ? 64 : 220) * _zoom;
+    /// <summary>Amplía la página según el tamaño de texto. La consola no: su imagen se coloca por píxeles.</summary>
+    private void Magnify()
+    {
+        if (Page.Content is FrameworkElement page && page is not ConsolePage) page.LayoutTransform = _zoom == 1 ? System.Windows.Media.Transform.Identity : new System.Windows.Media.ScaleTransform(_zoom, _zoom);
+    }
+
     /// <summary>Solo la consola, sin barra lateral ni bordes, en el monitor donde esté la ventana.</summary>
     public void SetFullScreen(bool on)
     {
@@ -147,7 +164,8 @@ public partial class MainWindow : Window
         {
             _before = WindowState;
             SideBar.Visibility = Backdrop.Visibility = TitleFade.Visibility = Visibility.Collapsed;
-            SideColumn.Width = new GridLength(0);
+            SideColumn.Width = TitleRow.Height = new GridLength(0);
+            _buttons.Frame(false);
             // Ya maximizada, Windows no recalcula el tamaño y dejaría ver la barra de tareas.
             WindowState = WindowState.Normal;
             (WindowStyle, ResizeMode) = (WindowStyle.None, ResizeMode.NoResize);
@@ -159,9 +177,11 @@ public partial class MainWindow : Window
             _before = null;
             WindowState = WindowState.Normal;
             (WindowStyle, ResizeMode) = (WindowStyle.SingleBorderWindow, ResizeMode.CanResize);
+            _buttons.Frame(true);
+            TitleRow.Height = new GridLength(CaptionButtons.BarHeight);
             WindowState = state;
             SideBar.Visibility = TitleFade.Visibility = Visibility.Visible;
-            SideColumn.Width = new GridLength(_rail ? 64 : 220);
+            SideColumn.Width = new GridLength(Rail);
             OnTheme();
             Adapt();
         }
@@ -182,6 +202,7 @@ public partial class MainWindow : Window
         Backdrop.Visibility = style == BackdropStyle.Plain ? Visibility.Collapsed : Visibility.Visible;
         var cover = style == BackdropStyle.Cover ? ThemeManager.TinyCover : null;
         if (!ReferenceEquals(BackCover.Source, cover)) { BackCover.Source = cover; Motion.Fade(Backdrop, 0.2, 500); }
+        Adapt();
         BackCover.Opacity = ThemeManager.Palette.IsLight ? 0.13 : 0.18;
         QueueRefresh();
     }
@@ -199,6 +220,7 @@ public partial class MainWindow : Window
 
     public void OpenLibrary() => NavLibrary.IsChecked = true;
     public void OpenLibrary(Core.Library.LibraryFilter filter) { OpenLibrary(); _library?.Choose(filter); }
+    public void OpenList(string id) { OpenLibrary(); _library?.ChooseList(id); }
     public void OpenPending() { NavHistory.IsChecked = true; (Page.Content as HistoryPage)?.Choose(CardState.Pending); }
     public void OpenConsole() => NavConsole.IsChecked = true;
     public void OpenSettings() => NavSettings.IsChecked = true;
@@ -209,12 +231,18 @@ public partial class MainWindow : Window
         _navigatedAt = Environment.TickCount64;
         (Page.Content as SettingsPage)?.Commit(); // Con los atajos de teclado, lo que se está escribiendo no pierde el foco a tiempo.
         Page.Content = sender == NavLibrary ? _library ??= new LibraryPage() : sender == NavHistory ? new HistoryPage() : sender == NavConsole ? _console ??= new ConsolePage() : sender == NavSettings ? new SettingsPage() : new HomePage();
+        Magnify();
         Refresh();
         Motion.Enter((FrameworkElement)Page.Content);
         MoveMark();
     }
 
     private void OnLibraryChanged() => Dispatcher.BeginInvoke(() => { _library?.Reload(); Refresh(); });
+
+    private void OnPersonal() => Dispatcher.BeginInvoke(() => { _library?.ReloadPersonal(); Refresh(); });
+
+    /// <summary>Vuelve a crear la página de ajustes: cambiaron todos a la vez, por ejemplo al elegir un tema guardado.</summary>
+    public void ReopenSettings() { if (Page.Content is SettingsPage) Navigate(NavSettings, new RoutedEventArgs()); }
 
     private void QueueRefresh()
     {

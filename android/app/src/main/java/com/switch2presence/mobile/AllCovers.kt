@@ -250,7 +250,7 @@ class CoverService : Service() {
 
     private fun notification(s: AllCovers.State?): Notification = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_mark).setColor(0xFFE60012.toInt()).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
         .setContentTitle(tr("Descarga de portadas")).setContentText(s?.let(::coverNote)).setProgress(s?.total ?: 0, s?.done ?: 0, s == null || s.waiting)
-        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, AppActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
         .addAction(0, tr("Detener"), PendingIntent.getService(this, 2, Intent(this, CoverService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)).build()
 
     private companion object { const val CHANNEL = "portadas"; const val STOP = "detener" }

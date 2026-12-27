@@ -7,7 +7,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -41,7 +40,7 @@ fun DiscordButton(text: String, modifier: Modifier = Modifier, enabled: Boolean 
     val motion = LocalSkin.current.motion
     val shine = remember { Animatable(0f) }
     if (motion) LaunchedEffect(Unit) { delay(500); shine.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = round(14.dp)
     Row(modifier.heightIn(min = 52.dp).then(if (enabled) Modifier.press(onClick = onClick) else Modifier.graphicsLayer { alpha = 0.55f }).clip(shape).background(Blurple).drawWithContent {
         drawContent()
         val x = shine.value
@@ -65,7 +64,7 @@ fun AccountPanel(hub: Hub) {
     var explain by rememberSaveable { mutableStateOf(false) }
     var leaving by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
+    Surface(shape = round(16.dp), color = colors.surfaceContainer) {
         AnimatedContent(v.state, Modifier.fillMaxWidth().padding(16.dp), { if (motion) (fadeIn(tween(260, 80)) + scaleIn(tween(320, 80), 0.94f)) togetherWith fadeOut(tween(120)) else still }, label = "cuenta") { state ->
             when (state) {
                 DiscordAccount.State.WORKING -> Row(Modifier.heightIn(min = 60.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(28.dp), color = Blurple, strokeWidth = 3.dp); Text(tr("Guardando el permiso…")) }
@@ -122,9 +121,9 @@ private fun Explain(close: () -> Unit, go: () -> Unit) {
     ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = colors.surfaceContainer) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(60.dp).border(1.dp, colors.outlineVariant, RoundedCornerShape(18.dp)), Alignment.Center) { Icon(painterResource(R.drawable.ic_games), null, Modifier.size(32.dp), tint = LocalSkin.current.accent) }
+                Box(Modifier.size(60.dp).border(1.dp, colors.outlineVariant, round(18.dp)), Alignment.Center) { Icon(painterResource(R.drawable.ic_games), null, Modifier.size(32.dp), tint = LocalSkin.current.accent) }
                 repeat(3) { Signal(it, motion) }
-                Box(Modifier.size(60.dp).background(Blurple, RoundedCornerShape(18.dp)), Alignment.Center) { Icon(painterResource(R.drawable.ic_discord), null, Modifier.size(34.dp), tint = Color.White) }
+                Box(Modifier.size(60.dp).background(Blurple, round(18.dp)), Alignment.Center) { Icon(painterResource(R.drawable.ic_discord), null, Modifier.size(34.dp), tint = Color.White) }
             }
             Text(tr("Conecta tu cuenta de Discord"), Modifier.padding(top = 16.dp).semantics { heading() }, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             Text(tr("Tu juego se verá en tu perfil sin la app de Discord."), Modifier.padding(top = 4.dp, bottom = 18.dp), color = colors.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center)
@@ -151,7 +150,7 @@ private fun Fact(index: Int, motion: Boolean, icon: Int, title: String, text: St
     val t = remember { Animatable(if (motion) 0f else 1f) }
     if (motion) LaunchedEffect(Unit) { delay(180L + 70 * index); t.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
     Row(Modifier.fillMaxWidth().graphicsLayer { alpha = t.value; translationY = (1 - t.value) * 18.dp.toPx() }.padding(bottom = 14.dp), Arrangement.spacedBy(14.dp)) {
-        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(12.dp)), Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary) }
+        Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, round(12.dp)), Alignment.Center) { Icon(painterResource(icon), null, Modifier.size(21.dp), tint = MaterialTheme.colorScheme.primary) }
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 18.sp)

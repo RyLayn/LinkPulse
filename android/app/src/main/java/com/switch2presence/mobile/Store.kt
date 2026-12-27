@@ -21,7 +21,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Datos guardados en el móvil: historial, juegos propios, favoritos, ajustes y vinculación. */
-class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db", null, 2) {
+class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db", null, 3) {
     private val prefs = context.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -29,9 +29,25 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
         db.execSQL("CREATE INDEX ix_start ON sessions(start DESC)")
         db.execSQL("CREATE TABLE custom(id TEXT PRIMARY KEY, game TEXT NOT NULL)")
         addSync(db)
+        addPersonal(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) addSync(db) }
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) addSync(db); if (old < 3) addPersonal(db) }
+
+    /** Perfiles, listas, ajustes por juego, filtros y temas guardados, con lo que las versiones anteriores a la 1.14 tenían en los ajustes. Con fecha mínima: cualquier cambio posterior, aquí o en el PC, manda. */
+    private fun addPersonal(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE personal(kind TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(kind,id))")
+        fun put(id: String, item: Pair<String, String>) = db.execSQL("INSERT INTO personal(kind,id,data,at) VALUES(?,?,?,1)", arrayOf(item.first, id, item.second))
+        prefs.getString("codigo_amigo", null)?.ifEmpty { null }?.let { put(Personal.FRIEND, Personal.item(Friend(it, true))) }
+        val text = prefs.getString("texto", null)?.ifBlank { null }?.takeIf { it != Profile.FIRST && it != tr(Profile.FIRST) }
+        val time = prefs.getBoolean("mostrar_tiempo", true); val link = prefs.getBoolean("boton_enlace", false)
+        if (text != null || !time || link) put(Profile.FULL, Personal.item(Profile.all[0].copy(first = text ?: Profile.FIRST, time = time, link = link)))
+    }
+
+    fun personal(): List<PersonalItem> = readableDatabase.rawQuery("SELECT kind,id,data,at FROM personal", null).use { c -> buildList { while (c.moveToNext()) add(PersonalItem(c.getString(0), c.getString(1), c.getString(2), c.getLong(3))) } }
+    fun savePersonal(items: Collection<PersonalItem>) = together { items.forEach { execSQL("INSERT OR REPLACE INTO personal(kind,id,data,at) VALUES(?,?,?,?)", arrayOf<Any>(it.kind, it.id, it.data, it.at)) } }
+    /** Segundos jugados a un juego, sin la partida en curso. */
+    fun played(game: String) = android.database.DatabaseUtils.longForQuery(readableDatabase, "SELECT COALESCE(SUM(seconds),0) FROM sessions WHERE closed=1 AND game_id=?", arrayOf(game))
 
     /** Fichas de los juegos y partidas borradas aquí, para borrarlas también en el PC. */
     private fun addSync(db: SQLiteDatabase) {
@@ -77,9 +93,18 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
     var look: Look
         get() = runCatching {
             val o = JSONObject(prefs.getString("aspecto", null)!!)
-            Look(Tone.valueOf(o.getString("tone")), o.getString("color"), o.getInt("hue").coerceIn(0, 359), Backdrop.valueOf(o.getString("backdrop")), CoverScale.valueOf(o.getString("covers")), o.getBoolean("motion"))
+            Look(Tone.valueOf(o.getString("tone")), o.getString("color"), o.getInt("hue").coerceIn(0, 359), Backdrop.valueOf(o.getString("backdrop")), CoverScale.valueOf(o.getString("covers")), o.getBoolean("motion"),
+                named(o.text("corners"), Corners.SOFT), named(o.text("glass"), Glass.SOLID), named(o.text("pace"), Pace.NORMAL), named(o.text("text"), TextSize.NORMAL), named(o.text("view"), LibraryView.GRID))
         }.getOrDefault(Look())
-        set(v) = prefs.edit { putString("aspecto", JSONObject().put("tone", v.tone.name).put("color", v.color).put("hue", v.hue).put("backdrop", v.backdrop.name).put("covers", v.covers.name).put("motion", v.motion).toString()) }
+        set(v) = prefs.edit { putString("aspecto", JSONObject().put("tone", v.tone.name).put("color", v.color).put("hue", v.hue).put("backdrop", v.backdrop.name).put("covers", v.covers.name).put("motion", v.motion)
+            .put("corners", v.corners.name).put("glass", v.glass.name).put("pace", v.pace.name).put("text", v.text.name).put("view", v.view.name).toString()) }
+    /** Icono elegido para la app. Se cambia al salir de ella. */
+    var icon: AppIcon
+        get() = named(prefs.getString("icono", null), AppIcon.CLASSIC)
+        set(v) = prefs.edit { putString("icono", v.name) }
+    var home: List<String>
+        get() = prefs.getString("inicio_bloques", null)?.split('\n').orEmpty().filter(String::isNotEmpty)
+        set(v) = prefs.edit { putString("inicio_bloques", v.joinToString("\n")) }
 
     fun saveSession(s: Session, closed: Boolean) {
         writableDatabase.replaceOrThrow("sessions", null, ContentValues().apply {
@@ -165,9 +190,6 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
     var target: Target
         get() = runCatching { Target.valueOf(prefs.getString("destino", null)!!) }.getOrDefault(Target.AUTO)
         set(v) = prefs.edit { putString("destino", v.name) }
-    var platformText: String
-        get() = prefs.getString("texto", null)?.ifBlank { null } ?: tr("Jugando en Nintendo Switch 2")
-        set(v) = prefs.edit { putString("texto", v.trim()) }
     /** Guardar las portadas de todo el catálogo, también las de los juegos que vayan saliendo. */
     var allCovers: Boolean
         get() = prefs.getBoolean("todas_portadas", false)
@@ -196,17 +218,6 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
     var consoleMode: ConsoleMode
         get() = runCatching { ConsoleMode.valueOf(prefs.getString("consola", null)!!) }.getOrDefault(ConsoleMode.Auto)
         set(v) = prefs.edit { putString("consola", v.name) }
-    var showTime: Boolean
-        get() = prefs.getBoolean("mostrar_tiempo", true)
-        set(v) = prefs.edit { putBoolean("mostrar_tiempo", v) }
-    /** Vacío = no se muestra. */
-    var friendCode: String
-        get() = prefs.getString("codigo_amigo", null).orEmpty()
-        set(v) = prefs.edit { putString("codigo_amigo", v) }
-    /** Botón del perfil que lleva a la descarga de LinkPulse. */
-    var linkButton: Boolean
-        get() = prefs.getBoolean("boton_enlace", false)
-        set(v) = prefs.edit { putBoolean("boton_enlace", v) }
 
     var checkUpdates: Boolean
         get() = prefs.getBoolean("avisar_version", true)

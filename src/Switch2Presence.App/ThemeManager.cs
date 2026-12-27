@@ -13,7 +13,9 @@ public static class ThemeManager
 {
     private static Swatch? _ofGame;
     private static string? _gameCover;
-    private static (ThemeTone, Swatch, BackdropStyle)? _applied;
+    private static (ThemeTone, Swatch, BackdropStyle, Corners, Glass, TextSize)? _applied;
+    /// <summary>Tamaño elegido para el texto y los controles.</summary>
+    public static double Zoom { get; private set; } = 1;
 
     public static Palette Palette { get; private set; } = null!;
     /// <summary>Portada del juego elegido reducida a unos píxeles: ampliada queda desenfocada sin ningún filtro costoso.</summary>
@@ -44,17 +46,21 @@ public static class ThemeManager
         var s = App.Host.Settings.Current;
         var tone = s.Tone == ThemeTone.System ? SystemTone() : s.Tone;
         var swatch = Current(s);
-        if (_applied == (tone, swatch, s.Backdrop)) return;
-        _applied = (tone, swatch, s.Backdrop);
+        var chosen = (tone, swatch, s.Backdrop, s.Corners, s.Glass, s.TextSize);
+        if (_applied == chosen) return;
+        _applied = chosen;
+        Zoom = s.TextSize switch { TextSize.Small => 0.9, TextSize.Large => 1.12, TextSize.Huge => 1.25, _ => 1 };
         var p = Palette = Palette.Create(tone, swatch);
         var app = Application.Current;
         var mode = p.IsLight ? ThemeMode.Light : ThemeMode.Dark;
         if (app.ThemeMode != mode) app.ThemeMode = mode;
         void Set(string key, Rgb c, double alpha = 1) => app.Resources[key] = Frozen(new SolidColorBrush(ToColor(c, alpha)));
-        Set("Bg", p.Bg); Set("Surface", p.Surface); Set("Raised", p.Raised); Set("Hover", p.Hover); Set("Line", p.Line);
+        Set("Bg", p.Bg); Set("Surface", p.Surface, s.Glass switch { Glass.Soft => 0.72, Glass.Clear => 0.45, _ => 1 }); Set("Raised", p.Raised); Set("Hover", p.Hover); Set("Line", p.Line);
         Set("Text", p.Text); Set("Muted", p.Muted); Set("Accent", p.Accent); Set("AccentHover", p.AccentHover); Set("OnAccent", p.OnAccent);
         Set("AccentText", p.AccentText); Set("AccentSoft", p.AccentSoft); Set("Good", p.Good); Set("Warn", p.Warn); Set("Bad", p.Bad); Set("WarnSoft", p.WarnSoft);
-        Set("Sidebar", p.Surface, s.Backdrop == BackdropStyle.Plain ? 1 : 0.82);
+        Set("Sidebar", p.Surface, s.Backdrop == BackdropStyle.Plain ? 1 : s.Glass switch { Glass.Soft => 0.62, Glass.Clear => 0.4, _ => 0.82 });
+        foreach (var r in new[] { 8, 10, 12, 14, 18 }) app.Resources["R" + r] = new CornerRadius(Round(r, s.Corners));
+        app.Resources["RFocus"] = Round(10, s.Corners);
         // Casillas, deslizadores y listas de Windows usan el mismo color.
         foreach (var key in new[] { SystemColors.AccentColorKey, SystemColors.AccentColorLight1Key, SystemColors.AccentColorLight2Key, SystemColors.AccentColorLight3Key, SystemColors.AccentColorDark1Key, SystemColors.AccentColorDark2Key, SystemColors.AccentColorDark3Key })
             app.Resources[key] = ToColor(p.AccentText);
@@ -71,6 +77,8 @@ public static class ThemeManager
         app.Resources["TitleFade"] = TitleBar.Fade(p, s.Backdrop);
         Changed?.Invoke();
     }
+
+    private static double Round(double radius, Corners c) => c switch { Corners.Straight => 2, Corners.Round => Math.Round(radius * 1.7), _ => radius };
 
     private static Brush Glow(Rgb c, Point center, double alpha) =>
         Frozen(new RadialGradientBrush(ToColor(c, alpha), ToColor(c, 0)) { Center = center, GradientOrigin = center, RadiusX = 0.75, RadiusY = 0.75 });

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using Switch2Presence.Core.Infrastructure;
+using Switch2Presence.Core.Personal;
 using Switch2Presence.Core.Sessions;
 
 namespace Switch2Presence.Core.Data;
@@ -10,7 +11,7 @@ namespace Switch2Presence.Core.Data;
 public sealed record BackupGame(string Id, string Title, int Platform, string? Cover, string? AltCover, string? Publisher, string? Released, string? Page, string? Description, bool Custom,
     bool Favorite, long FavoriteAt, string? UserTitle, int? UserPlatform, string? UserCover, string? UserDescription);
 public sealed record BackupSession(string? Uid, string GameId, string Title, int Platform, string? Cover, long Started, long Ended, long Seconds);
-public sealed record BackupFile(string App, int Format, DateTime CreatedUtc, AppSettings? Settings, List<BackupGame> Games, List<BackupSession> Sessions, List<GameCard>? Cards = null);
+public sealed record BackupFile(string App, int Format, DateTime CreatedUtc, AppSettings? Settings, List<BackupGame> Games, List<BackupSession> Sessions, List<GameCard>? Cards = null, List<PersonalItem>? Personal = null);
 public readonly record struct BackupResult(int Sessions, int Games);
 
 [JsonSourceGenerationOptions(WriteIndented = true, UseStringEnumConverter = true)]
@@ -45,7 +46,7 @@ public static class Backup
             r => new BackupSession(S(r, 0), r.GetString(1), r.GetString(2), r.GetInt32(3), S(r, 4), r.GetInt64(5), r.GetInt64(6), r.GetInt64(7)));
         var cards = Read(c, HistoryRepository.CardColumns, HistoryRepository.ReadCard);
         var temp = file + ".tmp";
-        using (var to = File.Create(temp)) JsonSerializer.Serialize(to, new BackupFile(App, Format, DateTime.UtcNow, shared, games, sessions, cards), BackupJson.Default.BackupFile);
+        using (var to = File.Create(temp)) JsonSerializer.Serialize(to, new BackupFile(App, Format, DateTime.UtcNow, shared, games, sessions, cards, PersonalStore.Read(c)), BackupJson.Default.BackupFile);
         File.Move(temp, file, overwrite: true);
     }
 
@@ -105,6 +106,9 @@ public static class Backup
                 if (known.ExecuteScalar() is long at && at >= when) continue; // Gana la más reciente.
                 HistoryRepository.Write(c, tx, x with { At = when, Title = Short(x.Title) });
             }
+            var mine = PersonalStore.Read(c).ToDictionary(i => (i.Kind, i.Id));
+            foreach (var i in (copy.Personal ?? []).Where(PersonalStore.IsValid).Select(i => i with { At = Math.Clamp(i.At, 1, now) }).GroupBy(i => (i.Kind, i.Id)).Select(g => g.MaxBy(i => i.At)!).Take(PersonalStore.MaxItems))
+                if (PersonalStore.Replaces(mine.GetValueOrDefault((i.Kind, i.Id)), i, now)) PersonalStore.Write(c, tx, i);
             tx.Commit();
         }
         if (copy.Settings is { } from) settings.Update(s => { Copy(from, s); SettingsStore.Clean(s); });

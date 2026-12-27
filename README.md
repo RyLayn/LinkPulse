@@ -20,7 +20,9 @@
 ### On your Discord profile
 
 - Game title, cover art, console and elapsed time, through Discord's official Rich Presence.
-- If you like: docked or handheld mode, number of players, a short message, your Nintendo friend code and a small image on the cover.
+- **Profiles you switch with one tap**: Full, Low key, With friends, or your own, with the text you write and a preview.
+- If you like: docked or handheld mode, number of players, a short message, hours played, your Nintendo friend code and a small image on the cover.
+- **Settings for one game**: its own profile, mode and message.
 - Works with your Discord account connected, without having the Discord app open, or with the Discord app and no account connected.
 - Pause, resume or switch games at any time. A session you forget to stop ends on its own after the hours you choose.
 
@@ -28,6 +30,8 @@
 
 - **More than 20,000 Switch and Switch 2 games**, with instant search, filters and favorites.
 - **New releases on their own**: both apps check Nintendo's website twice a day, without updating LinkPulse. There are sections for what is new and what is coming soon.
+- **Your own lists**, with an icon and a color, and filters you can save.
+- **Three views**: grid, compact list and large covers.
 - **Add your own games** if one is missing.
 - **Game cards**: backlog, playing, finished or dropped, your rating from one to five stars and private notes.
 - **The whole catalog offline, if you want**: update it the quick way, or download every cover to keep it on your device, about 1.6 GB on Windows and 550 MB on Android. If the connection drops it continues on its own, and later updates only download what is missing. Saved covers show at once, even when you scroll fast.
@@ -41,7 +45,7 @@
 ### Windows and Android together
 
 - Use the phone as a remote for the PC, or on its own with the PC turned off. Pairing takes one QR code.
-- When they connect, both keep the same history, favorites and game cards.
+- When they connect, both keep the same history, favorites, game cards, lists, profiles and saved themes.
 - Move the session in progress from one to the other without losing its time.
 - On Android, a notification with pause and stop, and a Quick Settings button to stop your game or go back to the last one without opening the app.
 - On Windows, a tray icon with your latest games, keyboard shortcuts and start with Windows.
@@ -61,13 +65,17 @@
 ### Your style
 
 - Light, dark or black theme, 17 color schemes, a color taken from the cover of the game you are playing, or your own.
-- Plain, gradient or cover background, three cover sizes, and animations you can turn off.
+- Plain, gradient or cover background, three cover sizes, and animations you can slow down, speed up or turn off.
+- **Save your themes** and share them as a code or a file.
+- Corners, panel transparency and text size.
+- **Your home page**: choose its blocks and their order.
+- Six app icons on Android.
 - English and Spanish, following your system's language.
 
 ### Updates and backups
 
 - LinkPulse tells you when there is a new version. On Windows, it can download, check and install it for you.
-- On Windows, save a backup of your history, game cards, settings, favorites and games to move them to another PC.
+- On Windows, save a backup of your history, game cards, lists, profiles, settings, favorites and games to move them to another PC.
 
 ## How it works
 

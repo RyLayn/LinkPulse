@@ -86,13 +86,13 @@ public sealed unsafe partial class SocialClient : ISocialClient
             if (gameAsName)
             {
                 With(title, t => Discord_Activity_SetName(activity, *t));
-                With(platform, t => Discord_Activity_SetDetails(activity, t));
+                if (p.PlatformText.Length > 0) With(platform, t => Discord_Activity_SetDetails(activity, t));
                 if (p.Detail is not null) With(Presence.Fit(p.Detail), t => Discord_Activity_SetState(activity, t));
             }
             else
             {
                 With(title, t => Discord_Activity_SetDetails(activity, t));
-                With(Presence.Fit(p.PlatformLine), t => Discord_Activity_SetState(activity, t));
+                if (p.PlatformLine.Length > 0) With(Presence.Fit(p.PlatformLine), t => Discord_Activity_SetState(activity, t));
                 var details = 2;
                 Discord_Activity_SetStatusDisplayType(activity, &details);
             }

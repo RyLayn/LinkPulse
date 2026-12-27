@@ -229,6 +229,73 @@ class Hub(private val context: Context) {
 
     fun setLook(l: Look) { look.value = l; store.look = l }
 
+    /** Bloques de Inicio, tal como se guardan. Son de cada equipo: no se comparten con el PC. */
+    val home = MutableStateFlow(store.home)
+    fun setHome(blocks: List<String>) { home.value = blocks; store.home = blocks }
+
+    private var personalItems = store.personal().associateBy { it.key }
+    /** Perfiles, listas, ajustes por juego, filtros, temas y código de amigo. */
+    val personal = MutableStateFlow(Personal.parse(personalItems.values))
+    private var syncedOwn = -1
+    private val joining = Mutex()
+
+    /** Se guarda al momento y con la hora, para unirlo después con lo del PC. */
+    private fun setPersonal(id: String, item: Pair<String, String>) {
+        val known = personalItems[item.first to id]
+        if ((known?.data ?: "") == item.second) return
+        val now = System.currentTimeMillis()
+        adopt(listOf(PersonalItem(item.first, id, item.second, if (known != null && known.at <= now) maxOf(now, known.at + 1) else now)))
+        scope.launch { syncPersonal() }
+    }
+
+    private fun adopt(items: List<PersonalItem>) {
+        keep { store.savePersonal(items) }
+        personalItems = personalItems + items.associateBy { it.key }
+        val before = personal.value
+        personal.value = Personal.parse(personalItems.values)
+        val p = local.value ?: return
+        val old = before.own(p.game.id); val new = personal.value.own(p.game.id)
+        var d = p.detail ?: Detail()
+        if (old.mode != new.mode) d = d.copy(mode = new.mode ?: store.consoleMode)
+        if (old.note != new.note) d = d.copy(note = new.note)
+        if (d != p.detail) { local.value = p.copy(detail = d); save() }
+        if (said(local.value!!) != sent) publish() // Discord admite pocos cambios seguidos: solo los que se ven.
+    }
+
+    fun save(p: Profile) = setPersonal(p.id, Personal.item(p))
+    fun save(l: GameList) = setPersonal(l.id, Personal.item(l))
+    fun save(f: GameFilter) = setPersonal(f.id, Personal.item(f))
+    fun save(l: SavedLook) = setPersonal(l.id, Personal.item(l))
+    fun save(f: Friend) = setPersonal(Personal.FRIEND, Personal.item(f))
+    fun save(game: String, own: OwnGame) = setPersonal(game, Personal.item(own))
+    /** Un toque cambia de perfil. Si el juego en marcha tiene el suyo, se cambia ese. */
+    fun use(p: Profile, game: String? = null) {
+        val own = personal.value.own(game)
+        if (game != null && own.profile != null) save(game, own.copy(profile = p.id)) else setPersonal(Personal.ACTIVE, Personal.CONFIG to JSONObject().put("p", p.id).toString())
+    }
+    /** Borra uno propio o devuelve uno de serie a su estado original. */
+    fun remove(p: Profile) = setPersonal(p.id, Personal.PROFILE to "")
+    fun remove(l: GameList) = setPersonal(l.id, Personal.LIST to "")
+    fun remove(f: GameFilter) = setPersonal(f.id, Personal.FILTER to "")
+    fun remove(l: SavedLook) = setPersonal(l.id, Personal.LOOK to "")
+
+    /** Une lo personalizado con lo del PC; en cada cosa gana el último cambio. Lo que no se haya tocado mientras tanto queda como diga el PC. */
+    private suspend fun syncPersonal() {
+        if (pc.connection.value != PcConnection.CONNECTED || pc.ownRevision.value < 0) return
+        joining.withLock {
+            val sent = personalItems
+            runCatching { pc.personal(sent.values) }.onSuccess { (remote, revision) ->
+                syncedOwn = revision
+                val news = remote.filter { r -> val mine = personalItems[r.key]; if (mine == sent[r.key]) (mine?.data ?: "") != r.data else replaces(mine, r) }
+                if (news.isNotEmpty()) adopt(news)
+            }
+        }
+    }
+
+    /** Segundos jugados antes de esta partida. Se cuentan una vez: el texto no debe cambiar a mitad. */
+    private var played = 0L
+    fun linesOf(p: Profile, game: Game, detail: Detail) = Lines.of(p, game, detail, if (local.value?.game?.id == game.id) played else 0, personal.value.friend.published)
+
     fun usesPhone() = target.value == Target.PHONE || (target.value == Target.AUTO && pc.connection.value != PcConnection.CONNECTED)
 
     fun play(game: Game) = act {
@@ -270,7 +337,8 @@ class Hub(private val context: Context) {
     /** Cambia el modo de consola, los jugadores o el mensaje sin tocar el tiempo. */
     fun setDetail(new: Detail) {
         val d = new.clean()
-        store.consoleMode = d.mode
+        // El modo propio de un juego no debe quedarse para los demás.
+        if (personal.value.own(shown.value?.game?.id).mode == null) store.consoleMode = d.mode
         val p = local.value
         if (p == null) { act { pc.detail(d) }; return }
         if (p.detail == d) return
@@ -310,7 +378,9 @@ class Hub(private val context: Context) {
         touched = carry
         carried = carry
         store.last = game
-        local.value = Playing(Source.PHONE, Status.PLAYING, game, now - carry, carry, detail = Detail(store.consoleMode))
+        played = store.played(game.id)
+        val own = personal.value.own(game.id)
+        local.value = Playing(Source.PHONE, Status.PLAYING, game, now - carry, carry, detail = Detail(own.mode ?: store.consoleMode, note = own.note))
         save()
         publish()
         if (service) ContextCompat.startForegroundService(context, Intent(context, PresenceService::class.java))
@@ -341,7 +411,16 @@ class Hub(private val context: Context) {
         scope.launch { syncHistory() }
     }
 
-    fun publish() { local.value?.let { if (it.status == Status.PLAYING) DiscordDirect.publish(context, scope, it.game, store.platformText, (it.detail ?: Detail()).text(store.friendCode), if (store.showTime) it.since else 0, store.linkButton) } }
+    fun publish() { local.value?.let { if (it.status == Status.PLAYING) {
+        val s = said(it)
+        sent = s
+        DiscordDirect.publish(context, scope, it.game, s.first, s.second, if (s.time) it.since else 0, s.link)
+    } } }
+
+    /** Lo que se cuenta en Discord, sin el juego ni la hora. */
+    private data class Said(val first: String, val second: String, val time: Boolean, val link: Boolean)
+    private var sent: Said? = null
+    private fun said(p: Playing) = personal.value.profileOf(p.game.id).let { f -> linesOf(f, p.game, p.detail ?: Detail()).let { (a, b) -> Said(a, b, f.time, f.link) } }
 
     private fun session(p: Playing) = System.currentTimeMillis().let { now -> Session(uid, p.game, began / 1000, now / 1000, (p.elapsedNow(now) - carried) / 1000).sane() }
     private fun closeSession() { local.value?.let { keep { store.saveSession(session(it), closed = true) }; behind = true } }
@@ -383,6 +462,7 @@ class Hub(private val context: Context) {
         started = o.optLong("started", began)
         local.value = Playing(Source.PHONE, Status.valueOf(o.getString("status")), Game.fromJson(o.getJSONObject("game")), o.getLong("since"), o.getLong("elapsed"), detail = Detail.read(o) ?: Detail(store.consoleMode))
         keep { store.closeInterrupted(uid) }
+        played = store.played(local.value!!.game.id)
         if (show) publish()
         return true
     }
@@ -462,7 +542,8 @@ class Hub(private val context: Context) {
         scope.launch {
             account.view.map { it.state == DiscordAccount.State.IN }.distinctUntilChanged().drop(1).collect { DiscordDirect.clear(); DiscordDirect.refresh(context); publish() }
         }
-        pc.onConnected = { syncedRevision = -1; syncHistory(); syncFavorites() }
+        pc.onConnected = { syncedRevision = -1; syncedOwn = -1; syncHistory(); syncFavorites(); syncPersonal() }
+        scope.launch { pc.ownRevision.collect { if (it >= 0 && it != syncedOwn) syncPersonal() } }
         scope.launch { pc.historyRevision.collect { if (it >= 0 && it != store.syncRevision) syncHistory() } }
         scope.launch { loadCards() }
         scope.launch { pc.favoritesRevision.collect { if (it >= 0 && it != syncedRevision) syncFavorites() } }

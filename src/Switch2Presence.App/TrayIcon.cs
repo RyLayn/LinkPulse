@@ -10,7 +10,7 @@ public sealed class TrayIcon : IDisposable
     private readonly AppHost _host;
     private readonly NotifyIcon _icon;
     private readonly ToolStripMenuItem _game = new() { Enabled = false }, _discord = new() { Enabled = false }, _mode = new() { Enabled = false }, _signal = new() { Enabled = false };
-    private readonly ToolStripMenuItem _pause, _resume, _stop, _recent = new(Tr("Jugar a")), _console = new(Tr("Modo de la consola"));
+    private readonly ToolStripMenuItem _pause, _resume, _stop, _recent = new(Tr("Jugar a")), _console = new(Tr("Modo de la consola")), _profile = new(Tr("Perfil de Discord"));
 
     public TrayIcon(AppHost host, Action open, Action exit)
     {
@@ -21,11 +21,11 @@ public sealed class TrayIcon : IDisposable
         var menu = new ContextMenuStrip { ShowImageMargin = false };
         var openItem = new ToolStripMenuItem(Tr("Abrir aplicación"), null, (_, _) => open());
         openItem.Font = new System.Drawing.Font(openItem.Font, System.Drawing.FontStyle.Bold);
-        menu.Items.AddRange([openItem, new ToolStripSeparator(), _game, _discord, _mode, _signal, new ToolStripSeparator(), _recent, _console, _pause, _resume, _stop, new ToolStripSeparator(), new ToolStripMenuItem(Tr("Cerrar"), null, (_, _) => exit())]);
+        menu.Items.AddRange([openItem, new ToolStripSeparator(), _game, _discord, _mode, _signal, new ToolStripSeparator(), _recent, _console, _profile, _pause, _resume, _stop, new ToolStripSeparator(), new ToolStripMenuItem(Tr("Cerrar"), null, (_, _) => exit())]);
         ((ToolStripDropDownMenu)_console.DropDown).ShowCheckMargin = true;
         ((ToolStripDropDownMenu)_console.DropDown).ShowImageMargin = false;
         foreach (var mode in Enum.GetValues<ConsoleMode>()) _console.DropDownItems.Add(new ToolStripMenuItem(PlayDetail.Label(mode), null, (_, _) => host.Activity.SetDetail(host.Activity.Detail with { Mode = mode })) { Tag = mode });
-        menu.Opening += (_, _) => { FillRecent(); Refresh(); };
+        menu.Opening += (_, _) => { FillRecent(); FillProfiles(); Refresh(); };
         using var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico")).Stream;
         _icon = new NotifyIcon { Icon = new System.Drawing.Icon(stream, SystemInformation.SmallIconSize), ContextMenuStrip = menu, Visible = true };
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) open(); };
@@ -59,6 +59,15 @@ public sealed class TrayIcon : IDisposable
         foreach (var g in _host.Library.Query(null, Core.Library.LibraryFilter.Recent, Core.Library.LibrarySort.TitleAscending).Take(8))
             _recent.DropDownItems.Add(new ToolStripMenuItem(Short(g.Title), null, (_, _) => _host.Activity.Play(g)));
         _recent.Visible = _recent.DropDownItems.Count > 0;
+    }
+
+    private void FillProfiles()
+    {
+        _profile.DropDownItems.Clear();
+        ((ToolStripDropDownMenu)_profile.DropDown).ShowCheckMargin = true;
+        ((ToolStripDropDownMenu)_profile.DropDown).ShowImageMargin = false;
+        var data = _host.Personal.Data;
+        foreach (var p in data.Profiles) _profile.DropDownItems.Add(new ToolStripMenuItem(Short(p.Shown), null, (_, _) => _host.Personal.Use(p)) { Checked = p.Id == data.Active.Id });
     }
 
     private void Refresh()

@@ -7,6 +7,7 @@ using Switch2Presence.Core.Capture;
 using Switch2Presence.Core.Covers;
 using Switch2Presence.Core.Discord;
 using Switch2Presence.Core.Infrastructure;
+using Switch2Presence.Core.Personal;
 using Switch2Presence.Core.Remote;
 
 namespace Switch2Presence.App.Views;
@@ -86,9 +87,8 @@ public partial class SettingsPage : UserControl, IPage
     {
         var s = Host.Settings.Current;
         GameAsTitle.IsChecked = s.TitleMode == TitleMode.Automatic;
-        PlatformText.Text = s.ShownPlatformText;
         SmallImage.Text = s.SmallImage;
-        (ShowTime.IsChecked, LinkButton.IsChecked, FriendCode.Text, FriendNote.Text) = (s.ShowTime, s.LinkButton, s.FriendCode, Tr(FriendHelp));
+        ShowPersonal();
         SmallNote.Text = Tr(SmallHelp);
         (ModeAuto.IsChecked, ModeManual.IsChecked) = (s.CaptureEnabled, !s.CaptureEnabled);
         StopOnLost.IsChecked = s.StopOnSignalLost;
@@ -142,6 +142,10 @@ public partial class SettingsPage : UserControl, IPage
         }
         Chips(Backdrops, s.Backdrop, (x, v) => x.Backdrop = v, (Tr("Liso"), BackdropStyle.Plain), (Tr("Degradado"), BackdropStyle.Gradient), (Tr("Portada del juego"), BackdropStyle.Cover));
         Chips(Scales, s.CoverScale, (x, v) => x.CoverScale = v, (Tr("Pequeñas"), CoverScale.Small), (Tr("Medianas"), CoverScale.Medium), (Tr("Grandes"), CoverScale.Large));
+        Chips(Paces, s.Pace, (x, v) => x.Pace = v, (Tr("Tranquilo"), Pace.Calm), (Tr("Normal"), Pace.Normal), (Tr("Rápido"), Pace.Fast));
+        Chips(Edges, s.Corners, (x, v) => x.Corners = v, (Tr("Rectas"), Corners.Straight), (Tr("Suaves"), Corners.Soft), (Tr("Redondas"), Corners.Round));
+        Chips(Glasses, s.Glass, (x, v) => x.Glass = v, (Tr("Sólidos"), Glass.Solid), (Tr("Translúcidos"), Glass.Soft), (Tr("Cristal"), Glass.Clear));
+        Chips(Sizes, s.TextSize, (x, v) => x.TextSize = v, (Tr("Pequeño"), TextSize.Small), (Tr("Normal"), TextSize.Normal), (Tr("Grande"), TextSize.Large), (Tr("Muy grande"), TextSize.Huge));
         foreach (var (text, value) in new[] { (Tr("Según Windows"), AppLanguage.Automatic), ("Español", AppLanguage.Spanish), ("English", AppLanguage.English) })
         {
             var chip = new RadioButton { Content = text, Style = (Style)FindResource("Chip"), GroupName = "idioma", IsChecked = s.Language == value };
@@ -159,13 +163,107 @@ public partial class SettingsPage : UserControl, IPage
     private void ShowLook()
     {
         var id = Host.Settings.Current.ThemeColor;
+        PacePanel.Visibility = Host.Settings.Current.Animations ? Visibility.Visible : Visibility.Collapsed;
         HuePanel.Visibility = id == Swatch.Custom ? Visibility.Visible : Visibility.Collapsed;
         ColorNote.Text = id switch { Swatch.OfGame => Tr("Cambia solo con la portada del juego que elijas."), Swatch.Custom => Tr("Mueve el tono hasta que te guste."), _ => Tf($"Elegido: {Tr(Swatch.Find(id).Name)}.") };
     }
 
     private readonly System.Windows.Threading.DispatcherTimer _hue = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private void OnHue(object s, RoutedPropertyChangedEventArgs<double> e) { if (!_loading) { _hue.Stop(); _hue.Start(); } }
-    private const string FriendHelp = "Lo verá cualquiera que pueda ver tu actividad en Discord. Déjalo en blanco para no mostrarlo.";
+    private const string FriendHelp = "Lo encuentras en la consola, en tu página de usuario. Se guarda en tus equipos.";
+
+    private object? _personal;
+    /// <summary>Perfiles, código de amigo y temas. También cambian desde el móvil.</summary>
+    private void ShowPersonal()
+    {
+        var data = Host.Personal.Data;
+        if (ReferenceEquals(_personal, data)) return;
+        _personal = data;
+        if (!FriendCode.IsKeyboardFocused) FriendCode.Text = data.Friend.Code;
+        FriendShown.IsChecked = data.Friend.Show;
+        FriendCopy.IsEnabled = FriendShown.IsEnabled = data.Friend.Code.Length > 0;
+        if (FriendNote.Text.Length == 0) FriendNote.Text = Tr(FriendHelp);
+        ProfileRows.Children.Clear();
+        foreach (var p in data.Profiles)
+        {
+            var edit = Form.Button(Tr("Cambiar…"), "BtnGhost", () => PersonalDialogs.Profile(this, p));
+            System.Windows.Automation.AutomationProperties.SetName(edit, Tr("Cambiar el perfil ") + p.Shown);
+            DockPanel.SetDock(edit, Dock.Right);
+            var text = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
+            text.Children.Add(Form.Text(p.Shown, "Body"));
+            var (first, second) = Host.Activity.LinesOf(p);
+            text.Children.Add(Form.Text(string.Join(" / ", new[] { first, second }.Where(t => t.Length > 0)) is { Length: > 0 } sample ? sample : Tr("Solo el nombre del juego")));
+            var face = new DockPanel();
+            var icon = Controls.Icon.Make(p.Icon, 20);
+            DockPanel.SetDock(icon, Dock.Left);
+            face.Children.Add(icon);
+            face.Children.Add(text);
+            var use = new RadioButton { Content = face, GroupName = "perfil en uso", IsChecked = p.Id == data.Active.Id, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(10, 6, 0, 6) };
+            System.Windows.Automation.AutomationProperties.SetName(use, p.Shown);
+            use.Checked += (_, _) => Host.Personal.Use(p);
+            ProfileRows.Children.Add(new DockPanel { Children = { edit, use } });
+        }
+        ShowThemes(data);
+    }
+
+    private void ShowThemes(PersonalData data)
+    {
+        Themes.Children.Clear();
+        foreach (var look in data.Looks)
+        {
+            var swatch = look.Look.Color switch { Swatch.Custom => Swatch.FromHue(look.Look.Hue), Swatch.OfGame => Swatch.All[0], var id => Swatch.Find(id) };
+            var dot = new System.Windows.Shapes.Ellipse { Width = 18, Height = 18, Margin = new Thickness(0, 0, 9, 0), Fill = new LinearGradientBrush(ThemeManager.ToColor(swatch.Main), ThemeManager.ToColor(swatch.Second), 45) };
+            var face = new StackPanel { Orientation = Orientation.Horizontal, Children = { dot, new TextBlock { Text = look.Name, VerticalAlignment = VerticalAlignment.Center } } };
+            var apply = new Button { Content = face, Style = (Style)FindResource("Btn"), Padding = new Thickness(12, 7, 14, 7), ToolTip = Tr("Usar este tema") };
+            System.Windows.Automation.AutomationProperties.SetName(apply, Tr("Usar el tema ") + look.Name);
+            apply.Click += (_, _) => Apply(look);
+            var share = Form.Mini("\uE72D", Tr("Compartir ") + look.Name, () => PersonalDialogs.Share(this, look));
+            var remove = Form.Mini("\uE74D", Tr("Eliminar ") + look.Name, () => { if (Ask.Confirm(this, Tf($"¿Eliminar el tema «{look.Name}»?"), Tr("El aspecto de ahora no cambia."), Tr("Eliminar"))) Host.Personal.Remove(look); });
+            Themes.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 12, 8), Children = { apply, share, remove } });
+        }
+    }
+
+    private void Apply(SavedLook look)
+    {
+        Commit();
+        Host.Settings.Update(look.Look.ApplyTo);
+        _discard = true; // Los controles aún enseñan el tema de antes: la página se vuelve a crear.
+        Dispatcher.BeginInvoke(() => (Window.GetWindow(this) as MainWindow)?.ReopenSettings());
+    }
+
+    private void SaveTheme(object s, RoutedEventArgs e)
+    {
+        if (PersonalDialogs.AskName(this, Tr("Guardar este tema")) is { } name) Host.Personal.Save(new SavedLook(PersonalStore.NewId(), name, Look.Of(Host.Settings.Current), PersonalStore.Now));
+    }
+
+    private void ImportTheme(object s, RoutedEventArgs e)
+    {
+        if (PersonalDialogs.Import(this) is not { } look) return;
+        Host.Personal.Save(look);
+        Apply(look);
+    }
+
+    private void CustomizeHome(object s, RoutedEventArgs e) => PersonalDialogs.Home(this);
+    private void NewProfile(object s, RoutedEventArgs e) { if (PersonalDialogs.Profile(this) is { } p) Host.Personal.Use(p); }
+
+    private void OnFriend(object s, RoutedEventArgs e)
+    {
+        if (_loading || _discard) return;
+        var code = PlayDetail.FriendCode(FriendCode.Text);
+        FriendNote.Text = code is null ? Tr("No se ha guardado: son doce cifras, como SW-1234-5678-9012.") : Tr(FriendHelp);
+        Tint(FriendNote, code is null ? "Bad" : "Muted");
+        if (code is null) return;
+        FriendCode.Text = code;
+        Host.Personal.Save(new FriendCard(code, code.Length > 0 && FriendShown.IsChecked == true));
+    }
+
+    private void CopyFriend(object s, RoutedEventArgs e)
+    {
+        OnFriend(s, e);
+        if (!PersonalDialogs.Copy(Host.Personal.Data.Friend.Code)) return;
+        FriendCopy.Content = Tr("Copiado");
+        Motion.Settle(FriendCopy);
+    }
     private const string SmallHelp = "Dirección https de una imagen. Aparece en la esquina de la portada.";
     private void OpenAuthor(object s, RoutedEventArgs e) => MainWindow.OpenAuthor();
     private void OpenReleases(object s, RoutedEventArgs e) => MainWindow.OpenReleases();
@@ -224,6 +322,7 @@ public partial class SettingsPage : UserControl, IPage
     {
         Account.Visibility = AccountCard.Available ? Visibility.Visible : Visibility.Collapsed;
         Account.Refresh();
+        ShowPersonal();
         var info = StatusText.Discord(Host.Discord);
         (DiscordNote.Text, DiscordNote.Foreground) = ($"{info.Title}. {info.Detail}", info.Color);
 
@@ -265,7 +364,7 @@ public partial class SettingsPage : UserControl, IPage
     };
 
     /// <summary>Guarda lo que se esté escribiendo: al cerrar la ventana, el cuadro no llega a perder el foco.</summary>
-    public void Commit() => OnChange(this, new RoutedEventArgs());
+    public void Commit() { if (FriendCode.IsKeyboardFocused) OnFriend(this, new RoutedEventArgs()); OnChange(this, new RoutedEventArgs()); }
 
     /// <summary>El límite solo se guarda si se escribió: también lo cambia la descarga de portadas, y guardar el de antes las borraría.</summary>
     private bool _limitEdited;
@@ -284,18 +383,11 @@ public partial class SettingsPage : UserControl, IPage
         var smallOk = small.Length == 0 || !small.Contains(':') || CoverCache.ValidateUrl(small).Ok;
         SmallNote.Text = smallOk ? Tr(SmallHelp) : Tr("No se ha guardado: ") + CoverCache.ValidateUrl(small).Problem;
         Tint(SmallNote, smallOk ? "Muted" : "Bad");
-        var friend = PlayDetail.FriendCode(FriendCode.Text);
-        if (friend is not null) FriendCode.Text = friend;
-        FriendNote.Text = friend is null ? Tr("No se ha guardado: son doce cifras, como SW-1234-5678-9012.") : Tr(FriendHelp);
-        Tint(FriendNote, friend is null ? "Bad" : "Muted");
-        if (string.IsNullOrWhiteSpace(PlatformText.Text)) PlatformText.Text = Tr(AppSettings.DefaultPlatformText);
+        PacePanel.Visibility = Animate.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         Host.Settings.Update(s =>
         {
             s.TitleMode = GameAsTitle.IsChecked == true ? TitleMode.Automatic : TitleMode.Compatible;
-            s.PlatformText = PlatformText.Text.Trim() is var t && (t == AppSettings.DefaultPlatformText || t == Tr(AppSettings.DefaultPlatformText)) ? AppSettings.DefaultPlatformText : t;
             if (smallOk) s.SmallImage = small;
-            if (friend is not null) s.FriendCode = friend;
-            (s.ShowTime, s.LinkButton) = (ShowTime.IsChecked == true, LinkButton.IsChecked == true);
             s.CaptureEnabled = ModeAuto.IsChecked == true;
             s.StopOnSignalLost = StopOnLost.IsChecked == true;
             s.OnSignalReturn = ResumeOnReturn.IsChecked == true ? SignalReturnAction.ResumeAutomatically : SignalReturnAction.DoNothing;

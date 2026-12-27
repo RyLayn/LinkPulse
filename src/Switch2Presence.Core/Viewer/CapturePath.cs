@@ -18,7 +18,7 @@ public static class CapturePath
         }
     }
 
-    internal static string Folder(string? game)
+    public static string Folder(string? game)
     {
         var bad = Path.GetInvalidFileNameChars();
         var name = new string([.. (game ?? "").Select(c => bad.Contains(c) ? ' ' : c)]);

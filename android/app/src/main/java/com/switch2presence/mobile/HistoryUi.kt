@@ -2,7 +2,6 @@ package com.switch2presence.mobile
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -172,7 +171,7 @@ private fun Line(game: Game, note: String, time: String, modifier: Modifier, end
 }
 
 @Composable
-internal fun Summary(r: HistoryData, modifier: Modifier) = Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+internal fun Summary(r: HistoryData, modifier: Modifier) = Surface(modifier, shape = round(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
     BoxWithConstraints {
         val wide = maxWidth >= 560.dp
         val figures = @Composable { m: Modifier ->

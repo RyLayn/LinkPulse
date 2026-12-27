@@ -30,9 +30,8 @@ public sealed class AppSettings
     [JsonIgnore] public string ActiveApplicationId => string.IsNullOrWhiteSpace(DiscordApplicationId) ? LinkPulseApplicationId : DiscordApplicationId;
     public TitleMode TitleMode { get; set; } = TitleMode.Automatic;
     public const string DefaultPlatformText = "Jugando en Nintendo Switch 2";
+    /// <summary>Desde la 1.14 esto, <see cref="ShowTime"/>, <see cref="FriendCode"/> y <see cref="LinkButton"/> viven en los perfiles (PersonalStore). Aquí solo se leen los de antes.</summary>
     public string PlatformText { get; set; } = DefaultPlatformText;
-    /// <summary>Lo que se publica: el texto de serie, en el idioma de la aplicación.</summary>
-    [JsonIgnore] public string ShownPlatformText => Tr(PlatformText);
     public AppLanguage Language { get; set; }
     /// <summary>URL https o clave de un recurso subido al portal de Discord. Vacío = sin imagen pequeña.</summary>
     public string SmallImage { get; set; } = "";
@@ -81,9 +80,7 @@ public sealed class AppSettings
     /// <summary>Último modo de consola elegido. Se conserva de una partida a otra.</summary>
     public ConsoleMode ConsoleMode { get; set; }
     public bool ShowTime { get; set; } = true;
-    /// <summary>Código de amigo de Nintendo, si el usuario quiere enseñarlo. Vacío = no se muestra.</summary>
     public string FriendCode { get; set; } = "";
-    /// <summary>Añade al perfil un botón que lleva a la descarga de LinkPulse.</summary>
     public bool LinkButton { get; set; }
 
     public bool CheckUpdates { get; set; } = true;
@@ -107,6 +104,13 @@ public sealed class AppSettings
     public BackdropStyle Backdrop { get; set; } = BackdropStyle.Gradient;
     public bool Animations { get; set; } = true;
     public CoverScale CoverScale { get; set; } = CoverScale.Medium;
+    public Corners Corners { get; set; } = Corners.Soft;
+    public Glass Glass { get; set; } = Glass.Solid;
+    public Pace Pace { get; set; } = Pace.Normal;
+    public TextSize TextSize { get; set; } = TextSize.Normal;
+    public LibraryView LibraryView { get; set; }
+    /// <summary>Orden y visibilidad de los bloques de Inicio (<see cref="HomeLayout"/>). Vacío = como viene de serie.</summary>
+    public List<string> HomeBlocks { get; set; } = [];
     /// <summary>Última posición y tamaño de la ventana.</summary>
     public Area? Window { get; set; }
     public bool WindowMaximized { get; set; }
@@ -150,7 +154,7 @@ public sealed class SettingsStore
         Current.CustomHue = Math.Clamp(Current.CustomHue, 0, 359);
         Current.ClipSeconds = Math.Clamp(Current.ClipSeconds, 15, 120);
         (Current.ViewerInput, Current.ViewerOutput, Current.SmallImage, Current.ThemeColor, Current.CapturesFolder) = (Current.ViewerInput ?? "", Current.ViewerOutput ?? "", Current.SmallImage ?? "", Current.ThemeColor ?? "rojo", Current.CapturesFolder ?? "");
-        (Current.SignalProfiles, Current.RemoteDevices) = (Current.SignalProfiles ?? [], Current.RemoteDevices ?? []);
+        (Current.SignalProfiles, Current.RemoteDevices, Current.HomeBlocks) = (Current.SignalProfiles ?? [], Current.RemoteDevices ?? [], Current.HomeBlocks ?? []);
         // El texto de serie sigue al idioma; el que haya escrito el usuario no se toca.
         if (string.IsNullOrWhiteSpace(Current.PlatformText)) Current.PlatformText = AppSettings.DefaultPlatformText;
     }

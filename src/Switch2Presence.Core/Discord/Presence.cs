@@ -6,10 +6,12 @@ using Switch2Presence.Core.Library;
 namespace Switch2Presence.Core.Discord;
 
 /// <summary>Actividad que se quiere mostrar, independiente del formato de Discord.</summary>
+/// <param name="PlatformText">Primera línea bajo el juego. Vacía = no se envía.</param>
+/// <param name="Detail">Segunda línea, o null.</param>
 public sealed record Presence(string GameTitle, string PlatformText, string? CoverUrl, string? SmallImage, string SmallText, DateTimeOffset Start, string? Detail = null, bool ShowTime = true, bool LinkButton = false)
 {
     public static Presence For(Game game, AppSettings s, DateTimeOffset start) =>
-        new(game.Title, s.ShownPlatformText, game.CoverUrl, string.IsNullOrWhiteSpace(s.SmallImage) ? null : s.SmallImage.Trim(), "Nintendo Switch 2", start);
+        new(game.Title, Tr(AppSettings.DefaultPlatformText), game.CoverUrl, string.IsNullOrWhiteSpace(s.SmallImage) ? null : s.SmallImage.Trim(), "Nintendo Switch 2", start);
 
     /// <summary>
     /// Construye el objeto "activity" de SET_ACTIVITY.
@@ -22,13 +24,13 @@ public sealed record Presence(string GameTitle, string PlatformText, string? Cov
         if (gameAsName)
         {
             activity["name"] = Fit(GameTitle);
-            activity["details"] = Fit(PlatformText);
+            if (PlatformText.Length > 0) activity["details"] = Fit(PlatformText);
             if (Detail is not null) activity["state"] = Fit(Detail);
         }
         else
         {
             activity["details"] = Fit(GameTitle);
-            activity["state"] = Fit(PlatformLine);
+            if (PlatformLine.Length > 0) activity["state"] = Fit(PlatformLine);
             activity["status_display_type"] = 2;
         }
         if (ShowTime) activity["timestamps"] = new JsonObject { ["start"] = Start.ToUnixTimeMilliseconds() };
@@ -51,7 +53,15 @@ public sealed record Presence(string GameTitle, string PlatformText, string? Cov
 
     public static string ButtonLabel => Tr("Conseguir LinkPulse");
     /// <summary>En el modo compatible solo queda una línea para la consola y los detalles.</summary>
-    public string PlatformLine => Detail is null ? PlatformText : $"{PlatformText}, {char.ToLower(Detail[0])}{Detail[1..]}";
+    public string PlatformLine => Join(PlatformText, Detail);
+    public static string Join(string first, string? second)
+    {
+        if (string.IsNullOrEmpty(second)) return first;
+        if (first.Length == 0) return second;
+        // «…, modo dock»: solo lo que escribe LinkPulse pasa a minúscula; el texto del usuario se respeta.
+        var own = second.StartsWith(Tr("Modo dock"), StringComparison.Ordinal) || second.StartsWith(Tr("Modo portátil"), StringComparison.Ordinal);
+        return own ? $"{first}, {char.ToLower(second[0])}{second[1..]}" : $"{first}, {second}";
+    }
 
     /// <summary>Ajusta a los límites prácticos de Discord: entre 2 y 128 bytes, sin partir caracteres.</summary>
     public static string Fit(string text)

@@ -60,15 +60,15 @@ object DiscordDirect {
     }
 
     /** [since] = 0 no muestra el tiempo. */
-    fun publish(context: Context, scope: CoroutineScope, game: Game, text: String, detail: String?, since: Long, link: Boolean) {
+    fun publish(context: Context, scope: CoroutineScope, game: Game, first: String, second: String, since: Long, link: Boolean) {
         refresh(context)
         if (state.value == State.NO_SDK || state.value == State.NO_DISCORD) return
         runCatching {
             load(context)
             val cover = (game.cover ?: game.alt)?.takeIf { coverProblem(it) == null }?.toByteArray()
             val title = fit(game.title).toByteArray()
-            val line = fit(text).toByteArray()
-            val more = detail?.let { fit(it).toByteArray() }
+            val line = first.ifEmpty { null }?.let { fit(it).toByteArray() }
+            val more = second.ifEmpty { null }?.let { fit(it).toByteArray() }
             val page = if (link) RELEASES.toByteArray() else null
             send = { nativeUpdate(title, line, more, cover, page, tr("Conseguir LinkPulse").toByteArray(), since); waiting = true }
             state.value = State.SENDING
@@ -191,7 +191,7 @@ object DiscordDirect {
     private external fun nativeRenew(token: String)
     private external fun nativeDisconnect()
     private external fun nativeInit(appId: Long)
-    private external fun nativeUpdate(game: ByteArray, platform: ByteArray, detail: ByteArray?, cover: ByteArray?, page: ByteArray?, label: ByteArray, startMillis: Long)
+    private external fun nativeUpdate(game: ByteArray, platform: ByteArray?, detail: ByteArray?, cover: ByteArray?, page: ByteArray?, label: ByteArray, startMillis: Long)
     private external fun nativeClear()
     private external fun nativePump()
 }

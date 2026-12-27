@@ -4,7 +4,7 @@
     <DataTemplate x:Key="Shelf">
       <Button Style="{StaticResource Card}" Width="150" Click="OpenCard" ToolTip="{Binding Title}" AutomationProperties.Name="{Binding Title}">
         <StackPanel>
-          <c:CoverImage Width="134" Height="134" CornerRadius="10" Url="{Binding CoverUrl}" AltUrl="{Binding AltCoverUrl}" Title="{Binding Title}" DecodeWidth="270"/>
+          <c:CoverImage Width="134" Height="134" CornerRadius="{DynamicResource R10}" Url="{Binding CoverUrl}" AltUrl="{Binding AltCoverUrl}" Title="{Binding Title}" DecodeWidth="270"/>
           <TextBlock Text="{Binding Title}" Style="{StaticResource Note}" Foreground="{DynamicResource Text}" Height="36" TextTrimming="CharacterEllipsis" Margin="0,7,0,0"/>
           <TextBlock Text="{Binding Caption}" Style="{StaticResource Note}" FontSize="12" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
         </StackPanel>
@@ -23,7 +23,7 @@
   </UserControl.Resources>
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel x:Name="Root" Margin="32,28" MaxWidth="1760">
-      <Border x:Name="SetupBanner" Background="{DynamicResource WarnSoft}" CornerRadius="12" Padding="18,14" Margin="0,0,0,20">
+      <Border x:Name="SetupBanner" Background="{DynamicResource WarnSoft}" CornerRadius="{DynamicResource R12}" Padding="18,14" Margin="0,0,0,20">
         <DockPanel>
           <Button x:Name="BannerButton" DockPanel.Dock="Right" Style="{StaticResource Btn}" Content="Abrir configuración" Click="OpenSettings" Margin="16,0,0,0" VerticalAlignment="Center"/>
           <StackPanel>
@@ -33,7 +33,7 @@
         </DockPanel>
       </Border>
 
-      <Border x:Name="UpdateBanner" Background="{DynamicResource AccentSoft}" CornerRadius="12" Padding="18,14" Margin="0,0,0,20">
+      <Border x:Name="UpdateBanner" Background="{DynamicResource AccentSoft}" CornerRadius="{DynamicResource R12}" Padding="18,14" Margin="0,0,0,20">
         <DockPanel>
           <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0">
             <Button x:Name="UpdateNow" Style="{StaticResource BtnPrimary}" Content="Descargar" Click="OpenUpdate"/>
@@ -52,15 +52,15 @@
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition x:Name="WeekColumn" Width="0"/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <Grid x:Name="Hero">
-        <Border CornerRadius="18" Background="{DynamicResource Surface}"/>
+        <Border CornerRadius="{DynamicResource R18}" Background="{DynamicResource Surface}"/>
         <!-- La misma portada, ya difuminada, tiñe el panel. A la derecha, donde no hay texto, se ve más. -->
-        <Border x:Name="HeroArt" CornerRadius="18" IsHitTestVisible="False">
+        <Border x:Name="HeroArt" CornerRadius="{DynamicResource R18}" IsHitTestVisible="False">
           <Border.OpacityMask><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#58000000" Offset="0"/><GradientStop Color="#58000000" Offset="0.86"/><GradientStop x:Name="ArtEdge" Color="#FF000000" Offset="1"/></LinearGradientBrush></Border.OpacityMask>
         </Border>
       <Grid x:Name="HeroBody" Margin="22">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <c:CoverImage x:Name="Cover" x:FieldModifier="private" Width="270" Height="270" DecodeWidth="640" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Top" Title="Elige un juego"/>
+        <c:CoverImage x:Name="Cover" x:FieldModifier="private" Width="270" Height="270" DecodeWidth="640" CornerRadius="{DynamicResource R14}" HorizontalAlignment="Left" VerticalAlignment="Top" Title="Elige un juego"/>
         <StackPanel x:Name="Info" Grid.Column="1" Margin="28,0,0,0" VerticalAlignment="Center">
           <TextBlock x:Name="StateLabel" Style="{StaticResource Note}" FontSize="14"/>
           <TextBlock x:Name="GameTitle" Style="{StaticResource H1}" FontSize="32" TextWrapping="Wrap" MaxHeight="130" TextTrimming="CharacterEllipsis"/>
@@ -83,26 +83,27 @@
         </StackPanel>
       </Grid>
       </Grid>
-        <Border x:Name="WeekPanel" Style="{StaticResource Panel}" CornerRadius="18">
+      </Grid>
+
+
+      <!-- Se reparten en Arrange, según el orden elegido. -->
+      <StackPanel x:Name="Blocks">
+        <Border x:Name="WeekPanel" Style="{StaticResource Panel}" CornerRadius="{DynamicResource R18}">
           <DockPanel>
             <TextBlock x:Name="WeekTitle" DockPanel.Dock="Top" Style="{StaticResource H2}" Text="Tu semana" Margin="0,0,0,12"/>
             <UniformGrid x:Name="WeekStats" DockPanel.Dock="Top" Columns="3"/>
             <v:WeekChart x:Name="Week" x:FieldModifier="private" Margin="0,16,0,0" VerticalAlignment="Bottom"/>
           </DockPanel>
         </Border>
-      </Grid>
-
       <Border x:Name="StatusPanel" Style="{StaticResource Panel}" Margin="0,28,0,0" Padding="20,16">
         <UniformGrid x:Name="StatusGrid" Columns="3"/>
       </Border>
-
-      <Grid x:Name="Lower" Margin="0,28,0,0">
-        <Grid.ColumnDefinitions><ColumnDefinition x:Name="PreviewColumn" Width="360"/><ColumnDefinition x:Name="RecentColumn"/></Grid.ColumnDefinitions>
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel>
+        <StackPanel x:Name="PreviewPanel">
           <TextBlock Style="{StaticResource H2}" Text="Así se envía a Discord" Margin="0,0,0,10"/>
           <Border Style="{StaticResource Panel}" Padding="14">
             <StackPanel>
+              <WrapPanel x:Name="Profiles"/>
+              <TextBlock x:Name="ProfileNote" Style="{StaticResource Note}" Margin="0,0,0,12"/>
               <DockPanel>
                 <Grid DockPanel.Dock="Left" Width="76" Height="76" Margin="0,0,14,0">
                   <c:CoverImage x:Name="PreviewCover" DecodeWidth="160"/>
@@ -126,28 +127,38 @@
             </StackPanel>
           </Border>
         </StackPanel>
-        <StackPanel x:Name="RecentPanel" Grid.Column="1" Margin="28,0,0,0">
+        <StackPanel x:Name="RecentPanel">
           <TextBlock x:Name="RecentHeader" Style="{StaticResource H2}" Text="Jugados hace poco" Margin="0,0,0,10"/>
           <ItemsControl x:Name="Recent" Focusable="False" ItemTemplate="{StaticResource Quick}" ItemsPanel="{StaticResource QuickRow}"/>
           <TextBlock x:Name="FavoritesHeader" Style="{StaticResource H2}" Text="Favoritos" Margin="0,18,0,10"/>
           <ItemsControl x:Name="Favorites" Focusable="False" ItemTemplate="{StaticResource Quick}" ItemsPanel="{StaticResource QuickRow}"/>
         </StackPanel>
-      </Grid>
-
-      <StackPanel x:Name="Shelves" Margin="0,8,0,0">
+        <Border x:Name="CodePanel" Style="{StaticResource Panel}" Padding="20,14">
+          <DockPanel>
+            <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center">
+              <CheckBox x:Name="CodeShown" Content="Mostrar en Discord" FontSize="14" VerticalAlignment="Center" Margin="12,0,12,0" Click="ToggleCode"/>
+              <Button x:Name="CodeCopy" Style="{StaticResource Btn}" Content="Copiar" Click="CopyCode"/>
+            </WrapPanel>
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock Style="{StaticResource Note}" Text="Tu código de amigo"/>
+              <TextBlock x:Name="CodeText" Style="{StaticResource H2}" FontSize="19" Typography.NumeralAlignment="Tabular"/>
+            </StackPanel>
+          </DockPanel>
+        </Border>
         <StackPanel x:Name="PendingShelf" Visibility="Collapsed">
-          <DockPanel Margin="0,20,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Ver todos" Click="AllPending"/><TextBlock Style="{StaticResource H2}" Text="Pendientes de jugar" VerticalAlignment="Center"/></DockPanel>
+          <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Ver todos" Click="AllPending"/><TextBlock Style="{StaticResource H2}" Text="Pendientes de jugar" VerticalAlignment="Center"/></DockPanel>
           <ItemsControl x:Name="Pending" Focusable="False" ItemTemplate="{StaticResource Shelf}" ItemsPanel="{StaticResource ShelfRow}"/>
         </StackPanel>
         <StackPanel x:Name="NewShelf" Visibility="Collapsed">
-          <DockPanel Margin="0,20,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Ver todos" Click="AllNew"/><TextBlock Style="{StaticResource H2}" Text="Recién salidos en Switch 2" VerticalAlignment="Center"/></DockPanel>
+          <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Ver todos" Click="AllNew"/><TextBlock Style="{StaticResource H2}" Text="Recién salidos en Switch 2" VerticalAlignment="Center"/></DockPanel>
           <ItemsControl x:Name="NewGames" Focusable="False" ItemTemplate="{StaticResource Shelf}" ItemsPanel="{StaticResource ShelfRow}"/>
         </StackPanel>
         <StackPanel x:Name="SoonShelf" Visibility="Collapsed">
-          <DockPanel Margin="0,20,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Ver todos" Click="AllSoon"/><TextBlock Style="{StaticResource H2}" Text="Próximamente en Switch 2" VerticalAlignment="Center"/></DockPanel>
+          <DockPanel Margin="0,0,0,8"><Button DockPanel.Dock="Right" Style="{StaticResource Link}" Content="Ver todos" Click="AllSoon"/><TextBlock Style="{StaticResource H2}" Text="Próximamente en Switch 2" VerticalAlignment="Center"/></DockPanel>
           <ItemsControl x:Name="Soon" Focusable="False" ItemTemplate="{StaticResource Shelf}" ItemsPanel="{StaticResource ShelfRow}"/>
         </StackPanel>
       </StackPanel>
+      <Button Style="{StaticResource Link}" Content="Personalizar Inicio" Click="Customize" HorizontalAlignment="Center" Margin="0,24,0,0"/>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

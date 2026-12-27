@@ -3,6 +3,7 @@ using Switch2Presence.Core.Covers;
 using Switch2Presence.Core.Discord;
 using Switch2Presence.Core.Infrastructure;
 using Switch2Presence.Core.Library;
+using Switch2Presence.Core.Personal;
 
 namespace Switch2Presence.Core.Sessions;
 
@@ -15,6 +16,7 @@ public sealed class ActivityController : IDisposable
     private readonly HistoryRepository _history;
     private readonly Action<Presence?> _publish;
     private readonly CoverCache? _covers;
+    private readonly PersonalStore? _personal;
     private readonly TimeProvider _time;
     private readonly PlayClock _clock;
     private readonly Lock _gate = new();
@@ -28,9 +30,9 @@ public sealed class ActivityController : IDisposable
     private TimeSpan _carried;
     private TimeSpan Own => _clock.Elapsed - _carried;
 
-    public ActivityController(SettingsStore settings, HistoryRepository history, Action<Presence?> publish, CoverCache? covers = null, TimeProvider? time = null)
+    public ActivityController(SettingsStore settings, HistoryRepository history, Action<Presence?> publish, CoverCache? covers = null, TimeProvider? time = null, PersonalStore? personal = null)
     {
-        (_settings, _history, _publish, _covers, _time) = (settings, history, publish, covers, time ?? TimeProvider.System);
+        (_settings, _history, _publish, _covers, _time, _personal) = (settings, history, publish, covers, time ?? TimeProvider.System, personal);
         _clock = new PlayClock(_time);
         Detail = new PlayDetail(settings.Current.ConsoleMode);
         _autosave = _time.CreateTimer(_ => Minute(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -58,6 +60,7 @@ public sealed class ActivityController : IDisposable
         {
             var same = Status == ActivityStatus.Playing && Game?.Id == game.Id;
             if (!same) _hint = _seen;
+            if (Game?.Id != game.Id) Adopt(game);
             handheld = Portable(handheld);
             if (same && Handheld == handheld) return;
             var before = DetailText;
@@ -72,8 +75,8 @@ public sealed class ActivityController : IDisposable
     private void Begin(Game game, TimeSpan carried)
     {
         CloseSession();
-        if (Game?.Id != game.Id) Detail = new PlayDetail(Detail.Mode);
         Game = game;
+        _played = Played(game);
         PublishedCover = game.CoverUrl ?? game.AltCoverUrl;
         _stoppedBySignal = false;
         _clock.Restart(carried);
@@ -84,6 +87,42 @@ public sealed class ActivityController : IDisposable
         Status = ActivityStatus.Playing;
         _autosave.Change(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         Publish();
+    }
+
+    private PersonalData Personal => _personal?.Data ?? PersonalData.Default;
+    /// <summary>Lo propio de este juego que ya está en <see cref="Detail"/>.</summary>
+    private OwnGame _own = OwnGame.None;
+    /// <summary>Tiempo de las sesiones anteriores. No se mueve durante la partida: así no obliga a publicar cada poco.</summary>
+    private TimeSpan _played;
+
+    /// <summary>Los jugadores y el mensaje empiezan de cero con cada juego; el modo es el del juego o, si no tiene, el de siempre.</summary>
+    private void Adopt(Game game)
+    {
+        _own = Personal.Own(game.Id);
+        Detail = new PlayDetail(_own.Mode ?? _settings.Current.ConsoleMode, 1, _own.Note);
+    }
+
+    private TimeSpan Played(Game game)
+    {
+        try { return _history.StatsFor(game.Id).Total; }
+        catch (Exception ex) { Log.Error("No se pudieron leer las horas jugadas", ex); return TimeSpan.Zero; }
+    }
+
+    /// <summary>Cambió un perfil, el código de amigo o lo propio de un juego.</summary>
+    public void OnPersonal()
+    {
+        lock (_gate)
+        {
+            if (Game is null) return;
+            var own = Personal.Own(Game.Id);
+            var detail = Detail;
+            if (own.Mode != _own.Mode) detail = detail with { Mode = own.Mode ?? _settings.Current.ConsoleMode };
+            if (own.Note != _own.Note) detail = detail with { Note = own.Note };
+            _own = own;
+            if (detail.Mode != Detail.Mode) { Detail = detail; Handheld = Portable(Handheld); } else Detail = detail;
+            if (Status == ActivityStatus.Playing) Publish(); // Si no cambia nada de lo que se ve, el servicio de Discord no lo repite.
+        }
+        Changed?.Invoke();
     }
 
     public void Stop() => Stop(bySignal: false);
@@ -142,8 +181,12 @@ public sealed class ActivityController : IDisposable
     private DockHint _hint, _seen;
     /// <summary>La consola parece estar en el dock: llega señal HDMI o, si no se puede confirmar, hay capturadora y la partida no viene del móvil.</summary>
     public bool Docked => _hint == DockHint.Signal || (_hint == DockHint.Card && !Handheld);
-    /// <summary>Segunda línea que ve Discord.</summary>
-    public string? DetailText => Detail.Text(Docked, _settings.Current.FriendCode);
+    /// <summary>Cómo se publica la partida actual.</summary>
+    public PresenceProfile Profile => Personal.ProfileFor(Game?.Id);
+    /// <summary>Las dos líneas que ve Discord bajo el nombre del juego.</summary>
+    public (string First, string Second) Lines => LinesOf(Profile);
+    public (string First, string Second) LinesOf(PresenceProfile p) => PresenceLines.Of(p, Game?.Title ?? "", Game?.Platform ?? GamePlatform.Switch2, Detail, Docked, _played, Personal.Friend.Published);
+    public string? DetailText => Lines.Second is { Length: > 0 } text ? text : null;
 
     /// <summary>Lo que cuenta la capturadora. Un corte breve de señal no cambia nada: eso lo confirma <see cref="OnSignal"/>.
     /// Desconectarla a media partida tampoco: no demuestra que la consola haya salido del dock.</summary>
@@ -187,14 +230,15 @@ public sealed class ActivityController : IDisposable
             if (moved) Handheld = Portable(Handheld);
             if (Status == ActivityStatus.Playing) Publish();
         }
-        if (_settings.Current.ConsoleMode != detail.Mode) _settings.Update(s => s.ConsoleMode = detail.Mode);
+        // Si el juego tiene su propio modo, lo que se cambie en su partida no es el modo de siempre.
+        if (_own.Mode is null && _settings.Current.ConsoleMode != detail.Mode) _settings.Update(s => s.ConsoleMode = detail.Mode);
         Changed?.Invoke();
     }
 
     /// <summary>Recuerda un juego sin publicarlo, para ofrecer "volver a publicar" al abrir la aplicación.</summary>
     public void Preselect(Game game)
     {
-        lock (_gate) { if (Status != ActivityStatus.Stopped) return; Game = game; PublishedCover = game.CoverUrl; }
+        lock (_gate) { if (Status != ActivityStatus.Stopped) return; Adopt(game); (Game, _played) = (game, Played(game)); PublishedCover = game.CoverUrl; }
         Changed?.Invoke();
     }
 
@@ -269,7 +313,9 @@ public sealed class ActivityController : IDisposable
     private void Publish()
     {
         var p = Presence.For(Game!, _settings.Current, _clock.VirtualStart);
-        _publish(p with { Detail = DetailText, ShowTime = _settings.Current.ShowTime, LinkButton = _settings.Current.LinkButton, CoverUrl = CoverCache.ValidateUrl(PublishedCover).Ok ? PublishedCover : null });
+        var profile = Profile;
+        var (first, second) = LinesOf(profile);
+        _publish(p with { PlatformText = first, Detail = second.Length > 0 ? second : null, ShowTime = profile.ShowTime, LinkButton = profile.LinkButton, CoverUrl = CoverCache.ValidateUrl(PublishedCover).Ok ? PublishedCover : null });
     }
 
     /// <summary>Cada minuto: guarda el progreso y detiene la partida si parece olvidada.</summary>

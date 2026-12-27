@@ -70,7 +70,7 @@ class PresenceService : Service() {
         manager.createNotificationChannel(NotificationChannel(NOTICES, tr("Avisos"), NotificationManager.IMPORTANCE_DEFAULT))
         val text = tr("{0} llevaba {1}. Si sigues jugando, ábrelo otra vez. Puedes cambiar el límite en Ajustes.", p.game.title, duration(p.elapsed / 1000))
         manager.notify(2, NotificationCompat.Builder(this, NOTICES).setSmallIcon(R.drawable.ic_mark).setColor(0xFFE60012.toInt()).setAutoCancel(true).setContentTitle(tr("Partida detenida")).setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, AppActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
     }
 
     private fun end() { getSystemService(AlarmManager::class.java).cancel(action(SAVE)); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
@@ -84,7 +84,7 @@ class PresenceService : Service() {
     }
 
     private fun notification(p: Playing?): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0, Intent(this, AppActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_mark).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setColor(0xFFE60012.toInt()).setCategory(NotificationCompat.CATEGORY_STATUS).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (p == null) return b.setContentTitle(tr("Partida detenida")).build()

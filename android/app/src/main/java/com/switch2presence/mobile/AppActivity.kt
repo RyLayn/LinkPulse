@@ -1,7 +1,9 @@
 package com.switch2presence.mobile
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -11,10 +13,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 
-class MainActivity : ComponentActivity() {
+class AppActivity : ComponentActivity() {
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         // La partida empezó antes de responder: sin esto, su notificación no aparecería.
         if (granted && hub.local.value != null) ContextCompat.startForegroundService(this, Intent(this, PresenceService::class.java))
+    }
+
+    /** El tamaño de letra elegido se suma al del móvil y vale también para los diálogos. */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        val system = base.resources.configuration.fontScale
+        val size = base.hub.look.value.text
+        if (size != TextSize.NORMAL) applyOverrideConfiguration(Configuration().apply { fontScale = (system * size.scale).coerceAtMost(maxOf(system, 2f)) })
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,5 +60,5 @@ class MainActivity : ComponentActivity() {
         hub.resumeCovers()
         hub.checkUpdate()
     }
-    override fun onStop() { super.onStop(); if (!isChangingConfigurations) hub.pc.hide() }
+    override fun onStop() { super.onStop(); if (!isChangingConfigurations) { hub.pc.hide(); runCatching { AppIcon.apply(this, hub.store.icon) } } }
 }

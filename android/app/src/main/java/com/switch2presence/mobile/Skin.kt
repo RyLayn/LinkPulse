@@ -128,7 +128,45 @@ data class Palette(
     }
 }
 
-data class Look(val tone: Tone = Tone.DARK, val color: String = "rojo", val hue: Int = 210, val backdrop: Backdrop = Backdrop.GRADIENT, val covers: CoverScale = CoverScale.MEDIUM, val motion: Boolean = true) {
+/** Redondeo de las esquinas. */
+enum class Corners(private val es: String) { STRAIGHT("Rectas"), SOFT("Suaves"), ROUND("Redondas");
+    val label get() = tr(es)
+    fun of(radius: Float) = when (this) { STRAIGHT -> 2f; SOFT -> radius; ROUND -> radius * 1.7f }
+}
+/** Cuánto se ve el fondo a través de los paneles. */
+enum class Glass(private val es: String, val alpha: Float) { SOLID("Sólidos", 1f), SOFT("Translúcidos", 0.72f), CLEAR("Cristal", 0.45f);
+    val label get() = tr(es)
+}
+/** Ritmo de las animaciones. */
+enum class Pace(private val es: String, val scale: Float) { CALM("Tranquilo", 1.6f), NORMAL("Normal", 1f), FAST("Rápido", 0.6f);
+    val label get() = tr(es)
+}
+enum class TextSize(private val es: String, val scale: Float) { SMALL("Pequeño", 0.9f), NORMAL("Normal", 1f), LARGE("Grande", 1.12f), HUGE("Muy grande", 1.25f);
+    val label get() = tr(es)
+}
+/** Cómo se ve la lista de juegos. */
+enum class LibraryView(private val es: String) { GRID("Cuadrícula"), LIST("Lista compacta"), COVERS("Portadas grandes");
+    val label get() = tr(es)
+}
+
+internal inline fun <reified T : Enum<T>> named(name: String?, other: T) = enumValues<T>().firstOrNull { it.name.equals(name, true) } ?: other
+
+data class Look(val tone: Tone = Tone.DARK, val color: String = "rojo", val hue: Int = 210, val backdrop: Backdrop = Backdrop.GRADIENT, val covers: CoverScale = CoverScale.MEDIUM, val motion: Boolean = true,
+    val corners: Corners = Corners.SOFT, val glass: Glass = Glass.SOLID, val pace: Pace = Pace.NORMAL, val text: TextSize = TextSize.NORMAL, val view: LibraryView = LibraryView.GRID) {
+    /** Lo que viaja en un tema. El tamaño de letra y el de las portadas no: dependen de la vista y de la pantalla de cada uno. */
+    fun theme(name: String, order: Long = 0): org.json.JSONObject = org.json.JSONObject().put("n", name).put("t", tone.name.lowercase()).put("c", color).put("h", hue).put("b", backdrop.name.lowercase())
+        .put("e", corners.name.lowercase()).put("g", glass.name.lowercase()).put("v", pace.name.lowercase()).apply { if (order > 0) put("o", order) }
+    /** Este aspecto con los colores y las formas de [t]. */
+    fun with(t: Look) = copy(tone = t.tone, color = t.color, hue = t.hue, backdrop = t.backdrop, corners = t.corners, glass = t.glass, pace = t.pace)
+    companion object {
+        /** Lo que falte o no se reconozca queda como de serie: un tema de una versión más nueva también vale. */
+        fun read(o: org.json.JSONObject): Pair<String, Look>? {
+            val name = Personal.name(o.text("n")).ifEmpty { return null }
+            val color = o.text("c")?.takeIf { c -> c == Swatch.OF_GAME || c == Swatch.CUSTOM || Swatch.all.any { it.id == c } } ?: Swatch.all[0].id
+            return name to Look(named(o.text("t"), Tone.DARK), color, o.optInt("h", 210).coerceIn(0, 359), named(o.text("b"), Backdrop.GRADIENT), corners = named(o.text("e"), Corners.SOFT), glass = named(o.text("g"), Glass.SOLID), pace = named(o.text("v"), Pace.NORMAL))
+        }
+    }
+
     fun swatch(ofGame: Swatch?) = when (color) { Swatch.OF_GAME -> ofGame ?: Swatch.all[0]; Swatch.CUSTOM -> Swatch.fromHue(hue); else -> Swatch.find(color) }
 }
 

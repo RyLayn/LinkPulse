@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
@@ -30,6 +31,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,10 +48,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
+/** Ritmo y esquinas elegidos. Los fija el tema antes de dibujar nada, y al cambiar se vuelve a dibujar todo. */
+private var pace = Pace.NORMAL
+private var corners = Corners.SOFT
+fun <T> tween(millis: Int = 300, delay: Int = 0, easing: Easing = FastOutSlowInEasing): TweenSpec<T> = TweenSpec((millis * pace.scale).toInt(), (delay * pace.scale).toInt(), easing)
+fun round(size: Dp): RoundedCornerShape = RoundedCornerShape(corners.of(size.value).dp)
+/** Los botones de Material son redondos salvo que se pidan esquinas rectas. */
+val buttonShape: Shape get() = if (corners == Corners.STRAIGHT) round(0.dp) else CircleShape
+
 fun Rgb.color(alpha: Float = 1f) = Color(0xFF000000.toInt() or v).copy(alpha = alpha)
 
 /** Colores que no existen en Material y si se permiten animaciones (Android las apaga también si el usuario las quitó del sistema). */
-class Skin(val palette: Palette, val motion: Boolean, val covers: CoverScale) {
+class Skin(val palette: Palette, val look: Look) {
+    val motion get() = look.motion
+    val covers get() = look.covers
     val good = palette.good.color()
     val warn = palette.warn.color()
     val accent = palette.accent.color()
@@ -78,13 +90,14 @@ fun LinkPulseTheme(hub: Hub, content: @Composable () -> Unit) {
     }
     val tone = if (look.tone != Tone.SYSTEM) look.tone else if (isSystemInDarkTheme()) Tone.DARK else Tone.LIGHT
     val swatch = look.swatch(tint?.swatch)
-    val skin = remember(tone, swatch, look.motion, look.covers) { Skin(Palette.create(tone, swatch), look.motion, look.covers) }
+    val skin = remember(tone, swatch, look) { Skin(Palette.create(tone, swatch), look) }
+    pace = look.pace; corners = look.corners
     val view = LocalView.current
     SideEffect {
         (context as? Activity)?.window?.let { w -> WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = skin.palette.light; isAppearanceLightNavigationBars = skin.palette.light } }
     }
     CompositionLocalProvider(LocalSkin provides skin, LocalArt provides tint?.image) {
-        MaterialTheme(remember(skin) { scheme(skin.palette) }, typography = Type) {
+        MaterialTheme(remember(skin) { scheme(skin.palette, look.glass.alpha) }, remember(look.corners) { if (look.corners == Corners.SOFT) Shapes() else Shapes(round(4.dp), round(8.dp), round(12.dp), round(16.dp), round(24.dp)) }, Type) {
             CompositionLocalProvider(LocalContentColor provides skin.palette.text.color()) {
                 Box(if (look.backdrop == Backdrop.PLAIN) Modifier.fillMaxSize().background(skin.palette.bg.color()) else Modifier.fillMaxSize()) {
                     BackdropLayer(look.backdrop, skin, tint?.image)
@@ -127,12 +140,12 @@ private fun read(b: Bitmap): CoverTint {
 }
 
 /** [Palette.accentText] hace de color principal porque Material lo usa sobre todo en textos y bordes; los botones usan [MainButton]. */
-private fun scheme(p: Palette): ColorScheme {
+private fun scheme(p: Palette, glass: Float): ColorScheme {
     val text = p.text.color(); val muted = p.muted.color(); val raised = p.raised.color(); val surface = p.surface.color(); val soft = p.accentSoft.color()
     return (if (p.light) lightColorScheme() else darkColorScheme()).copy(
         primary = p.accentText.color(), onPrimary = p.bg.color(), primaryContainer = soft, onPrimaryContainer = text, secondary = p.accentText.color(), onSecondary = p.bg.color(),
         secondaryContainer = soft, onSecondaryContainer = text, background = p.bg.color(), onBackground = text, surface = p.bg.color(), onSurface = text, surfaceVariant = raised, onSurfaceVariant = muted,
-        surfaceTint = Color.Transparent, surfaceContainerLowest = p.bg.color(), surfaceContainerLow = surface, surfaceContainer = surface, surfaceContainerHigh = raised, surfaceContainerHighest = raised,
+        surfaceTint = Color.Transparent, surfaceContainerLowest = p.bg.color(), surfaceContainerLow = surface, surfaceContainer = surface.copy(alpha = glass), surfaceContainerHigh = raised, surfaceContainerHighest = raised,
         inverseSurface = text, inverseOnSurface = p.bg.color(), outline = muted, outlineVariant = p.line.color(), error = p.bad.color(), onError = p.bg.color()
     )
 }
@@ -142,7 +155,7 @@ val still = EnterTransition.None togetherWith ExitTransition.None
 @Composable
 fun MainButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     val skin = LocalSkin.current
-    Button(onClick, modifier, enabled, colors = ButtonDefaults.buttonColors(skin.accent, skin.onAccent), content = content)
+    Button(onClick, modifier, enabled, buttonShape, colors = ButtonDefaults.buttonColors(skin.accent, skin.onAccent), content = content)
 }
 
 /** Pulsable que se hunde un poco bajo el dedo. */

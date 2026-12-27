@@ -4,14 +4,27 @@
   <StackPanel Margin="24">
     <Grid>
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-      <c:CoverImage x:Name="Cover" x:FieldModifier="private" Width="160" Height="160" DecodeWidth="360" CornerRadius="12" VerticalAlignment="Top"/>
+      <c:CoverImage x:Name="Cover" x:FieldModifier="private" Width="160" Height="160" DecodeWidth="360" CornerRadius="{DynamicResource R12}" VerticalAlignment="Top"/>
       <StackPanel Grid.Column="1" Margin="22,0,0,0" VerticalAlignment="Center">
         <TextBlock x:Name="GameTitle" Style="{StaticResource H1}" FontSize="22" TextWrapping="Wrap" MaxHeight="92" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="Platform" Style="{StaticResource Note}" Margin="0,2,0,12"/>
         <UniformGrid x:Name="Stats" Columns="2"/>
       </StackPanel>
     </Grid>
-    <StackPanel x:Name="Mine" Margin="0,22,0,0">
+    <WrapPanel x:Name="Tabs" Margin="0,20,0,0"/>
+    <StackPanel x:Name="Extra" Margin="0,8,0,0" Visibility="Collapsed">
+      <TextBlock Style="{StaticResource H2}" Text="Tus listas" Margin="0,0,0,10"/>
+      <WrapPanel x:Name="Lists"/>
+      <TextBlock Style="{StaticResource H2}" Text="En Discord, solo con este juego" Margin="0,14,0,2"/>
+      <TextBlock Style="{StaticResource Note}" Text="Se aplica solo cada vez que lo publiques. Los demás juegos no cambian."/>
+      <Label Content="_Perfil" Target="{Binding ElementName=ProfileBox}" Padding="0,12,0,4"/>
+      <ComboBox x:Name="ProfileBox" AutomationProperties.Name="Perfil"/>
+      <Label Content="_Modo de la consola" Target="{Binding ElementName=ModeBox}" Padding="0,12,0,4"/>
+      <ComboBox x:Name="ModeBox" AutomationProperties.Name="Modo de la consola"/>
+      <Label Content="M_ensaje" Target="{Binding ElementName=OwnNote}" Padding="0,12,0,4"/>
+      <TextBox x:Name="OwnNote" AutomationProperties.Name="Mensaje" MaxLength="60"/>
+    </StackPanel>
+    <StackPanel x:Name="Mine" Margin="0,8,0,0">
       <TextBlock Style="{StaticResource H2}" Text="¿Cómo lo llevas?" Margin="0,0,0,10"/>
       <WrapPanel x:Name="States"/>
       <TextBlock Style="{StaticResource H2}" Text="Tu puntuación" Margin="0,12,0,4"/>

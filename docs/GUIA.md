@@ -36,6 +36,8 @@ En Discord, comprueba que está activado **Ajustes de usuario > Privacidad de ac
 Abre **Biblioteca**, escribe el nombre y haz clic en la portada. Se publica al momento. Si eliges otro, lo sustituye y guarda la sesión anterior.
 
 - **Clic derecho** en una portada: favoritos, ficha del juego, editar, cambiar portada o eliminar un juego tuyo.
+- **Listas**: crea las tuyas con icono y color, y añade juegos desde su ficha. **Filtros** combina consola, estado, puntuación, lista y favoritos, y puedes guardar cada combinación con un nombre.
+- **Vistas**: cuadrícula, lista compacta o portadas grandes, con los botones que hay sobre los juegos.
 - **Añadir juego**: para títulos que no estén en el catálogo. La portada debe ser una URL `https` pública, porque Discord la descarga de Internet; un archivo de tu PC no sirve.
 - **Novedades** muestra lo que ha salido en los últimos tres meses y **Próximos**, lo que está por salir. Los nombres y las portadas vienen de la web de Nintendo: el PC y el móvil buscan solos los juegos nuevos dos veces al día, sin actualizar la aplicación.
 - **DETENER ACTIVIDAD** la quita de Discord y guarda la sesión. **Pausar** la oculta y detiene el tiempo sin cerrar la sesión.
@@ -58,7 +60,16 @@ Bajo el juego, tu perfil puede decir cómo juegas; por ejemplo, «Modo dock, 2 j
 
 Si juegas en la tele sin capturadora, elige **Dock**: la consola no comunica ese dato y la aplicación no puede saberlo. El modo se recuerda; los jugadores y el mensaje se borran al cambiar de juego.
 
-En **Configuración > Discord** (en el móvil, **Ajustes > Discord**) puedes añadir tu código de amigo, ocultar el tiempo o poner un botón para descargar LinkPulse. Cada dispositivo usa sus propios ajustes. Discord no te enseña a ti los botones de tu propio perfil; los ven los demás.
+### Perfiles y código de amigo
+
+Un **perfil** decide qué cuenta Discord de tu partida y con qué palabras. Hay tres de serie (**Completo**, **Discreto** y **Con amigos**) y puedes crear los tuyos en **Configuración > Discord** (en el móvil, **Ajustes > Discord**). Cambia de uno a otro con un toque en **Inicio**.
+
+- Cada perfil tiene dos líneas. Escribe lo que quieras y añade **piezas**: juego, consola, modo, jugadores, mensaje, horas jugadas y código de amigo. LinkPulse las cambia por el dato de cada partida, y las que no tengan nada que decir no se ven. La vista previa enseña el resultado.
+- También guarda si se ve el tiempo y el botón para descargar LinkPulse.
+- **Solo para un juego**: en su ficha, **Listas y Discord**, puedes darle su propio perfil, modo y mensaje. Se aplican cada vez que lo publiques.
+- **Código de amigo**: guárdalo para tenerlo a mano y copiarlo. Solo sale en Discord si activas **Mostrar en Discord** y el perfil lleva esa pieza.
+
+Discord no te enseña a ti los botones de tu propio perfil; los ven los demás.
 
 ## 4. Con o sin capturadora
 
@@ -145,11 +156,15 @@ En **Configuración > Apariencia** (en el móvil, **Ajustes > Apariencia**):
 - **Color**: 17 combinaciones, 9 de ellas inspiradas en videojuegos; **Color del juego**, que cambia con la portada del que elijas; o **A tu gusto**, con el tono que quieras.
 - **Fondo**: liso, degradado o la portada del juego difuminada.
 - **Portadas**: pequeñas, medianas o grandes.
-- **Animaciones**: se pueden quitar. Si las desactivaste en Windows o Android, la aplicación lo respeta.
+- **Animaciones**: elige su ritmo o quítalas. Si las desactivaste en Windows o Android, la aplicación lo respeta.
+- **Esquinas**, **paneles** (más o menos transparentes) y **tamaño del texto**.
+- **Mis temas**: guarda el aspecto de ahora y vuelve a él cuando quieras. **Compartir** da un código que empieza por «LP1.»; quien lo reciba lo pega en **Importar**.
+- **Personalizar Inicio**: qué bloques se ven y en qué orden, también tus listas.
+- **Icono de la app** (Android): seis para elegir. Cambia al salir de la app y, si la tenías en la pantalla de inicio, puede que tengas que ponerla otra vez.
 
 La ventana del PC recuerda su tamaño y se adapta: si es estrecha, el menú se queda en iconos. En el móvil, al girarlo o en una tableta, el menú pasa a un lado.
 
-Cada dispositivo guarda su propia apariencia. Los favoritos, el historial y las fichas sí se comparten entre el móvil y el PC cuando están conectados.
+Cada dispositivo guarda su propia apariencia. Los favoritos, el historial, las fichas, las listas, los filtros, los perfiles, el código de amigo y los temas guardados sí se comparten entre el móvil y el PC cuando están conectados.
 
 ## 7. Si algo falla
 

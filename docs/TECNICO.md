@@ -102,6 +102,15 @@ Medido el 26-12-2026 en un i5-8250U con Intel UHD 620, con un vídeo sintético 
 - El progreso se guarda cada minuto: un corte de luz pierde como mucho ese minuto.
 - Al cerrar la ventana se destruye; solo queda el icono de la bandeja.
 
+### Texto de Discord
+
+`PresenceLines` (PC) y `Lines` (Android) cambian cada pieza `{…}` por su dato. Una pieza vacía se lleva la coma que la acompaña. Los perfiles de serie se guardan solo si se cambian y siguen el idioma de la app. La actividad se vuelve a enviar únicamente si cambia lo que se ve.
+
+### Barra de título e iconos
+
+- La barra del PC (`CaptionButtons`) usa `WindowChrome`. Contesta `HTMAXBUTTON` sobre «maximizar» para conservar los diseños de acoplado de Windows 11; en pantalla completa vuelve el marco normal.
+- Cada icono de Android es un `activity-alias` y solo uno está activo. El cambio se aplica al salir de la app, activando primero el nuevo. El alias `.MainActivity` conserva los accesos creados por versiones anteriores.
+
 ### Pantallas
 
 - **PC.** Cada página reparte sus bloques según el ancho y el alto disponibles, desde 460 × 380. Por debajo de 900 de ancho, la barra lateral se queda en iconos. La primera vez la ventana ocupa como mucho el 94 % de la zona útil; después recuerda su sitio, y `WindowFit` la recoloca si cambian los monitores. Los diálogos se desplazan si no caben.
@@ -125,6 +134,7 @@ El color del juego se obtiene de la portada reducida a 32 píxeles: es el tono v
 - Se rechazan las direcciones que no son de red privada. Todo lo que llega se valida, y desvincular corta la conexión en el acto.
 - Los favoritos se unen al conectar y tras cada cambio. Gana el cambio más reciente; se envía su antigüedad y no la hora, por si los relojes difieren. Los guardados antes de la 1.5.0 no tienen fecha: se suman.
 - El historial y las fichas se igualan en los dos sentidos (`sync`, desde la 1.12.0). Cada partida lleva un identificador único y cada cambio del PC, un número creciente: el móvil pide solo lo posterior al último que vio. Los borrados dejan marca, para que la partida no vuelva desde el otro equipo; en las fichas gana el último cambio, enviado como antigüedad. Si el móvil se vincula a otro PC, o a uno con la base de datos nueva, manda todo otra vez; lo repetido se ignora. Con un equipo anterior a la 1.12.0 sigue el comportamiento de antes: el móvil envía sus partidas y muestra el resumen del PC mientras está conectado.
+- Lo personal (`personal`, desde la 1.14.0): perfiles, perfil activo, código de amigo, listas, datos por juego, filtros y temas son filas `{k, i, d, ago}` (tipo, identificador, JSON o nulo si se borró, y antigüedad). Gana el último cambio. Se envían por trozos para no pasar del límite de 256 KB por línea y todo lo recibido se valida (`PersonalStore`, `Personal.kt`). Un equipo anterior ignora la orden y todo lo demás sigue igual.
 - Las portadas vistas se guardan en disco. En el PC se elimina primero la que lleva más tiempo sin verse, nunca las de juegos jugados, favoritos, con ficha o propios; en Android el límite es de 400 MB.
 - La descarga completa del catálogo (1.13.0) queda fuera de esos límites. Baja seis portadas a la vez y solo las que no están en disco. Un fallo de red o del servidor se reintenta: tras doce seguidos espera entre 5 y 30 segundos y sigue donde iba; una portada que ya no existe se da por resuelta. Se detiene sola únicamente si queda poco espacio libre (500 MB en el PC, 300 MB en el móvil). Android las guarda en WebP de 384 píxeles y usa un servicio en primer plano.
 - Mostrar lo guardado en el PC (1.13.2): `CoverLoader` lee y reduce las portadas en 2 a 4 hilos. Atiende antes la última pedida, descarta las que ya pasaron y prepara las dos pantallas siguientes y la anterior, sin pasar de 96 MB, que se sueltan al cerrar la ventana. `CardRow` reutiliza las tarjetas de cada fila. En un i5-8250U con las 20.694 portadas en disco, bajando a 60 y a 150 píxeles por fotograma los huecos vacíos pasaron del 97 % al 0 %, y un salto con la barra, de 222 a 83 ms de media.

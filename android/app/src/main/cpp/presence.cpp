@@ -51,7 +51,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_
     activity.SetType(discordpp::ActivityTypes::Playing);
     const auto title = text(env, game);
     activity.SetName(title);
-    activity.SetDetails(text(env, platform));
+    if (platform != nullptr) activity.SetDetails(text(env, platform));
     if (detail != nullptr) activity.SetState(text(env, detail));
     if (startMillis > 0) {
         discordpp::ActivityTimestamps timestamps;

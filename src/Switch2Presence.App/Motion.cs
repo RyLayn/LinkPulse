@@ -11,6 +11,12 @@ public static class DialogFit
     {
         w.MaxHeight = SystemParameters.WorkArea.Height - 12;
         w.MaxWidth = SystemParameters.WorkArea.Width - 12;
+        // El diálogo crece con el tamaño de texto elegido.
+        if (ThemeManager.Zoom != 1 && w.Content is FrameworkElement inside)
+        {
+            if (!double.IsNaN(w.Width)) w.Width = Math.Min(w.Width * ThemeManager.Zoom, w.MaxWidth);
+            inside.LayoutTransform = new ScaleTransform(ThemeManager.Zoom, ThemeManager.Zoom);
+        }
         var content = (UIElement)w.Content;
         w.Content = null;
         w.Content = new System.Windows.Controls.ScrollViewer { VerticalScrollBarVisibility = System.Windows.Controls.ScrollBarVisibility.Auto, Focusable = false, Content = content };
@@ -24,6 +30,9 @@ public static class Motion
     private static readonly IEasingFunction Back = Frozen(new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 });
 
     public static bool Enabled => App.Host.Settings.Current.Animations && SystemParameters.ClientAreaAnimation && RenderCapability.Tier > 0;
+
+    /// <summary>Ritmo elegido: alarga o acorta todas las animaciones por igual.</summary>
+    private static TimeSpan Ms(double ms) => TimeSpan.FromMilliseconds(ms * (App.Host.Settings.Current.Pace switch { Core.Appearance.Pace.Calm => 1.6, Core.Appearance.Pace.Fast => 0.6, _ => 1 }));
 
     public static readonly DependencyProperty LiftProperty = DependencyProperty.RegisterAttached("Lift", typeof(double), typeof(Motion), new PropertyMetadata(0.0, OnLift));
     public static void SetLift(DependencyObject o, double value) => o.SetValue(LiftProperty, value);
@@ -157,7 +166,7 @@ public static class Motion
     public static void Wave(FrameworkElement f, int delay, int times)
     {
         if (!Enabled) { f.Opacity = 1; return; }
-        f.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(420)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(times), BeginTime = TimeSpan.FromMilliseconds(delay) });
+        f.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0.35, 1, Ms(420)) { AutoReverse = true, RepeatBehavior = new RepeatBehavior(times), BeginTime = Ms(delay) });
     }
 
     /// <summary>Dibuja una línea de principio a fin.</summary>
@@ -166,7 +175,7 @@ public static class Motion
         if (!Enabled) return;
         var units = length / p.StrokeThickness;
         p.StrokeDashArray = [units, units];
-        p.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, new DoubleAnimation(units, 0, TimeSpan.FromMilliseconds(420)) { EasingFunction = Out, BeginTime = TimeSpan.FromMilliseconds(delay), FillBehavior = FillBehavior.HoldEnd });
+        p.BeginAnimation(System.Windows.Shapes.Shape.StrokeDashOffsetProperty, new DoubleAnimation(units, 0, Ms(420)) { EasingFunction = Out, BeginTime = Ms(delay), FillBehavior = FillBehavior.HoldEnd });
         p.StrokeDashOffset = units;
     }
 
@@ -175,7 +184,7 @@ public static class Motion
     {
         bar.Visibility = on ? Visibility.Visible : Visibility.Hidden;
         Transform<TranslateTransform>(bar).BeginAnimation(TranslateTransform.XProperty,
-            on && Enabled ? new DoubleAnimation(-180, width, TimeSpan.FromMilliseconds(1300)) { RepeatBehavior = RepeatBehavior.Forever } : null);
+            on && Enabled ? new DoubleAnimation(-180, width, Ms(1300)) { RepeatBehavior = RepeatBehavior.Forever } : null);
     }
 
     private static T Transform<T>(FrameworkElement f) where T : Transform, new()
@@ -188,15 +197,15 @@ public static class Motion
         return g.Children.OfType<T>().First();
     }
 
-    private static DoubleAnimation To(double to, int ms, IEasingFunction ease) => new(to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease };
+    private static DoubleAnimation To(double to, int ms, IEasingFunction ease) => new(to, Ms(ms)) { EasingFunction = ease };
     // FillBehavior.Stop: al terminar manda el valor normal y no queda ningún reloj vivo.
     private static DoubleAnimation From(double from, double to, int ms, IEasingFunction ease) =>
-        new(from, to, TimeSpan.FromMilliseconds(ms)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        new(from, to, Ms(ms)) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
     /// <summary>Durante la espera mantiene el valor inicial: con BeginTime se vería el elemento, desaparecería y volvería a entrar.</summary>
     private static DoubleAnimationUsingKeyFrames Late(double from, double to, int ms, int delay) => new()
     {
         FillBehavior = FillBehavior.Stop,
-        KeyFrames = { new DiscreteDoubleKeyFrame(from, TimeSpan.Zero), new DiscreteDoubleKeyFrame(from, TimeSpan.FromMilliseconds(delay)), new EasingDoubleKeyFrame(to, TimeSpan.FromMilliseconds(delay + ms), Out) }
+        KeyFrames = { new DiscreteDoubleKeyFrame(from, TimeSpan.Zero), new DiscreteDoubleKeyFrame(from, Ms(delay)), new EasingDoubleKeyFrame(to, Ms(delay + ms), Out) }
     };
     private static IEasingFunction Frozen(EasingFunctionBase e) { e.Freeze(); return e; }
 }

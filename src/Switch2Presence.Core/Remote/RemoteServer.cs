@@ -13,6 +13,7 @@ using Switch2Presence.Core.Covers;
 using Switch2Presence.Core.Discord;
 using Switch2Presence.Core.Infrastructure;
 using Switch2Presence.Core.Library;
+using Switch2Presence.Core.Personal;
 using Switch2Presence.Core.Sessions;
 
 namespace Switch2Presence.Core.Remote;
@@ -36,6 +37,7 @@ public sealed class RemoteServer : IAsyncDisposable
     private readonly HistoryRepository _history;
     private readonly DiscordPresenceService _discord;
     private readonly CaptureMonitor _capture;
+    private readonly PersonalStore? _personal;
     private readonly string _identityFile;
     private readonly TimeProvider _time;
     private readonly ConcurrentDictionary<Client, byte> _clients = new();
@@ -50,7 +52,7 @@ public sealed class RemoteServer : IAsyncDisposable
     private int _pushPending;
 
     public RemoteServer(SettingsStore settings, ActivityController activity, GameLibrary library, HistoryRepository history,
-        DiscordPresenceService discord, CaptureMonitor capture, string identityFile, TimeProvider? time = null)
+        DiscordPresenceService discord, CaptureMonitor capture, string identityFile, TimeProvider? time = null, PersonalStore? personal = null)
     {
         (_settings, _activity, _library, _history, _discord, _capture, _identityFile, _time) =
             (settings, activity, library, history, discord, capture, identityFile, time ?? TimeProvider.System);
@@ -59,6 +61,7 @@ public sealed class RemoteServer : IAsyncDisposable
         _capture.Changed += QueuePush;
         _library.FavoritesChanged += QueuePush;
         _history.Changed += QueuePush;
+        if ((_personal = personal) is not null) _personal.Changed += QueuePush;
         _settings.Changed += OnSettings;
     }
 
@@ -316,6 +319,15 @@ public sealed class RemoteServer : IAsyncDisposable
                 var merged = new JsonArray();
                 foreach (var f in _library.SyncFavorites(marks)) merged.Add(new JsonObject { ["id"] = f.Id, ["fav"] = f.Favorite, ["ago"] = f.AgoMs });
                 return new JsonObject { ["ok"] = true, ["favorites"] = merged, ["favRev"] = _library.FavoritesRevision };
+            case "personal" when _personal is not null: // Perfiles, listas, ajustes por juego, filtros y temas. Con «last» = false aún faltan trozos por llegar.
+                var clock = _time.GetUtcNow().ToUnixTimeMilliseconds();
+                var changed = _personal.Merge(ReadEach(m["items"], i => new PersonalItem((string?)i["k"] ?? "", (string?)i["i"] ?? "", (string?)i["d"] ?? "", Math.Max(1, clock - Math.Max(0, (long?)i["ago"] ?? 0)))));
+                if (changed > 0) Log.Info($"{changed} cambio(s) de personalización recibidos del móvil");
+                if ((bool?)m["last"] == false) return new JsonObject { ["ok"] = true };
+                var revision = _personal.Revision; // Antes de leer: si algo cambia entre medias, el móvil volverá a pedirlo.
+                var mine = new JsonArray();
+                foreach (var i in _personal.All()) mine.Add(new JsonObject { ["k"] = i.Kind, ["i"] = i.Id, ["d"] = i.Data, ["ago"] = Math.Max(0, clock - i.At) });
+                return new JsonObject { ["ok"] = true, ["personal"] = mine, ["ownRev"] = revision };
             default: return new JsonObject { ["error"] = "Operación desconocida." };
         }
         return new JsonObject { ["ok"] = true, ["state"] = State() };
@@ -371,6 +383,7 @@ public sealed class RemoteServer : IAsyncDisposable
     private JsonObject State()
     {
         var g = _activity.Game;
+        var (first, second) = _activity.Lines;
         return new JsonObject
         {
             ["status"] = _activity.Status.ToString().ToLowerInvariant(),
@@ -384,6 +397,8 @@ public sealed class RemoteServer : IAsyncDisposable
             ["discord"] = _discord.State.ToString(),
             ["published"] = _discord.Published is not null,
             ["favRev"] = _library.FavoritesRevision,
+            ["ownRev"] = _personal?.Revision ?? -1,
+            ["lines"] = new JsonArray(first, second),
             ["history"] = new JsonObject { ["store"] = _store ??= _history.StoreId, ["rev"] = _history.Revision },
             ["mode"] = _capture.Mode.ToString(),
             ["signal"] = _capture.State.ToString()
@@ -448,6 +463,7 @@ public sealed class RemoteServer : IAsyncDisposable
         _capture.Changed -= QueuePush;
         _library.FavoritesChanged -= QueuePush;
         _history.Changed -= QueuePush;
+        if (_personal is not null) _personal.Changed -= QueuePush;
         _settings.Changed -= OnSettings;
         await _change.WaitAsync();
         try { if (IsRunning) await StopAsync(); }

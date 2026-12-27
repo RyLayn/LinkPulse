@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.14.0
+
+**LinkPulse, your way**, on Windows and Android. Everything starts out as it was, and what you create is shared between your PC and your phone when they connect.
+
+- **Presence profiles.** Switch what your Discord profile says with one tap: Full, Low key, With friends, or your own. Write the two lines yourself with pieces such as the console, the mode, the players, your message or your hours played, and see the result as you type.
+- **Your Nintendo friend code** at hand to copy, with a separate switch to show it on Discord. It is off until you turn it on.
+- **Settings for one game**: its own profile, console mode and message, applied each time you play it.
+- **Your own lists**, with an icon and a color, and **saved filters** that combine console, status, rating, list and favorites.
+- **Three library views**: grid, compact list and large covers.
+- **Your home page**: choose which blocks you see and their order, including your lists.
+- **Your themes**: save the current look, go back to it at any time, and share it as a code or a file.
+- **Finishing touches**: corners, panel transparency, text size and animation speed.
+- **Six app icons** on Android.
+- **A new title bar on Windows**, drawn by LinkPulse: its buttons are no longer cut off when the window is maximized, and Windows 11 snap layouts still work.
+
 ## 1.13.2
 
 - **Covers appear at once while you scroll the library on Windows.** Saved covers waited for the list to stop moving, so you saw empty squares even with the whole catalog downloaded. They are now read ahead of you, also when you jump with the scroll bar, and scrolling is smoother.

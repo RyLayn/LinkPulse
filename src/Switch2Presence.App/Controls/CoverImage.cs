@@ -21,7 +21,7 @@ public sealed class CoverImage : Border
 
     public CoverImage()
     {
-        CornerRadius = new CornerRadius(8);
+        SetResourceReference(CornerRadiusProperty, "R8");
         SetResourceReference(BackgroundProperty, "Raised");
         _fallback.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         Child = _fallback;

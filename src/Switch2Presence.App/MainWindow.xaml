@@ -1,13 +1,14 @@
 <Window x:Class="Switch2Presence.App.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="LinkPulse" Icon="Assets/app.ico" MinWidth="460" MinHeight="380" WindowStartupLocation="Manual" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}" UseLayoutRounding="True">
-  <Grid>
+  <Grid x:Name="Whole">
     <Grid.ColumnDefinitions><ColumnDefinition x:Name="SideColumn" Width="220"/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Grid x:Name="Backdrop" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True">
+    <Grid.RowDefinitions><RowDefinition x:Name="TitleRow" Height="36"/><RowDefinition/></Grid.RowDefinitions>
+    <Grid x:Name="Backdrop" Grid.ColumnSpan="2" Grid.RowSpan="2" IsHitTestVisible="False" ClipToBounds="True">
       <Rectangle Fill="{DynamicResource GlowA}"/>
       <Rectangle Fill="{DynamicResource GlowB}"/>
       <Image x:Name="BackCover" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
     </Grid>
-    <Border x:Name="SideBar" Background="{DynamicResource Sidebar}">
+    <Border x:Name="SideBar" Grid.RowSpan="2" Background="{DynamicResource Sidebar}">
      <Grid>
       <Rectangle Height="110" VerticalAlignment="Top" IsHitTestVisible="False" Fill="{DynamicResource TitleFade}"/>
       <DockPanel x:Name="Side" Margin="14,18">
@@ -42,7 +43,7 @@
       </DockPanel>
      </Grid>
     </Border>
-    <Rectangle x:Name="TitleFade" Grid.Column="1" Height="110" VerticalAlignment="Top" IsHitTestVisible="False" Fill="{DynamicResource TitleFade}"/>
-    <ContentControl x:Name="Page" Grid.Column="1" IsTabStop="False" Focusable="False"/>
+    <Rectangle x:Name="TitleFade" Grid.Column="1" Grid.RowSpan="2" Height="110" VerticalAlignment="Top" IsHitTestVisible="False" Fill="{DynamicResource TitleFade}"/>
+    <ContentControl x:Name="Page" Grid.Column="1" Grid.Row="1" IsTabStop="False" Focusable="False"/>
   </Grid>
 </Window>

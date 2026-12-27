@@ -129,10 +129,6 @@ enum class ConsoleMode(private val es: String) { Auto("Automático"), Dock("Dock
 
 /** Detalles opcionales de la partida. [docked]: el PC recibe la consola por la capturadora. */
 data class Detail(val mode: ConsoleMode = ConsoleMode.Auto, val players: Int = 1, val note: String = "", val docked: Boolean = false) {
-    /** Segunda línea en Discord, o null si no hay nada que añadir. Igual que en el PC. */
-    fun text(friendCode: String = "") = listOfNotNull(
-        if (mode == ConsoleMode.Hidden) null else if (mode == ConsoleMode.Dock || (mode == ConsoleMode.Auto && docked)) tr("Modo dock") else tr("Modo portátil"),
-        if (players > 1) tr("{0} jugadores", players) else null, note.ifEmpty { null }, friendCode.ifEmpty { null }).joinToString().ifEmpty { null }
     fun clean() = copy(players = players.coerceIn(1, 99), note = note.trim().replace(Regex("\\s+"), " ").let { if (it.length > 60) it.take(if (it[59].isHighSurrogate()) 59 else 60).trimEnd() else it })
 
     fun write(o: JSONObject): JSONObject = o.put("console", mode.name).put("players", players).put("note", note)
@@ -157,7 +153,9 @@ enum class Target(private val es: String) { AUTO("Automático"), PC("Siempre el 
 }
 
 /** Lo que se está mostrando, venga del móvil o del PC. [since] es la hora de inicio equivalente, sin pausas. */
-data class Playing(val source: Source, val status: Status, val game: Game, val since: Long, val elapsed: Long, val handheld: Boolean = true, val published: Boolean = false, val detail: Detail? = null) {
+data class Playing(val source: Source, val status: Status, val game: Game, val since: Long, val elapsed: Long, val handheld: Boolean = true, val published: Boolean = false, val detail: Detail? = null,
+    /** Lo que el PC envía a Discord. Null con un PC anterior a la 1.14. */
+    val lines: Pair<String, String>? = null) {
     fun elapsedNow(now: Long = System.currentTimeMillis()) = if (status == Status.PLAYING) (now - since).coerceAtLeast(0) else elapsed
 }
 

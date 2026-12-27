@@ -3,6 +3,8 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using Switch2Presence.Core.Appearance;
 using Switch2Presence.Core.Library;
+using Switch2Presence.Core.Personal;
+using Switch2Presence.Core.Sessions;
 
 namespace Switch2Presence.App.Views;
 
@@ -32,17 +34,173 @@ public partial class LibraryPage : UserControl, IPage
     {
         InitializeComponent();
         Localize.Apply(this);
-        foreach (var (text, filter) in FilterItems)
+        foreach (var (icon, name, view) in new[] { ("\uE8A9", Tr("Cuadrícula"), LibraryView.Grid), ("\uE8FD", Tr("Lista compacta"), LibraryView.List), ("\uE91B", Tr("Portadas grandes"), LibraryView.Covers) })
         {
-            var chip = new RadioButton { Content = Tr(text), Style = (Style)FindResource("Chip"), GroupName = "filtro", IsChecked = filter == LibraryFilter.All };
-            chip.Checked += (_, _) => { _filter = filter; FilterBox.SelectedIndex = Filters.Children.IndexOf(chip); Sort.IsEnabled = filter is not (LibraryFilter.Recent or LibraryFilter.MostUsed or LibraryFilter.NewReleases or LibraryFilter.Upcoming); Reload(scrollToTop: true); }; // Esos cuatro ya tienen su propio orden.
-            Filters.Children.Add(chip);
-            FilterBox.Items.Add(new ComboBoxItem { Content = Tr(text) });
+            var b = new RadioButton { Content = icon, ToolTip = name, FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"), Style = (Style)FindResource("Chip"), GroupName = "vista", IsChecked = App.Host.Settings.Current.LibraryView == view, Margin = new Thickness(0, 0, 4, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(b, name);
+            b.Checked += (_, _) => { App.Host.Settings.Update(s => s.LibraryView = view); ShowView(); Layout(force: true); Motion.Enter(Rows, 10); };
+            Views.Children.Add(b);
         }
-        FilterBox.SelectedIndex = 0;
+        ShowView();
+        BuildTabs();
+        ShowConditions();
         SizeChanged += (_, _) => Adapt();
         _typing.Tick += (_, _) => { _typing.Stop(); Reload(scrollToTop: true); };
     }
+
+    /// <summary>Un filtro de serie, una lista del usuario o uno de sus filtros guardados.</summary>
+    private sealed record Tab(string Key, string Text, LibraryFilter Base, GameList? List = null, GameFilter? Saved = null);
+    private List<Tab> _tabs = [];
+    private Tab _tab = new("", "", LibraryFilter.All);
+    /// <summary>Condiciones que se suman al filtro elegido.</summary>
+    private GameFilter _extra = new();
+    private IReadOnlyList<GameList> _lists = [];
+    private IReadOnlyList<GameFilter> _saved = [];
+    private bool _filling;
+
+    private void ShowView() => Rows.ItemTemplate = (DataTemplate)FindResource(App.Host.Settings.Current.LibraryView switch { LibraryView.List => "RowList", LibraryView.Covers => "RowCovers", _ => "RowGrid" });
+
+    private void BuildTabs()
+    {
+        var data = App.Host.Personal.Data;
+        (_lists, _saved) = (data.Lists, data.Filters);
+        _tabs = [.. FilterItems.Select(f => new Tab(f.Filter.ToString(), Tr(f.Text), f.Filter)), .. _lists.Select(l => new Tab("lista:" + l.Id, l.Name, LibraryFilter.All, List: l)), .. _saved.Select(f => new Tab("filtro:" + f.Id, f.Name, LibraryFilter.All, Saved: f))];
+        var chosen = _tabs.Find(t => t.Key == _tab.Key) ?? _tabs[0];
+        _filling = true;
+        Filters.Children.Clear();
+        FilterBox.Items.Clear();
+        foreach (var t in _tabs)
+        {
+            object Face() => t.List is { } l ? Form.Named(l.Icon, l.Name, Controls.Icon.Tint(l.Color)) : t.Saved is not null ? Glyphed("\uE71C", t.Text) : t.Text;
+            var chip = new RadioButton { Content = Face(), Style = (Style)FindResource("Chip"), GroupName = "filtro", IsChecked = t == chosen };
+            System.Windows.Automation.AutomationProperties.SetName(chip, t.Text);
+            chip.Checked += (_, _) => Select(t);
+            Filters.Children.Add(chip);
+            FilterBox.Items.Add(new ComboBoxItem { Content = Face() });
+        }
+        var add = Form.Button(Tr("+ Lista"), "Link", () => NewList(this, new RoutedEventArgs()));
+        (add.ToolTip, add.Margin) = (Tr("Nueva lista…"), new Thickness(0, 0, 0, 8));
+        Filters.Children.Add(add);
+        FilterBox.SelectedIndex = _tabs.IndexOf(chosen);
+        _filling = false;
+        Take(chosen);
+    }
+
+    private static StackPanel Glyphed(string glyph, string text) => new()
+    {
+        Orientation = Orientation.Horizontal,
+        Children = { new TextBlock { Text = glyph, FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 7, 0) }, new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center } }
+    };
+
+    /// <summary>Adopta la pestaña: entre las de serie se conservan las condiciones; una lista o un filtro guardado traen las suyas.</summary>
+    private void Take(Tab t)
+    {
+        var plain = _tab is { List: null, Saved: null };
+        if (t.Saved is { } f) _extra = f;
+        else if (t.List is not null) { if (t.Key != _tab.Key) _extra = new(); }
+        else if (!plain) _extra = new();
+        if (_extra.List is { } gone && _lists.All(l => l.Id != gone)) _extra = _extra with { List = null };
+        (_tab, _filter) = (t, t.Base);
+        Sort.IsEnabled = _filter is not (LibraryFilter.Recent or LibraryFilter.MostUsed or LibraryFilter.NewReleases or LibraryFilter.Upcoming); // Esos cuatro ya tienen su propio orden.
+        EditTab.Visibility = t.List is null ? Visibility.Collapsed : Visibility.Visible;
+        EditTab.Content = Tr("Cambiar lista…");
+    }
+
+    private void Select(Tab t)
+    {
+        if (_filling) return;
+        Take(t);
+        FilterBox.SelectedIndex = _tabs.IndexOf(t);
+        ShowConditions();
+        Reload(scrollToTop: true);
+    }
+
+    /// <summary>Cambiaron las listas, los filtros o lo propio de algún juego.</summary>
+    public void ReloadPersonal()
+    {
+        var data = App.Host.Personal.Data;
+        if (!data.Lists.SequenceEqual(_lists) || !data.Filters.SequenceEqual(_saved)) { BuildTabs(); ShowConditions(); }
+        if (_tab.List is not null || _extra.List is not null) Reload();
+    }
+
+    public void ChooseList(string id) => Pick(_tabs.FindIndex(t => t.List?.Id == id));
+
+    private void ShowConditions()
+    {
+        _filling = true;
+        void Fill(ComboBox box, int selected, params IEnumerable<string> items) { box.Items.Clear(); foreach (var i in items) box.Items.Add(new ComboBoxItem { Content = i }); box.SelectedIndex = Math.Max(0, selected); }
+        Fill(ByPlatform, _extra.Platform, Tr("Cualquier consola"), "Nintendo Switch", "Nintendo Switch 2");
+        Fill(ByState, _extra.State is { } s ? (int)s + 1 : 0, [Tr("Cualquier estado"), .. Enum.GetValues<CardState>().Select(GameCard.Label)]);
+        Fill(ByStars, _extra.Stars, [Tr("Cualquier puntuación"), .. Enumerable.Range(1, 5).Select(n => n == 5 ? "★★★★★" : Tf($"{new string('★', n)} o más"))]);
+        Fill(ByList, _extra.List is null ? 0 : _lists.ToList().FindIndex(l => l.Id == _extra.List) + 1, [Tr("Cualquier lista"), .. _lists.Select(l => l.Name)]);
+        ByList.Visibility = _tab.List is null && _lists.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ByFavorite.IsChecked = _extra.Favorites;
+        _filling = false;
+        ShowActive();
+    }
+
+    private void ShowActive()
+    {
+        var count = new[] { _extra.Platform != 0, _extra.State is not null, _extra.Stars > 0, _extra.List is not null, _extra.Favorites }.Count(x => x);
+        FilterButton.Content = Glyphed("\uE71C", count == 0 ? Tr("Filtros") : Tf($"Filtros ({count})"));
+        FilterButton.SetResourceReference(ForegroundProperty, count == 0 ? "Text" : "AccentText");
+        System.Windows.Automation.AutomationProperties.SetName(FilterButton, count == 0 ? Tr("Filtros") : Tf($"Filtros ({count})"));
+        KeepFilter.Content = _tab.Saved is null ? Tr("Guardar filtro…") : Tr("Guardar cambios");
+        KeepFilter.IsEnabled = !_extra.IsEmpty && (_tab.Saved is null ? _tab.List is null : _extra != _tab.Saved);
+        DropFilter.Visibility = _tab.Saved is null ? Visibility.Collapsed : Visibility.Visible;
+        ClearFilter.IsEnabled = count > 0;
+    }
+
+    private void ToggleConditions(object s, RoutedEventArgs e)
+    {
+        var open = Conditions.Visibility != Visibility.Visible;
+        Conditions.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (open) Motion.Enter(Conditions, -8);
+    }
+
+    private void OnCondition(object s, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        _extra = _extra with
+        {
+            Platform = Math.Max(0, ByPlatform.SelectedIndex), State = ByState.SelectedIndex > 0 ? (CardState)(ByState.SelectedIndex - 1) : null, Stars = Math.Max(0, ByStars.SelectedIndex),
+            List = ByList.SelectedIndex > 0 ? _lists[ByList.SelectedIndex - 1].Id : null, Favorites = ByFavorite.IsChecked == true
+        };
+        ShowActive();
+        Reload(scrollToTop: true);
+    }
+
+    private void SaveFilter(object s, RoutedEventArgs e)
+    {
+        if (_tab.Saved is { } known) { App.Host.Personal.Save(_extra with { Id = known.Id, Name = known.Name, Order = known.Order }); return; }
+        if (PersonalDialogs.AskName(this, Tr("Guardar filtro")) is not { } name) return;
+        // Lo que ya filtraba la pestaña elegida entra en el filtro, si es una condición.
+        var f = _extra with { Id = PersonalStore.NewId(), Name = name, Order = PersonalStore.Now, Favorites = _extra.Favorites || _filter == LibraryFilter.Favorites, Platform = _extra.Platform != 0 ? _extra.Platform : _filter switch { LibraryFilter.Switch => 1, LibraryFilter.Switch2 => 2, _ => 0 } };
+        App.Host.Personal.Save(f);
+        ReloadPersonal();
+        Pick(_tabs.FindIndex(t => t.Saved?.Id == f.Id));
+    }
+
+    private void RemoveFilter(object s, RoutedEventArgs e)
+    {
+        if (_tab.Saved is not { } f || !Ask.Confirm(this, Tf($"¿Eliminar el filtro «{f.Name}»?"), Tr("Los juegos no cambian."), Tr("Eliminar"))) return;
+        App.Host.Personal.Remove(f);
+        ReloadPersonal();
+        Reload(scrollToTop: true);
+    }
+
+    private void ClearConditions(object s, RoutedEventArgs e) { _extra = new(); ShowConditions(); Reload(scrollToTop: true); }
+
+    private void NewList(object s, RoutedEventArgs e)
+    {
+        if (PersonalDialogs.List(this) is not { } made) return;
+        ReloadPersonal();
+        ChooseList(made.Id);
+    }
+
+    private void EditSelected(object s, RoutedEventArgs e) { if (_tab.List is { } l) { PersonalDialogs.List(this, l); ReloadPersonal(); Reload(); } }
+
+    private void Pick(int index) { if (index >= 0) { Search.Text = ""; _typing.Stop(); _toTop = !IsLoaded; ((RadioButton)Filters.Children[index]).IsChecked = true; } }
 
     /// <summary>En poco espacio los filtros pasan a una lista desplegable para dejar sitio a las portadas.</summary>
     private void Adapt()
@@ -60,12 +218,12 @@ public partial class LibraryPage : UserControl, IPage
 
     private void OnFilterBox(object s, SelectionChangedEventArgs e)
     {
-        if (FilterBox.SelectedIndex >= 0 && Filters.Children[FilterBox.SelectedIndex] is RadioButton { IsChecked: not true } chip) chip.IsChecked = true;
+        if (!_filling && FilterBox.SelectedIndex >= 0 && Filters.Children[FilterBox.SelectedIndex] is RadioButton { IsChecked: not true } chip) chip.IsChecked = true;
     }
 
     public void FocusSearch() { Search.Focus(); Search.SelectAll(); }
     /// <summary>Muestra uno de los filtros, como si se pulsara.</summary>
-    public void Choose(LibraryFilter filter) { Search.Text = ""; _typing.Stop(); _toTop = !IsLoaded; ((RadioButton)Filters.Children[Array.FindIndex(FilterItems, f => f.Filter == filter)]).IsChecked = true; }
+    public void Choose(LibraryFilter filter) { _extra = new(); Pick(Array.FindIndex(FilterItems, f => f.Filter == filter)); ShowConditions(); }
     /// <summary>La página conserva su desplazamiento: al llegar desde Inicio se empieza por arriba.</summary>
     private bool _toTop;
     public void Refresh() { }
@@ -83,11 +241,20 @@ public partial class LibraryPage : UserControl, IPage
     {
         if (!IsLoaded) return;
         _games = App.Host.Library.Query(Search.Text, _filter, (LibrarySort)Math.Max(0, Sort.SelectedIndex));
+        var wanted = _tab.List is { } mine ? _extra with { List = mine.Id } : _extra;
+        if (!wanted.IsEmpty)
+        {
+            var cards = wanted.State is null && wanted.Stars == 0 ? [] : App.Host.History.Cards().ToDictionary(c => c.GameId);
+            _games = [.. _games.Where(wanted.Matches(cards, App.Host.Personal.Data.Games))];
+        }
         if (!App.Host.Library.Loaded) { CountText.Text = Tr("Cargando juegos…"); return; } // Avisa al terminar.
         CountText.Text = _games.Count == 1 ? Tr("1 juego") : Tf($"{_games.Count:N0} juegos");
         Empty.Visibility = _games.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyAdd.Visibility = Search.Text.Length > 0 || _filter == LibraryFilter.Custom ? Visibility.Visible : Visibility.Collapsed;
-        EmptyText.Text = Search.Text.Length > 0 ? Tf($"No hay ningún juego que coincida con «{Search.Text.Trim()}». Puedes añadirlo tú.") : _filter switch
+        EmptyText.Text = Search.Text.Length > 0 ? Tf($"No hay ningún juego que coincida con «{Search.Text.Trim()}». Puedes añadirlo tú.")
+            : !_extra.IsEmpty ? Tr("Ningún juego cumple estas condiciones.")
+            : _tab.List is not null ? Tr("Esta lista está vacía. Haz clic derecho en cualquier juego para añadirlo.")
+            : _filter switch
         {
             LibraryFilter.Favorites => Tr("Haz clic derecho en un juego para añadirlo a favoritos."),
             LibraryFilter.Recent or LibraryFilter.MostUsed => Tr("Aquí aparecerán los juegos que publiques."),
@@ -104,11 +271,17 @@ public partial class LibraryPage : UserControl, IPage
     {
         var width = Rows.ActualWidth - 22;
         if (width < 100) return;
-        var tile = App.Host.Settings.Current.CoverScale switch { CoverScale.Small => 132, CoverScale.Large => 226, _ => 172 };
-        var columns = Math.Max(2, (int)(width / tile));
+        var (view, scale) = (App.Host.Settings.Current.LibraryView, App.Host.Settings.Current.CoverScale);
+        var tile = view switch
+        {
+            LibraryView.List => 380,
+            LibraryView.Covers => scale switch { CoverScale.Small => 220, CoverScale.Large => 360, _ => 280 },
+            _ => scale switch { CoverScale.Small => 132, CoverScale.Large => 226, _ => 172 }
+        };
+        var columns = Math.Max(view == LibraryView.List ? 1 : 2, (int)(width / tile));
         CardWidth = Math.Floor(width / columns);
         CoverSize = CardWidth - 16;
-        CoverPixels = (CoverSize * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX) switch { <= 250 => 240, <= 340 => 330, _ => 500 };
+        CoverPixels = ((view == LibraryView.List ? 46 : CoverSize) * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX * ThemeManager.Zoom) switch { <= 125 => 120, <= 250 => 240, <= 340 => 330, _ => 500 };
         if (columns == _columns && !force) return;
         // Al cambiar el número de columnas se sigue viendo la misma parte de la lista.
         var scroll = columns != _columns ? Rows.Template.FindName("Scroll", Rows) as ScrollViewer : null;
@@ -147,6 +320,35 @@ public partial class LibraryPage : UserControl, IPage
 
     private void AddGame(object s, RoutedEventArgs e) => new GameEditDialog(null, Search.Text.Trim()) { Owner = Window.GetWindow(this) }.ShowDialog();
 
+    /// <summary>Submenús para poner el juego en listas y darle un perfil, sin abrir su ficha.</summary>
+    private void AddLists(ContextMenu menu, Game game)
+    {
+        var store = App.Host.Personal;
+        var (data, own) = (store.Data, store.Data.Own(game.Id));
+        var lists = new MenuItem { Header = Tr("Listas") };
+        foreach (var l in data.Lists)
+        {
+            var i = new MenuItem { Header = new TextBlock { Text = l.Name }, IsChecked = own.Lists.Contains(l.Id), Icon = Controls.Icon.Make(l.Icon, 15, Controls.Icon.Tint(l.Color)) };
+            if (i.IsChecked) i.InputGestureText = "✓";
+            i.Click += (_, _) => store.Save(game.Id, own with { Lists = own.Lists.Contains(l.Id) ? [.. own.Lists.Where(x => x != l.Id)] : [.. own.Lists, l.Id] });
+            lists.Items.Add(i);
+        }
+        if (lists.Items.Count > 0) lists.Items.Add(new Separator());
+        var add = new MenuItem { Header = Tr("Nueva lista…") };
+        add.Click += (_, _) => { if (PersonalDialogs.List(this) is { } made) store.Save(game.Id, store.Data.Own(game.Id) is var now ? now with { Lists = [.. now.Lists, made.Id] } : now); };
+        lists.Items.Add(add);
+        menu.Items.Add(lists);
+        var profiles = new MenuItem { Header = Tr("Perfil de Discord") };
+        foreach (var (name, id) in data.Profiles.Select(p => (p.Shown, (string?)p.Id)).Prepend((Tr("El de siempre"), null)))
+        {
+            var i = new MenuItem { Header = new TextBlock { Text = name } };
+            if (own.Profile == id) i.InputGestureText = "✓";
+            i.Click += (_, _) => store.Save(game.Id, own with { Profile = id });
+            profiles.Items.Add(i);
+        }
+        menu.Items.Add(profiles);
+    }
+
     private void BuildMenu(object sender, ContextMenuEventArgs e)
     {
         var button = (Button)sender;
@@ -158,6 +360,7 @@ public partial class LibraryPage : UserControl, IPage
         Add(Tr("Publicar en Discord"), () => Play(button, e));
         Add(game.IsFavorite ? Tr("Quitar de favoritos") : Tr("Añadir a favoritos"), () => { lib.SetFavorite(game, !game.IsFavorite); Reload(); });
         Add(Tr("Ficha del juego…"), () => GameCardDialog.Open(this, game));
+        AddLists(menu, game);
         Add(Tr("Editar información y portada…"), () => new GameEditDialog(game) { Owner = Window.GetWindow(this) }.ShowDialog());
         if (game.IsEdited) Add(Tr("Restaurar datos originales"), () => lib.RestoreOriginal(game));
         if (game.IsCustom) Add(Tr("Eliminar juego…"), () =>

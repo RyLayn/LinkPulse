@@ -20,7 +20,9 @@
 ### En tu perfil de Discord
 
 - Nombre del juego, portada, consola y tiempo jugado, con la función oficial Rich Presence de Discord.
-- Si quieres: modo dock o portátil, número de jugadores, un mensaje corto, tu código de amigo de Nintendo y una imagen pequeña sobre la portada.
+- **Perfiles que cambias con un toque**: Completo, Discreto, Con amigos o los tuyos, con el texto que escribas y vista previa.
+- Si quieres: modo dock o portátil, número de jugadores, un mensaje corto, horas jugadas, tu código de amigo de Nintendo y una imagen pequeña sobre la portada.
+- **Ajustes para un solo juego**: su propio perfil, modo y mensaje.
 - Funciona con tu cuenta de Discord conectada, sin tener abierta la app de Discord, o con la app de Discord y sin conectar la cuenta.
 - Pausa, reanuda o cambia de juego cuando quieras. Si te olvidas de detener una partida, se detiene sola tras las horas que elijas.
 
@@ -28,6 +30,8 @@
 
 - **Más de 20.000 juegos de Switch y Switch 2**, con búsqueda al instante, filtros y favoritos.
 - **Los juegos nuevos llegan solos**: las dos apps consultan la web de Nintendo dos veces al día, sin actualizar LinkPulse. Hay apartados para lo recién salido y lo que está por salir.
+- **Tus propias listas**, con icono y color, y filtros que puedes guardar.
+- **Tres vistas**: cuadrícula, lista compacta y portadas grandes.
 - **Añade tus propios juegos** si falta alguno.
 - **Fichas de juego**: pendiente, jugando, terminado o abandonado, tu puntuación de una a cinco estrellas y notas privadas.
 - **Todo el catálogo sin Internet, si quieres**: actualízalo de forma rápida o descarga todas las portadas para guardarlas en tu dispositivo, unos 1,6 GB en Windows y 550 MB en Android. Si se corta la conexión sigue sola, y las siguientes veces solo descarga lo que falta. Las portadas guardadas se ven al momento, aunque bajes deprisa.
@@ -41,7 +45,7 @@
 ### Windows y Android, juntos
 
 - Usa el celular como control remoto de la PC, o por su cuenta con la PC apagada. Se vinculan con un código QR.
-- Al conectarse, los dos tienen el mismo historial, los mismos favoritos y las mismas fichas.
+- Al conectarse, los dos tienen el mismo historial, favoritos, fichas, listas, perfiles y temas guardados.
 - Pasa la partida en marcha de uno a otro sin perder el tiempo.
 - En Android, una notificación con pausar y detener, y un botón en los ajustes rápidos para detener tu juego o volver al último sin abrir la app.
 - En Windows, un icono en la bandeja con tus últimos juegos, atajos de teclado e inicio con Windows.
@@ -61,13 +65,17 @@
 ### A tu estilo
 
 - Tema claro, oscuro o negro, 17 combinaciones de color, un color sacado de la portada del juego al que juegas, o el que tú quieras.
-- Fondo liso, degradado o con la portada, tres tamaños de portada y animaciones que puedes desactivar.
+- Fondo liso, degradado o con la portada, tres tamaños de portada y animaciones que puedes hacer más lentas, más rápidas o quitar.
+- **Guarda tus temas** y compártelos con un código o un archivo.
+- Esquinas, transparencia de los paneles y tamaño del texto.
+- **Tu página de Inicio**: elige sus bloques y su orden.
+- Seis iconos para la app en Android.
 - En español e inglés, según el idioma de tu sistema.
 
 ### Actualizaciones y copias
 
 - LinkPulse te avisa cuando hay una versión nueva. En Windows puede descargarla, comprobarla e instalarla por ti.
-- En Windows, guarda una copia de tu historial, fichas, ajustes, favoritos y juegos propios para pasarlos a otra PC.
+- En Windows, guarda una copia de tu historial, fichas, listas, perfiles, ajustes, favoritos y juegos propios para pasarlos a otra PC.
 
 ## Cómo funciona
 

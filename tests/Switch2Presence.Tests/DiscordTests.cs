@@ -56,12 +56,12 @@ public class DiscordTests
     [Fact]
     public void El_detalle_va_en_su_propia_linea()
     {
-        var p = P("Mario Kart World") with { Detail = new PlayDetail(ConsoleMode.Dock, 4, "Copa Champiñón").Text(false) };
+        var p = P("Mario Kart World") with { Detail = "Modo dock, 4 jugadores, Copa Champiñón" };
         var a = p.ToActivity(gameAsName: true);
         Assert.Equal(("Jugando en Nintendo Switch 2", "Modo dock, 4 jugadores, Copa Champiñón"), ((string?)a["details"], (string?)a["state"]));
         Assert.Null(a["buttons"]);
         Assert.Equal("Jugando en Nintendo Switch 2, modo dock, 4 jugadores, Copa Champiñón", (string?)p.ToActivity(gameAsName: false)["state"]);
-        a = (p with { Detail = new PlayDetail(ConsoleMode.Hidden).Text(true), ShowTime = false, LinkButton = true }).ToActivity(true);
+        a = (p with { Detail = null, ShowTime = false, LinkButton = true }).ToActivity(true);
         Assert.True(a["state"] is null && a["timestamps"] is null);
         Assert.Equal(UpdateCheck.Page, (string?)a["buttons"]![0]!["url"]);
         Assert.Equal("SW-1234-5678-9012", PlayDetail.FriendCode("sw 1234 5678 9012"));

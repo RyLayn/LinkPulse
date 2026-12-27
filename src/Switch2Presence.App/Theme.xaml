@@ -15,11 +15,11 @@
     <Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="TextWrapping" Value="Wrap"/>
   </Style>
   <Style x:Key="Panel" TargetType="Border">
-    <Setter Property="Background" Value="{DynamicResource Surface}"/><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="20"/>
+    <Setter Property="Background" Value="{DynamicResource Surface}"/><Setter Property="CornerRadius" Value="{DynamicResource R12}"/><Setter Property="Padding" Value="20"/>
   </Style>
 
   <Style x:Key="Focus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
-    <Rectangle Margin="-3" RadiusX="10" RadiusY="10" Stroke="{DynamicResource Text}" StrokeThickness="2"/>
+    <Rectangle Margin="-3" RadiusX="{DynamicResource RFocus}" RadiusY="{DynamicResource RFocus}" Stroke="{DynamicResource Text}" StrokeThickness="2"/>
   </ControlTemplate></Setter.Value></Setter></Style>
 
   <Style x:Key="Btn" TargetType="Button">
@@ -28,7 +28,7 @@
     <Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="16,9"/><Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Tag" Value="{DynamicResource Hover}"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-      <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+      <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="{DynamicResource R8}" Padding="{TemplateBinding Padding}">
         <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
       </Border>
       <ControlTemplate.Triggers>
@@ -46,7 +46,7 @@
   <Style x:Key="BtnDiscord" TargetType="Button" BasedOn="{StaticResource Btn}">
     <Setter Property="Background" Value="#5865F2"/><Setter Property="Tag" Value="#4752C4"/><Setter Property="Foreground" Value="White"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="FontSize" Value="15"/><Setter Property="Padding" Value="22,12"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-      <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="10">
+      <Border x:Name="b" Background="{TemplateBinding Background}" CornerRadius="{DynamicResource R10}">
         <Grid ClipToBounds="True">
           <Rectangle x:Name="shine" Width="46" HorizontalAlignment="Left" Margin="-70,-12,0,-12" IsHitTestVisible="False" Opacity="0.3">
             <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="#00FFFFFF" Offset="0"/><GradientStop Color="#FFFFFFFF" Offset="0.5"/><GradientStop Color="#00FFFFFF" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
@@ -62,11 +62,27 @@
   </Style>
   <Style x:Key="BtnGhost" TargetType="Button" BasedOn="{StaticResource Btn}"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/></Style>
 
+  <!-- Botones de la barra de título: los tres llenan su alto y llevan el icono en el centro. -->
+  <Style x:Key="Caption" TargetType="Button">
+    <Setter Property="Width" Value="46"/><Setter Property="Height" Value="36"/><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource Text}"/>
+    <Setter Property="FontFamily" Value="Segoe Fluent Icons,Segoe MDL2 Assets"/><Setter Property="FontSize" Value="10"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+      <Border Background="{TemplateBinding Background}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    </ControlTemplate></Setter.Value></Setter>
+    <Style.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger></Style.Triggers>
+  </Style>
+  <Style x:Key="CaptionClose" TargetType="Button" BasedOn="{StaticResource Caption}">
+    <Style.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#C42B1C"/><Setter Property="Foreground" Value="White"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#A5261A"/></Trigger>
+    </Style.Triggers>
+  </Style>
+
   <Style x:Key="Nav" TargetType="RadioButton">
     <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="14"/><Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Margin" Value="0,2"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/><Setter Property="Padding" Value="12,10"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-      <Border x:Name="b" CornerRadius="8" Padding="{TemplateBinding Padding}" Background="Transparent">
+      <Border x:Name="b" CornerRadius="{DynamicResource R8}" Padding="{TemplateBinding Padding}" Background="Transparent">
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="17" Width="30" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}"/>
           <ContentPresenter VerticalAlignment="Center"/>
@@ -83,10 +99,23 @@
     <Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/>
     <Setter Property="Margin" Value="0,0,8,8"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-      <Border x:Name="b" CornerRadius="8" Padding="13,7" Background="{TemplateBinding Background}"><ContentPresenter/></Border>
+      <Border x:Name="b" CornerRadius="{DynamicResource R8}" Padding="13,7" Background="{TemplateBinding Background}"><ContentPresenter/></Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/></Trigger>
         <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource OnAccent}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+
+  <!-- Como un Chip, pero se pueden marcar varios. -->
+  <Style x:Key="Toggle" TargetType="ToggleButton">
+    <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="Foreground" Value="{DynamicResource Muted}"/><Setter Property="FontSize" Value="13"/><Setter Property="Cursor" Value="Hand"/>
+    <Setter Property="Margin" Value="0,0,8,8"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="b" CornerRadius="{DynamicResource R8}" Padding="12,6" BorderThickness="1" BorderBrush="Transparent" Background="{TemplateBinding Background}"><ContentPresenter/></Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource AccentSoft}"/><Setter TargetName="b" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="Foreground" Value="{DynamicResource Text}"/></Trigger>
       </ControlTemplate.Triggers>
     </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -96,7 +125,7 @@
     <Setter Property="m:Motion.Lift" Value="1.045"/>
     <Setter Property="Cursor" Value="Hand"/><Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
     <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-      <Border x:Name="b" CornerRadius="12" Padding="8" Background="Transparent"><ContentPresenter/></Border>
+      <Border x:Name="b" CornerRadius="{DynamicResource R12}" Padding="8" Background="Transparent"><ContentPresenter/></Border>
       <ControlTemplate.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Raised}"/></Trigger>
         <Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Background" Value="{DynamicResource Hover}"/></Trigger>

@@ -10,6 +10,7 @@ using Switch2Presence.Core.Data;
 using Switch2Presence.Core.Discord;
 using Switch2Presence.Core.Infrastructure;
 using Switch2Presence.Core.Library;
+using Switch2Presence.Core.Personal;
 using Switch2Presence.Core.Remote;
 using Switch2Presence.Core.Sessions;
 
@@ -25,6 +26,7 @@ public class RemoteTests
         public readonly ActivityController Activity;
         public readonly RemoteServer Server;
         public readonly GameLibrary Library;
+        public readonly PersonalStore Personal;
         private readonly DiscordPresenceService _discord;
         private readonly CaptureMonitor _capture;
         public Rig()
@@ -35,10 +37,12 @@ public class RemoteTests
             History = new(db);
             var library = Library = new GameLibrary(db);
             library.Import([new("1", "Mario Kart World", 2, "https://www.nintendo.com/mk.jpg", null, null, null, null)], "2026-01-01");
-            Activity = new(Settings, History, _ => { });
+            Personal = new(db);
+            Activity = new(Settings, History, _ => { }, personal: Personal);
             _discord = new(Settings);
             _capture = new(Settings, () => []);
-            Server = new(Settings, Activity, library, History, _discord, _capture, _folder.File("id.dat"));
+            Server = new(Settings, Activity, library, History, _discord, _capture, _folder.File("id.dat"), personal: Personal);
+            Personal.Changed += Activity.OnPersonal;
         }
         public async ValueTask DisposeAsync()
         {
@@ -247,6 +251,30 @@ public class RemoteTests
         a = await phone.Ask(new() { ["op"] = "favorites", ["items"] = new JsonArray() });
         Assert.False((bool)a["favorites"]![0]!["fav"]!);
         Assert.NotNull((await phone.Ask(new() { ["op"] = "favorites", ["items"] = new JsonArray(new JsonObject()) }))["error"]);
+    }
+
+    [Fact]
+    public async Task Lo_personalizado_se_sincroniza_en_los_dos_sentidos()
+    {
+        await using var r = new Rig();
+        await r.Server.ApplyAsync();
+        var (phone, _, _) = await Pair(r);
+        using var _p = phone;
+        static JsonObject Item(string id, string data) => new() { ["k"] = "list", ["i"] = id, ["d"] = data, ["ago"] = 1000 };
+        var a = await phone.Ask(new() { ["op"] = "personal", ["last"] = false, ["items"] = new JsonArray(Item("a", """{"n":"Uno"}"""), new JsonObject { ["k"] = 3 }) });
+        Assert.Null(a["personal"]);
+        Assert.Equal("Uno", Assert.Single(r.Personal.Data.Lists).Name);
+        r.Personal.Save(new GameList("b", "Dos", "mando", "azul")); // El móvil se entera por el aviso de estado.
+        for (var i = 0; i < 6; i++) if ((int?)(await phone.Read())?["state"]?["ownRev"] == r.Personal.Revision) goto told;
+        Assert.Fail("El móvil no supo que cambió lo personalizado.");
+    told:
+        a = await phone.Ask(new() { ["op"] = "personal", ["items"] = new JsonArray(Item("a", "")) });
+        Assert.Equal((2, r.Personal.Revision), (a["personal"]!.AsArray().Count, (int)a["ownRev"]!));
+        r.Personal.Remove(r.Personal.Data.Lists.Single(l => l.Id == "b"));
+        a = await phone.Ask(new() { ["op"] = "personal", ["items"] = new JsonArray() });
+        Assert.Contains(a["personal"]!.AsArray(), i => (string?)i!["i"] == "b" && (string?)i["d"] == "");
+        a = await phone.Ask(new() { ["op"] = "play", ["game"] = new JsonObject { ["id"] = "n:1", ["title"] = "x" } });
+        Assert.Equal("Modo portátil", (string?)a["state"]!["lines"]![1]);
     }
 
     [Theory]

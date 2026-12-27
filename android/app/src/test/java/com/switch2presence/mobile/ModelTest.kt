@@ -101,11 +101,12 @@ class ModelTest {
     }
 
     @Test fun `el detalle reúne modo, jugadores, mensaje y código de amigo`() {
-        assertEquals("Modo portátil", Detail().text())
-        assertEquals("Modo dock", Detail(docked = true).text())
-        assertEquals("Modo portátil", Detail(ConsoleMode.Handheld, docked = true).text())
-        assertEquals(null, Detail(ConsoleMode.Hidden).text())
-        assertEquals("Modo dock, 2 jugadores, Rey final, SW-1", Detail(ConsoleMode.Dock, 2, "Rey final").text("SW-1"))
+        fun text(d: Detail, code: String = "") = Lines.of(Profile.all[0], Game("n:1", "Zelda", 2, null), d, 0, code).second
+        assertEquals("Modo portátil", text(Detail()))
+        assertEquals("Modo dock", text(Detail(docked = true)))
+        assertEquals("Modo portátil", text(Detail(ConsoleMode.Handheld, docked = true)))
+        assertEquals("", text(Detail(ConsoleMode.Hidden)))
+        assertEquals("Modo dock, 2 jugadores, Rey final, SW-1", text(Detail(ConsoleMode.Dock, 2, "Rey final"), "SW-1"))
         assertEquals(Detail(ConsoleMode.Dock, 1, "a b"), Detail(ConsoleMode.Dock, 0, "  a \n b ").clean())
         assertEquals(60, Detail(note = "x".repeat(90)).clean().note.length)
         for (ok in listOf("SW-1234-5678-9012", "123456789012", "sw 1234 5678 9012")) assertEquals("SW-1234-5678-9012", friendCode(ok))
