@@ -129,8 +129,6 @@ Para retirar el acceso a un móvil, pulsa **Desvincular** en el PC.
 
 ### Sin el PC
 
-**Widget (opcional):** en **Ajustes > Partidas > Añadir el widget** puedes poner en la pantalla de inicio tu partida, con su tiempo y botones para pausar, detener o repetir.
-
 Con el PC apagado, el móvil puede publicar por sí solo mediante el SDK oficial de Discord. Lo recomendable es conectar tu cuenta en **Ajustes > Discord > Conectar con Discord**: la página oficial de Discord se abre en una pestaña y ya no necesitas su app. Mientras juegas, LinkPulse mantiene la conexión también con la pantalla apagada, lo que gasta algo más de batería. Si prefieres no conectarla, basta con tener la app de Discord instalada en el móvil con la sesión iniciada. Elige un juego y, cuando Discord lo acepte, verás «Enviado a Discord». Si no sale en tu perfil, pulsa **¿No aparece en tu perfil?** y sigue los pasos: activar «Compartir mi actividad» en Discord y cerrar Discord del todo. Puedes cerrar la app: la notificación mantiene la partida y permite pausarla o detenerla. El tiempo jugado pasa al historial del PC cuando se conecte.
 
 Si la partida se corta con la pantalla apagada, quita la restricción de batería a **LinkPulse** y a **Discord** en los ajustes de Android.

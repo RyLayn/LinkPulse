@@ -17,7 +17,7 @@
 - **Game cards** with their status (backlog, playing, finished or dropped), your rating and your private notes.
 - **A home page of your own**: your game, your week and streak, your backlog, and what is new and coming soon on Switch 2.
 - **The whole catalog offline, if you want.** Update it the quick way, or download every name and cover to keep them on your device: about 1.6 GB on Windows and 550 MB on Android. It picks up where it left off, and later updates only download what is missing.
-- **Quick access on Android**: an optional home screen widget and a Quick Settings button.
+- **Quick Settings button on Android** to stop your game or go back to the last one without opening the app.
 - **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own. Animations can be turned off.
 - **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, up to 4K at 60 Hz or 1440p at 120 Hz if your card and computer allow it, with picture controls and your choice of speakers. Go full screen, take photos, save the last seconds as a clip, or keep the console in a mini window on top of everything else.
 - **Optional HDMI capture card support.** It can tell docked from handheld, notice that the console was turned off and end the activity for you.

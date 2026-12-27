@@ -329,16 +329,9 @@
  "Recién salidos en Switch 2": "Just out on Switch 2",
  "Próximamente en Switch 2": "Coming soon to Switch 2",
  " También se borrará en el PC.": " It will also be deleted on the PC.",
- "Widget en la pantalla de inicio": "Home screen widget",
- "Opcional: tu partida, su tiempo y los botones para pausar, detener o repetir, sin abrir la app.": "Optional: your game, its time and buttons to pause, stop or play again, without opening the app.",
- " Para ponerlo, mantén pulsada la pantalla de inicio, entra en Widgets y busca LinkPulse.": " To add it, long-press the home screen, open Widgets and look for LinkPulse.",
- "Añadir el widget": "Add the widget",
  "Portadas guardadas": "Saved covers",
  "Las que ves se guardan en este móvil para que carguen antes y se vean sin Internet. Ocupan {0} MB de 400 como máximo.": "The ones you see are stored on this phone so they load faster and work offline. They use {0} MB of a 400 MB limit.",
  "Borrar las portadas guardadas": "Delete the saved covers",
- "Elige un juego": "Choose a game",
- "Toca para empezar": "Tap to start",
- "Sin partida": "Not playing",
- "Límite de horas, botón rápido y widget": "Hour limit, quick button and widget",
+ "Límite de horas y botón rápido": "Hour limit and quick button",
  "Catálogo, novedades y portadas": "Catalog, new games and covers"
 }

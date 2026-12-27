@@ -76,7 +76,7 @@ private enum class Tab(private val es: String, val icon: Int) {
 private fun TabLabel(t: Tab) = Text(t.label, fontSize = (12 * minOf(1f, 1.15f / LocalDensity.current.fontScale)).sp, maxLines = 1, softWrap = false)
 
 private enum class Section(private val es: String, private val noteEs: String, val icon: Int) {
-    LOOK("Apariencia", "Tema, colores, fondo y animaciones", R.drawable.ic_palette), PLAY("Partidas", "Límite de horas, botón rápido y widget", R.drawable.ic_history), PC("Tu PC", "Usa el móvil como mando a distancia", R.drawable.ic_computer),
+    LOOK("Apariencia", "Tema, colores, fondo y animaciones", R.drawable.ic_palette), PLAY("Partidas", "Límite de horas y botón rápido", R.drawable.ic_history), PC("Tu PC", "Usa el móvil como mando a distancia", R.drawable.ic_computer),
     DISCORD("Discord", "Quién lo muestra y qué se ve", R.drawable.ic_chat), CATALOG("Juegos", "Catálogo, novedades y portadas", R.drawable.ic_games), ABOUT("Acerca de", "Versión y autor", R.drawable.ic_info);
     val label get() = tr(es)
     val note get() = tr(noteEs)
@@ -603,12 +603,6 @@ private fun PlayPanels(hub: Hub) = Column(verticalArrangement = Arrangement.spac
         val offer = android.os.Build.VERSION.SDK_INT >= 33
         Note(tr("Detén la partida o vuelve al último juego desde el panel que se desliza desde arriba, sin abrir la app.") + if (offer) "" else tr(" Para añadirlo, edita ese panel y arrastra LinkPulse."))
         if (offer) LineButton({ PlayTile.offer(context) }, Modifier.fillMaxWidth()) { Text(tr("Añadir el botón")) }
-    }
-    if (DiscordDirect.included) Panel(tr("Widget en la pantalla de inicio")) {
-        val context = LocalContext.current
-        val offer = remember { PlayWidget.canOffer(context) }
-        Note(tr("Opcional: tu partida, su tiempo y los botones para pausar, detener o repetir, sin abrir la app.") + if (offer) "" else tr(" Para ponerlo, mantén pulsada la pantalla de inicio, entra en Widgets y busca LinkPulse."))
-        if (offer) LineButton({ PlayWidget.offer(context) }, Modifier.fillMaxWidth()) { Text(tr("Añadir el widget")) }
     }
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.1
+
+- Removed the Android home screen widget. The Quick Settings button and the notification still let you pause or stop your game.
+
 ## 1.13.0
 
 - **A clearer history**, on Windows and Android. See your sessions day by day with the total of each day, or by game: open one to see every day you played it and for how long.

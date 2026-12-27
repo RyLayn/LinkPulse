@@ -425,7 +425,7 @@ class Hub(private val context: Context) {
 
     private fun remember(game: Game) { recent.value = (listOf(game.id) + (recent.value - game.id)).take(20); store.recent = recent.value }
 
-    fun setTarget(t: Target) { target.value = t; store.target = t; scope.launch { PlayWidget.refresh(context, this@Hub) } }
+    fun setTarget(t: Target) { target.value = t; store.target = t }
 
     fun addCustom(title: String, platform: Int, cover: String?) {
         val game = store.addCustom(title, platform, cover)
@@ -444,7 +444,6 @@ class Hub(private val context: Context) {
         pc.onConnected = { syncedRevision = -1; syncHistory(); syncFavorites() }
         scope.launch { pc.historyRevision.collect { if (it >= 0 && it != store.syncRevision) syncHistory() } }
         scope.launch { loadCards() }
-        scope.launch { local.map { it?.copy(since = 0, elapsed = 0, detail = null) }.distinctUntilChanged().collect { PlayWidget.refresh(context, this@Hub) } }
         scope.launch { pc.favoritesRevision.collect { if (it >= 0 && it != syncedRevision) syncFavorites() } }
         // Si el PC empieza una partida mientras el móvil publica otra, se queda la más reciente.
         scope.launch {

@@ -33,7 +33,7 @@ class PresenceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, tr("Partida en curso"), NotificationManager.IMPORTANCE_LOW))
         when (intent?.action) {
-            // Desde el widget la app puede no estar en memoria: primero se recupera la partida.
+            // Desde la notificación o el botón rápido la app puede no estar en memoria: primero se recupera la partida.
             PAUSE -> { hub.restore(show = false); hub.pauseLocal() }
             RESUME -> { hub.restore(); hub.resumeLocal(); hub.releasePc() }
             STOP -> { hub.restore(show = false); hub.stopLocal() }
@@ -97,8 +97,6 @@ class PresenceService : Service() {
     private fun action(name: String) = PendingIntent.getService(this, 0, Intent(this, PresenceService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
 
     companion object {
-        /** Para el widget: el servicio puede no estar en marcha. */
-        fun action(context: Context, name: String): PendingIntent = PendingIntent.getForegroundService(context, 1, Intent(context, PresenceService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
         private const val CHANNEL = "partida"
         private const val NOTICES = "avisos"
         const val AGAIN = "otra"
