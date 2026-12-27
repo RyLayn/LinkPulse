@@ -19,6 +19,8 @@ internal sealed class VideoStream : IDisposable
     public int Workers { get; private set; }
     public AutoResetEvent Arrived { get; }
     public FrameInfo Info { get; private set; }
+    /// <summary>Lo que dice el controlador sobre el color, tal cual (valores de Media Foundation; 0 = no lo dice).</summary>
+    public (uint Matrix, uint Range, uint Transfer) Declared { get; private set; }
     public VideoFormat? Format { get; private set; }
     /// <summary>Se pidió descomprimir con la tarjeta gráfica.</summary>
     public bool Hardware { get; }
@@ -55,7 +57,7 @@ internal sealed class VideoStream : IDisposable
                 receiver.Paced = true;
                 if (Formats.Count > 0 && ViewerFormats.Layout(Formats[0].Name) is not null) native = Formats[0].Name;
             }
-            if (!hardware && (device ? Format : Formats.FirstOrDefault()) is { Name: "MJPEG" } jpeg && StartTeam(jpeg)) { Info = Read(_team!.First.Type, "MJPEG"); receiver.Begin(reader); return; }
+            if (!hardware && (device ? Format : Formats.FirstOrDefault()) is { Name: "MJPEG" } jpeg && StartTeam(jpeg)) { Info = Read(_team!.First.Type, "MJPEG"); Declared = (_team.First.Type.Matrix, _team.First.Type.Range, _team.First.Type.Transfer); receiver.Begin(reader); return; }
             if (ViewerFormats.Layout(native) is null) Mf.DecodeTo(reader, device
                 // Primero lo que la capturadora no da por sí misma en este modo: así Windows tiene que descomprimir, en vez de cambiar a su versión sin comprimir.
                 ? [.. new[] { "NV12", "YUY2" }.OrderBy(n => Formats.Any(f => f.Name == n && ViewerFormats.Same(Format!, f.Width, f.Height, f.Fps)))]
@@ -113,7 +115,11 @@ internal sealed class VideoStream : IDisposable
         return new(null, Mf.CreateViewFileReader(file, receiver, hardware), receiver, arrived, null, device: false, hardware);
     }
 
-    private void ReadInfo(string native) => Info = Read(Mf.CurrentVideoType(_reader), native);
+    private void ReadInfo(string native)
+    {
+        var type = Mf.CurrentVideoType(_reader);
+        (Info, Declared) = (Read(type, native), (type.Matrix, type.Range, type.Transfer));
+    }
 
     private static FrameInfo Read((string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range, uint Transfer) t, string native)
     {

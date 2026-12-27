@@ -6,7 +6,7 @@ using Switch2Presence.Core.Viewer;
 
 namespace Switch2Presence.Diagnostics;
 
-/// <summary>Abre la consola con el mismo visor de LinkPulse, mide cada modo y deja un informe sin datos personales. No guarda imagen ni sonido.</summary>
+/// <summary>Abre la consola con el mismo visor de LinkPulse, mide cada modo y deja un informe sin datos personales. Compara los colores en memoria: no guarda imagen ni sonido.</summary>
 internal static partial class ConsoleTest
 {
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
@@ -14,7 +14,6 @@ internal static partial class ConsoleTest
     [LibraryImport("user32.dll")] private static unsafe partial int GetMessageW(byte* message, nint window, uint min, uint max);
     [LibraryImport("user32.dll")] private static unsafe partial nint DispatchMessageW(byte* message);
     [LibraryImport("user32.dll")] private static partial int SetProcessDpiAwarenessContext(nint value);
-    [LibraryImport("user32.dll")] private static unsafe partial int EnumDisplaySettingsW(char* device, int mode, byte* settings);
 
     [LibraryImport("kernel32.dll")] private static partial int GetSystemTimes(out long idle, out long kernel, out long user);
 
@@ -54,7 +53,11 @@ internal static partial class ConsoleTest
         SetProcessDpiAwarenessContext(-4);
         Say($"LinkPulse {typeof(ConsoleViewer).Assembly.GetName().Version?.ToString(3)}, {DateTime.Now:yyyy-MM-dd HH:mm}, {Environment.ProcessorCount} hilos de procesador");
         foreach (var a in ConsoleViewer.Graphics()) Say("Gráfica   : " + a);
-        Say("Pantalla  : " + Screen());
+        var screens = Monitors.List();
+        foreach (var s in screens) Say("Pantalla  : " + s);
+        // Si hay un monitor conectado, se juega en él y no en la pantalla del portátil.
+        var screen = screens.OrderBy(s => s.Internal).ThenByDescending(s => s.Primary).ThenByDescending(s => s.Hz).FirstOrDefault();
+        if (screens.Count > 1) Say("La prueba se abre en: " + screen!.Name);
         Say("Energía   : " + PowerUse.Describe());
 
         var folder = Directory.CreateTempSubdirectory("s2dp-diag-").FullName;
@@ -73,7 +76,9 @@ internal static partial class ConsoleTest
                 Say($"Capturadora: {card.DisplayName} [{card.Vid}:{card.Pid}]");
             }
 
-            var window = await OpenWindow();
+            Console.WriteLine("Para comparar los colores, deja la consola en una pantalla quieta: un menú o el juego en pausa.");
+            var window = await OpenWindow(screen);
+            var colors = new ColorCheck(viewer, settings);
             // Primero lo que elige LinkPulse sola; después, cada modo de Switch 2 que ofrezca la capturadora.
             var tested = new HashSet<string>();
             var pending = new Queue<string>(["", ViewerFormats.Detail]);
@@ -114,6 +119,8 @@ internal static partial class ConsoleTest
                     Say($"  Imagen : {fps.Average():0.0} por segundo (mínimo {fps.Min():0.0}), LinkPulse añade {delay.Average():0.0} ms (peor {worst:0.0}){(end.Timed ? "" : ", sin contar la descompresión")}, descartadas {end.Skipped - start.Skipped}");
                     Say(viewer.AudioProblem is { } problem ? "  Sonido : " + problem : $"  Sonido : {sound.Average():0} ms, cortes {end.AudioCuts - start.AudioCuts}, {viewer.AudioDetail}, salida {(viewer.OutputIsBluetooth ? "Bluetooth" : "por cable o altavoces")}");
                     Say($"  Procesador: LinkPulse ocupa {(used.Own - cpu.Own) / passed:0.0} hilos; todo el equipo, {(used.All - cpu.All) / passed:0.0} de {Environment.ProcessorCount}{rate}. {PowerUse.Describe()}");
+                    Say("  Color  : " + await colors.StepAsync());
+                    if (viewer.Declared is { } said) Say("  Señal  : " + said);
                     if (viewer.Reduced) Say($"  Este equipo no pudo con el máximo: bajó a {viewer.Format}");
                 }
                 await viewer.CloseAsync();
@@ -131,20 +138,13 @@ internal static partial class ConsoleTest
 
     private static string Name(string wanted) => wanted == "" ? "Automática, más fluidez" : wanted == ViewerFormats.Detail ? "Automática, más detalle" : "Formato elegido";
 
-    private static unsafe string Screen()
-    {
-        byte* mode = stackalloc byte[220]; // DEVMODEW
-        *(ushort*)(mode + 68) = 220;
-        return EnumDisplaySettingsW(null, -1, mode) == 0 ? "desconocida" : $"{*(int*)(mode + 172)}x{*(int*)(mode + 176)} a {*(int*)(mode + 184)} Hz (principal)";
-    }
-
-    private static unsafe Task<nint> OpenWindow()
+    private static unsafe Task<nint> OpenWindow(Monitor? on)
     {
         var ready = new TaskCompletionSource<nint>();
         new Thread(() =>
         {
             const int visible = 0x10000000, caption = 0x00C00000;
-            var h = CreateWindowExW(0, "static", "LinkPulse: prueba de la consola", visible | caption, 40, 40, 1280, 720, 0, 0, 0, 0);
+            var h = CreateWindowExW(0, "static", "LinkPulse: prueba de la consola", visible | caption, (on?.X ?? 0) + 40, (on?.Y ?? 0) + 40, 1280, 720, 0, 0, 0, 0);
             if (h == 0) { ready.SetException(new System.ComponentModel.Win32Exception()); return; }
             ready.SetResult(h);
             byte* message = stackalloc byte[48];

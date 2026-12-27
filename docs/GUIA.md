@@ -186,7 +186,7 @@ Diagnóstico desde la carpeta del programa (`%LOCALAPPDATA%\Programs\LinkPulse`,
 .\Diagnostico.exe consola
 ```
 
-El último abre la consola en una ventana, mide imagen y sonido en cada modo de tu capturadora y guarda un informe. Cierra antes OBS y la página Consola. No guarda imagen ni sonido.
+El último abre la consola en una ventana, mide imagen, color y sonido en cada modo de tu capturadora y guarda un informe. Si hay un monitor conectado al portátil, la prueba se abre en él. Cierra antes OBS y la página Consola, y deja la consola en una pantalla quieta, como un menú o el juego en pausa: así puede comparar los colores de cada modo y decirte qué ajuste los iguala. No guarda imagen ni sonido.
 
 El primero publica dos juegos seguidos en tu perfil durante unos 30 segundos y muestra qué respondió Discord. Tus datos y los registros están en `%LOCALAPPDATA%\Switch2DiscordPresence`.
 

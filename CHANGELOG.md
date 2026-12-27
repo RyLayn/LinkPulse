@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.2
+
+- The console test in `Diagnostico.exe` now describes every monitor (refresh rate, HDR, graphics card), opens on the external one, and compares the colors of each capture mode, telling you which setting matches if one looks different.
+
 ## 1.12.1
 
 - Fixed: colors looked burnt in the HDR modes of the Console page with capture cards that send a normal picture through them. If you play in HDR and the picture looks washed out, there is a new HDR10 option in Color standard, for every resolution.

@@ -17,7 +17,7 @@ switch (args.FirstOrDefault())
               Diagnostico capturadoras              Lista los dispositivos de vídeo sin abrirlos
               Diagnostico capturadoras --formatos   Añade los formatos de las capturadoras detectadas
               Diagnostico medir [texto]             Mide la capturadora (o el dispositivo cuyo nombre contenga el texto)
-              Diagnostico consola [vídeo]           Abre la consola y mide imagen y sonido en cada modo, en menos de un minuto
+              Diagnostico consola [vídeo]           Abre la consola y mide imagen, color y sonido en cada modo, en uno o dos minutos
               Diagnostico discord [segundos]   Publica Mario Kart World, Mario Kart 8 Deluxe y otra vez World, con la respuesta de Discord
             """);
         return 1;
