@@ -70,10 +70,13 @@ public static class SignalProbe
         // Los primeros fotogramas pueden tardar: se espera al primero hasta 4 s y después se mide "duration".
         var start = counter.Begin(reader, stream);
         if (start < 0) return FromHResult(start);
-        try { await counter.First.WaitAsync(TimeSpan.FromSeconds(4), ct); }
-        catch (TimeoutException) { }
-        if (counter.First.IsCompleted) await Task.Delay(duration, ct);
-        counter.End();
+        try
+        {
+            try { await counter.First.WaitAsync(TimeSpan.FromSeconds(4), ct); }
+            catch (TimeoutException) { }
+            if (counter.First.IsCompleted) await Task.Delay(duration, ct);
+        }
+        finally { counter.End(); }
         if (counter.Failure < 0) return FromHResult(counter.Failure);
         return counter.Frames == 0
             ? new(ProbeOutcome.NoFrames, FormatChanged: counter.FormatChanged)

@@ -41,6 +41,8 @@ public sealed class GameLibrary(Database db)
     /// <summary>Los favoritos cambiaron directamente en la base de datos.</summary>
     public void NotifyFavorites() { FavoritesRevision++; FavoritesChanged?.Invoke(); }
     public int Count => _sorted.Length;
+    /// <summary>Cambia cada vez que se releen los juegos.</summary>
+    public int Revision { get; private set; }
     /// <summary>False mientras se lee por primera vez, en segundo plano, al arrancar.</summary>
     public bool Loaded { get; private set; }
 
@@ -48,7 +50,32 @@ public sealed class GameLibrary(Database db)
     public void Load(string? seedFile = null)
     {
         if (seedFile is not null && File.Exists(seedFile)) ImportSeed(seedFile);
+        ForgetOtherDescriptions();
         Reload();
+    }
+
+    /// <summary>Al cambiar el idioma de la app.</summary>
+    public void UseLanguage()
+    {
+        if (ForgetOtherDescriptions() && Loaded) Reload();
+    }
+
+    /// <summary>Las descripciones de Nintendo se guardan en un solo idioma: si es otro, se borran y se vuelven a pedir al mostrar cada juego. Las escritas por el usuario no se tocan.</summary>
+    private bool ForgetOtherDescriptions()
+    {
+        var language = Infrastructure.Lang.English ? "en" : "es";
+        using var c = db.Open();
+        using (var cmd = Database.Command(c, "SELECT value FROM meta WHERE key='description_language'"))
+            if ((cmd.ExecuteScalar() as string ?? "es") == language) return false;
+        using var tx = c.BeginTransaction();
+        foreach (var sql in new[] { "UPDATE games SET description=NULL WHERE custom=0 AND description IS NOT NULL", "INSERT INTO meta VALUES('description_language',$l) ON CONFLICT(key) DO UPDATE SET value=excluded.value" })
+        {
+            using var cmd = Database.Command(c, sql, ("$l", language));
+            cmd.Transaction = tx;
+            cmd.ExecuteNonQuery();
+        }
+        tx.Commit();
+        return true;
     }
 
     public Game? Find(string? id)
@@ -130,7 +157,7 @@ public sealed class GameLibrary(Database db)
             if (Find(r.Id) is not { } game) continue; // Un juego propio del móvil no existe aquí.
             var at = Math.Max(1, now - Math.Max(0, r.AgoMs));
             var known = mine.TryGetValue(r.Id, out var m) ? m : (Favorite: false, At: 0L);
-            if (at <= known.At || r.Favorite == known.Favorite) continue;
+            if (at <= known.At && known.At <= now || r.Favorite == known.Favorite) continue; // Una fecha futura la puso un reloj adelantado.
             SaveFavorite(game, r.Favorite, at);
             mine[r.Id] = (r.Favorite, at);
             changed = true;
@@ -294,6 +321,7 @@ public sealed class GameLibrary(Database db)
             lock (_gate) (_games, _sorted) = (games, sorted);
         }
         Loaded = true;
+        Revision++;
         Changed?.Invoke();
     }
 
@@ -301,6 +329,7 @@ public sealed class GameLibrary(Database db)
     private void Reload(string id)
     {
         lock (_reading) Replace(id);
+        Revision++;
         Changed?.Invoke();
     }
 

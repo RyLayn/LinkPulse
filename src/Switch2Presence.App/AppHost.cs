@@ -153,6 +153,20 @@ public sealed class AppHost : IAsyncDisposable
 
     public void DismissUpdate() { Settings.Update(s => s.DismissedVersion = s.LatestVersion); UpdateChanged?.Invoke(); }
 
+    /// <summary>Portadas de los juegos del usuario: jugados, favoritos, con ficha o añadidos por él. Se guardan siempre.</summary>
+    private IEnumerable<(string? Url, string? Alt)> Mine()
+    {
+        (string?, string?) Of(string id, string? cover) => Library.Find(id) is { } g ? (g.CoverUrl, g.AltCoverUrl) : (cover, null);
+        return History.TopGames(2000).Select(g => Of(g.GameId, g.CoverUrl)).Concat(History.Cards().Select(c => Of(c.GameId, c.CoverUrl)))
+            .Concat(Library.Query(null, LibraryFilter.Favorites, LibrarySort.TitleAscending).Concat(Library.Query(null, LibraryFilter.Custom, LibrarySort.TitleAscending)).Select(g => (g.CoverUrl, g.AltCoverUrl))).Distinct();
+    }
+
+    /// <summary>Lo que se ve al abrir Inicio.</summary>
+    private IEnumerable<(string?, string?)> Shelves() => Shelf(LibraryFilter.NewReleases).Concat(Shelf(LibraryFilter.Upcoming)).Select(g => (g.CoverUrl, g.AltCoverUrl));
+
+    /// <summary>Estantes de Inicio: solo juegos de Switch 2 con portada.</summary>
+    public IReadOnlyList<Game> Shelf(LibraryFilter filter) => [.. Library.Query(null, filter, LibrarySort.TitleAscending).Where(g => g.Platform == GamePlatform.Switch2 && (g.CoverUrl ?? g.AltCoverUrl) is not null).Take(16)];
+
     private async Task MaintenanceAsync()
     {
         try
@@ -162,8 +176,8 @@ public sealed class AppHost : IAsyncDisposable
             if (UpdateProgress is null && Path.Combine(Paths.Root, "actualizacion") is var used && Directory.Exists(used)) try { Directory.Delete(used, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             while (true) // La aplicación puede pasar semanas en la bandeja.
             {
-                try { await Task.Run(() => Covers.Trim(Settings.Current.CoverCacheLimitMb)); }
-                catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { Log.Warn("Caché de portadas: " + ex.Message); }
+                try { await Task.Run(() => Covers.Trim(Settings.Current.CoverCacheLimitMb, Mine().Concat(Shelves()).SelectMany(c => new[] { c.Item1, c.Item2 }))); }
+                catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Caché de portadas: " + ex.Message); }
                 try
                 {
                     if (Settings.Current.AutoUpdateCatalog && DateTime.UtcNow - (Settings.Current.LastCatalogUpdateUtc ?? DateTime.MinValue) > TimeSpan.FromHours(12)) await UpdateCatalogAsync(null, _stop.Token);
@@ -174,6 +188,8 @@ public sealed class AppHost : IAsyncDisposable
                     if (Settings.Current.CheckUpdates && DateTime.UtcNow - (Settings.Current.LastUpdateCheckUtc ?? DateTime.MinValue) > TimeSpan.FromHours(24)) await CheckUpdateAsync();
                 }
                 catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Versión nueva sin comprobar: " + ex.Message); }
+                try { if (await Task.Run(() => Covers.KeepAsync(Mine().Concat(Shelves()).ToList(), _stop.Token)) is > 0 and var saved) Log.Info($"{saved} portadas guardadas para verlas sin conexión"); }
+                catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Portadas sin guardar: " + ex.Message); }
                 await Task.Delay(TimeSpan.FromHours(1), _stop.Token);
             }
         }
@@ -197,9 +213,9 @@ public sealed class AppHost : IAsyncDisposable
         // Un fallo al cerrar una pieza no debe impedir que se guarde la partida.
         async Task Close(Func<ValueTask> piece) { try { await piece(); } catch (Exception ex) { Log.Error("Cierre", ex); } }
         await Close(Remote.DisposeAsync);
+        await Close(() => { Activity.Dispose(); return default; }); // Antes que el visor, que puede tardar en cerrar: la partida es lo primero.
         await Close(Menu.DisposeAsync);
         await Close(Viewer.DisposeAsync);
-        await Close(() => { Activity.Dispose(); return default; });
         await Close(Capture.DisposeAsync);
         await Close(Discord.DisposeAsync);
         _http.Dispose();

@@ -48,7 +48,7 @@ public partial class LoginWindow : Window
         try
         {
             _attempt = LoginAttempt.Create(App.Host.Settings.Current.ActiveApplicationId);
-            _view = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x31, 0x33, 0x38), CreationProperties = new() { UserDataFolder = App.Host.Paths.LoginBrowser, IsInPrivateModeEnabled = true, Language = "es" } };
+            _view = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x31, 0x33, 0x38), CreationProperties = new() { UserDataFolder = App.Host.Paths.LoginBrowser, IsInPrivateModeEnabled = true, Language = Core.Infrastructure.Lang.English ? "en-US" : "es" } };
             Holder.Children.Add(_view);
             Address.Text = Tr("Abriendo discord.com…");
             Show(Web);

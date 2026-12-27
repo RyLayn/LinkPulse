@@ -165,6 +165,9 @@ public sealed class CaptureMonitor : IAsyncDisposable
         return new Held(this);
     }
 
+    /// <summary>El visor se reabre con otro formato: se vuelve a esperar a la primera imagen antes de sacar conclusiones.</summary>
+    public void ViewingAgain() => (_viewingSince, _viewingSeen) = (_time.GetTimestamp(), false);
+
     private sealed class Held(CaptureMonitor owner) : IDisposable
     {
         private CaptureMonitor? _owner = owner;

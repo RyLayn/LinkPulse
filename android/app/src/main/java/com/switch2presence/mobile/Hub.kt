@@ -4,6 +4,14 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.executeBlocking
+import coil3.request.CachePolicy
+import coil3.request.ErrorResult
+import coil3.request.ImageRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,8 +22,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okio.Path.Companion.toOkioPath
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
@@ -23,8 +35,13 @@ import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-class App : Application() {
+class App : Application(), SingletonImageLoader.Factory {
     val hub by lazy { Hub(this) }
+
+    /** Las portadas vistas se quedan guardadas con los datos de la app, no en la caché que Android vacía cuando quiere. Al llegar al límite se va la que lleva más tiempo sin verse. */
+    override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
+        .diskCache { DiskCache.Builder().directory(filesDir.resolve("portadas").toOkioPath()).maxSizeBytes(400L shl 20).build() }.build()
+
     override fun onCreate() { super.onCreate(); Lang.load(this) }
 }
 
@@ -68,41 +85,21 @@ class Hub(private val context: Context) {
     private var touched = 0L
     /** Lo que la partida ya llevaba en el PC. Se ve en el cronómetro, pero el historial lo cuenta en la sesión del PC. */
     private var carried = 0L
-    /** Historial del PC si está conectado; si no, el de este móvil. */
+    /** Partidas de este móvil y las copiadas del PC. Con un PC anterior a la 1.12, las suyas mientras esté conectado. */
     val record = MutableStateFlow<HistoryData?>(null)
+    val cards = MutableStateFlow<Map<String, Card>>(emptyMap())
+    private val syncing = Mutex()
     val newVersion = MutableStateFlow(store.latest?.takeIf { isNewer(it, BuildConfig.VERSION_NAME) })
     val dismissed = MutableStateFlow(store.dismissed)
     val tellUpdates = MutableStateFlow(store.checkUpdates)
     val updateNote = MutableStateFlow<String?>(null)
     val limit = MutableStateFlow(store.limit)
 
-    init {
-        DiscordDirect.account = account
-        // Al conectar o desconectar la cuenta con una partida en marcha, se cambia de vía sin perderla.
-        scope.launch {
-            account.view.map { it.state == DiscordAccount.State.IN }.distinctUntilChanged().drop(1).collect { DiscordDirect.clear(); DiscordDirect.refresh(context); publish() }
-        }
-        pc.onConnected = { syncedRevision = -1; syncHistory(); syncFavorites() }
-        scope.launch { pc.favoritesRevision.collect { if (it >= 0 && it != syncedRevision) syncFavorites() } }
-        // Si el PC empieza una partida mientras el móvil publica otra, se queda la más reciente.
-        scope.launch {
-            pc.playing.collect { remote ->
-                val before = pcBefore
-                pcBefore = remote
-                if (remote?.status == Status.PLAYING && (before?.status != Status.PLAYING || before.game.id != remote.game.id)) pcStarted = if (before == null) remote.since else System.currentTimeMillis()
-                val mine = local.value ?: return@collect
-                if (busy.value || remote?.status != Status.PLAYING) return@collect
-                // Una partida en pausa aquí taparía la que de verdad se ve en el perfil.
-                if (mine.status == Status.PAUSED || pcStarted > started) stopLocal() else runCatching { pc.ask("stop") }
-            }
-        }
-    }
-
     /** Lo pide la pantalla. El servicio en segundo plano no necesita los 20.000 juegos en memoria. */
     fun loadGames() {
         if (loading) return
         loading = true
-        scope.launch { games.value = withContext(Dispatchers.Default) { store.loadGames() }; checkCatalog() }
+        scope.launch { games.value = withContext(Dispatchers.Default) { store.loadGames() }; checkCatalog(); keepCovers() }
     }
 
     /** Busca juegos nuevos o cambiados dos veces al día como mucho; son unas decenas de fichas. Sin Internet no molesta: ya se probará luego. */
@@ -128,16 +125,56 @@ class Hub(private val context: Context) {
 
     /** Las partidas de aquí se ven ya; las del PC, al llegar. */
     suspend fun loadRecord() {
-        val connected = pc.connection.value == PcConnection.CONNECTED
-        if (record.value == null || !connected) record.value = withContext(Dispatchers.IO) { summarize(store.sessions(limit = 5000), LocalDate.now(), ZoneId.systemDefault()) }
-        if (connected) runCatching { pc.history() }.onSuccess { record.value = it }
+        val old = pc.connection.value == PcConnection.CONNECTED && pc.historyRevision.value == -1L
+        if (record.value == null || !old) record.value = withContext(Dispatchers.IO) { summarize(store.sessions(limit = 20_000), LocalDate.now(), ZoneId.systemDefault()) }
+        if (old) runCatching { pc.history() }.onSuccess { record.value = it }
     }
 
     fun forget(s: Session) = act {
         s.pcId?.let { pc.forget(it) }
         if (s.uid.isNotEmpty()) withContext(Dispatchers.IO) { store.deleteSession(s.uid) }
         loadRecord()
+        scope.launch { syncHistory() }
     }
+
+    /** Fichas recién cambiadas que aún se están escribiendo: al releer no deben volver atrás. */
+    private val unsaved = HashMap<String, Card>()
+    private val writing = Mutex()
+    private suspend fun loadCards() = writing.withLock { cards.value = (withContext(Dispatchers.IO) { store.cards() }.associateBy { it.game.id } + unsaved).filterValues { !it.empty } }
+
+    /** Guarda la ficha con la hora de ahora. Vacía también se guarda, para vaciarla en el PC. */
+    fun saveCard(card: Card) {
+        val known = cards.value[card.game.id]
+        if (if (known == null) card.empty else card.same(known)) return
+        val now = System.currentTimeMillis()
+        val new = card.copy(at = maxOf(now, known?.at?.takeIf { it <= now }?.plus(1) ?: 0))
+        unsaved[card.game.id] = new
+        cards.value = if (new.empty) cards.value - card.game.id else cards.value + (card.game.id to new)
+        scope.launch {
+            writing.withLock { withContext(Dispatchers.IO) { store.saveCard(new) }; if (unsaved[card.game.id] === new) unsaved.remove(card.game.id) }
+            syncHistory()
+        }
+    }
+
+    /** Descarga las portadas de los juegos del usuario que aún no estén guardadas, de una en una, para verlas sin conexión. */
+    private suspend fun keepCovers() = withContext(Dispatchers.IO) {
+        val loader = SingletonImageLoader.get(context); val disk = runCatching { loader.diskCache }.getOrNull() ?: return@withContext
+        val ids = (recent.value + favorites.value + cards.value.keys).toSet()
+        val mine = pick(games.value.orEmpty(), ids.toList()) + store.sessions(limit = 2000).map { it.game }
+        var failed = 0
+        for (g in mine.distinctBy { it.id }) {
+            val urls = listOfNotNull(g.cover, g.alt)
+            if (urls.isEmpty() || urls.any { u -> runCatching { disk.openSnapshot(u)?.use { true } }.getOrNull() == true }) continue
+            val answers = urls.asSequence().map { u -> loader.executeBlocking(ImageRequest.Builder(context).data(u).size(32).memoryCachePolicy(CachePolicy.DISABLED).build()) }
+            // Una portada que ya no existe no dice nada de las demás; sin Internet se deja para otro día.
+            val problem = answers.onEach { ensureActive() }.takeWhile { it is ErrorResult }.map { (it as ErrorResult).throwable }.toList().takeIf { it.size == urls.size }
+            if (problem?.any { it is java.io.IOException } == true) { if (++failed >= 5) break } else failed = 0
+        }
+    }
+
+    // Con el almacenamiento lleno o dañado fallan, y no es motivo para cerrar la app.
+    fun coversSize() = runCatching { SingletonImageLoader.get(context).diskCache?.size }.getOrNull() ?: 0
+    fun clearCovers() { runCatching { SingletonImageLoader.get(context).run { memoryCache?.clear(); diskCache?.clear() } } }
 
     /** Pregunta a GitHub, una vez al día como mucho, si hay una versión nueva. Solo avisa. */
     fun checkUpdate(force: Boolean = false) {
@@ -294,7 +331,7 @@ class Hub(private val context: Context) {
     }
 
     /** Recupera la partida si Android cerró la app. Con la pantalla apagada se guarda cada cuarto de hora, a veces más tarde: hasta 40 minutos se considera la misma. */
-    fun restore(): Boolean {
+    fun restore(show: Boolean = true): Boolean {
         if (local.value != null) return true
         val o = store.active?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (o == null || System.currentTimeMillis() - o.getLong("saved") > 40 * 60_000) {
@@ -309,12 +346,31 @@ class Hub(private val context: Context) {
         started = o.optLong("started", began)
         local.value = Playing(Source.PHONE, Status.valueOf(o.getString("status")), Game.fromJson(o.getJSONObject("game")), o.getLong("since"), o.getLong("elapsed"), detail = Detail.read(o) ?: Detail(store.consoleMode))
         store.closeInterrupted(uid)
-        publish()
+        if (show) publish()
         return true
     }
 
+    /** Iguala el historial y las fichas de los dos equipos: manda lo pendiente y guarda aquí lo que falte. */
     private suspend fun syncHistory() {
         if (pc.connection.value != PcConnection.CONNECTED) return
+        if (pc.historyRevision.value == -2L) runCatching { pc.ask("state") }
+        if (pc.historyRevision.value < 0) { sendHistory(); return }
+        syncing.withLock {
+            var changed = false
+            runCatching {
+                do {
+                    val out = withContext(Dispatchers.IO) { store.outgoing() }
+                    val answer = pc.sync(out)
+                    if (withContext(Dispatchers.IO) { store.apply(out, answer) }) changed = true
+                } while (answer.more || !withContext(Dispatchers.IO) { store.outgoing() }.empty)
+            }
+            if (changed) { loadCards(); loadRecord() }
+        }
+    }
+
+    /** Con un PC anterior a la 1.12 las partidas solo viajan del móvil al PC. */
+    private suspend fun sendHistory() {
+        if (pc.historyRevision.value != -1L) return
         var sent = false
         runCatching {
             // Por partes: un envío muy grande lo rechaza el PC.
@@ -353,7 +409,7 @@ class Hub(private val context: Context) {
 
     private fun remember(game: Game) { recent.value = (listOf(game.id) + (recent.value - game.id)).take(20); store.recent = recent.value }
 
-    fun setTarget(t: Target) { target.value = t; store.target = t }
+    fun setTarget(t: Target) { target.value = t; store.target = t; scope.launch { PlayWidget.refresh(context, this@Hub) } }
 
     fun addCustom(title: String, platform: Int, cover: String?) {
         val game = store.addCustom(title, platform, cover)
@@ -361,4 +417,30 @@ class Hub(private val context: Context) {
     }
 
     fun deleteCustom(game: Game) { store.deleteCustom(game); games.value = games.value?.filter { it.id != game.id } }
+
+    // Al final de la clase: lo que se lanza aquí empieza a correr al momento y necesita todo lo declarado arriba.
+    init {
+        DiscordDirect.account = account
+        // Al conectar o desconectar la cuenta con una partida en marcha, se cambia de vía sin perderla.
+        scope.launch {
+            account.view.map { it.state == DiscordAccount.State.IN }.distinctUntilChanged().drop(1).collect { DiscordDirect.clear(); DiscordDirect.refresh(context); publish() }
+        }
+        pc.onConnected = { syncedRevision = -1; syncHistory(); syncFavorites() }
+        scope.launch { pc.historyRevision.collect { if (it >= 0 && it != store.syncRevision) syncHistory() } }
+        scope.launch { loadCards() }
+        scope.launch { local.map { it?.copy(since = 0, elapsed = 0, detail = null) }.distinctUntilChanged().collect { PlayWidget.refresh(context, this@Hub) } }
+        scope.launch { pc.favoritesRevision.collect { if (it >= 0 && it != syncedRevision) syncFavorites() } }
+        // Si el PC empieza una partida mientras el móvil publica otra, se queda la más reciente.
+        scope.launch {
+            pc.playing.collect { remote ->
+                val before = pcBefore
+                pcBefore = remote
+                if (remote?.status == Status.PLAYING && (before?.status != Status.PLAYING || before.game.id != remote.game.id)) pcStarted = if (before == null) remote.since else System.currentTimeMillis()
+                val mine = local.value ?: return@collect
+                if (busy.value || remote?.status != Status.PLAYING) return@collect
+                // Una partida en pausa aquí taparía la que de verdad se ve en el perfil.
+                if (mine.status == Status.PAUSED || pcStarted > started) stopLocal() else runCatching { pc.ask("stop") }
+            }
+        }
+    }
 }

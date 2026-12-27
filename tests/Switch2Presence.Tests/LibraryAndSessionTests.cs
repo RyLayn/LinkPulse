@@ -29,6 +29,26 @@ public class LibraryAndSessionTests
     }
 
     [Fact]
+    public void Las_descripciones_en_otro_idioma_se_vuelven_a_pedir()
+    {
+        using var t = new TempFolder();
+        var db = new Database(t.File("a.db"));
+        var lib = new GameLibrary(db);
+        lib.Import([Mk, Pk], "2026-01-01");
+        lib.SaveDescription(lib.Find("n:1")!, "En español");
+        lib.Edit(lib.Find("n:2")!, "Pokémon", GamePlatform.Switch, null, "La mía");
+        lib.Load();
+        Assert.Equal("En español", lib.Find("n:1")!.Description);
+        using (var c = db.Open()) Database.Execute(c, "INSERT INTO meta VALUES('description_language','en')"); // Lo guardado es de cuando la app estaba en inglés.
+        lib.Load();
+        Assert.Null(lib.Find("n:1")!.Description);
+        Assert.Equal("La mía", lib.Find("n:2")!.Description);
+        lib.SaveDescription(lib.Find("n:1")!, "Otra vez");
+        lib.Load();
+        Assert.Equal("Otra vez", lib.Find("n:1")!.Description);
+    }
+
+    [Fact]
     public void Actualizar_el_catalogo_conserva_ediciones_y_favoritos()
     {
         using var t = new TempFolder();

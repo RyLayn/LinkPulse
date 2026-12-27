@@ -56,10 +56,12 @@ class Skin(val palette: Palette, val motion: Boolean, val covers: CoverScale) {
     val onAccent = palette.onAccent.color()
 }
 
+/** Portada actual desenfocada, para teñir la tarjeta de la partida. */
+val LocalArt = staticCompositionLocalOf<ImageBitmap?> { null }
 val LocalSkin = staticCompositionLocalOf<Skin> { error("Falta el tema") }
 
 /** La portada actual reducida: da el color del tema y, ampliada, un fondo desenfocado sin ningún filtro costoso. */
-private class CoverTint(val image: ImageBitmap, val swatch: Swatch?)
+class CoverTint(val image: ImageBitmap, val swatch: Swatch?)
 
 @Composable
 fun LinkPulseTheme(hub: Hub, content: @Composable () -> Unit) {
@@ -67,10 +69,9 @@ fun LinkPulseTheme(hub: Hub, content: @Composable () -> Unit) {
     val now by hub.shown.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var tint by remember { mutableStateOf<CoverTint?>(null) }
-    val needsCover = look.color == Swatch.OF_GAME || look.backdrop == Backdrop.COVER
     val game = now?.game
-    LaunchedEffect(game?.id, needsCover) {
-        tint = if (game == null || !needsCover) null else listOfNotNull(game.cover, game.alt).firstNotNullOfOrNull { url ->
+    LaunchedEffect(game?.id) {
+        tint = if (game == null) null else listOfNotNull(game.cover, game.alt).firstNotNullOfOrNull { url ->
             val request = ImageRequest.Builder(context).data(url).size(32).allowHardware(false).build()
             SingletonImageLoader.get(context).execute(request).image?.let { image -> withContext(Dispatchers.Default) { read(image.toBitmap()) } }
         }
@@ -82,7 +83,7 @@ fun LinkPulseTheme(hub: Hub, content: @Composable () -> Unit) {
     SideEffect {
         (context as? Activity)?.window?.let { w -> WindowCompat.getInsetsController(w, view).run { isAppearanceLightStatusBars = skin.palette.light; isAppearanceLightNavigationBars = skin.palette.light } }
     }
-    CompositionLocalProvider(LocalSkin provides skin) {
+    CompositionLocalProvider(LocalSkin provides skin, LocalArt provides tint?.image) {
         MaterialTheme(remember(skin) { scheme(skin.palette) }, typography = Type) {
             CompositionLocalProvider(LocalContentColor provides skin.palette.text.color()) {
                 Box(if (look.backdrop == Backdrop.PLAIN) Modifier.fillMaxSize().background(skin.palette.bg.color()) else Modifier.fillMaxSize()) {
@@ -151,6 +152,16 @@ fun Modifier.press(label: String? = null, onClick: () -> Unit): Modifier {
     val pressed by source.collectIsPressedAsState()
     val scale = animateFloatAsState(if (pressed && LocalSkin.current.motion) 0.94f else 1f, spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessMediumLow), label = "pulsar")
     return graphicsLayer { scaleX = scale.value; scaleY = scale.value }.clickable(source, LocalIndication.current, onClickLabel = label, role = Role.Button, onClick = onClick)
+}
+
+/** Los bloques de una pantalla entran uno tras otro, desde abajo, la primera vez que se ven. */
+@Composable
+fun Modifier.enter(order: Int): Modifier {
+    if (!LocalSkin.current.motion) return this
+    val shown = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val t = remember { Animatable(if (shown.value) 1f else 0f) }
+    LaunchedEffect(Unit) { t.animateTo(1f, tween(380, 55 * order, FastOutSlowInEasing)); shown.value = true }
+    return graphicsLayer { alpha = t.value; translationY = (1 - t.value) * 28.dp.toPx() }
 }
 
 /** Punto de estado con un latido breve cada tres segundos: entre latidos no se dibuja nada. */

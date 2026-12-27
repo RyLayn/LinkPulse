@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -32,29 +33,44 @@ import java.time.format.TextStyle
 import java.util.Date
 
 @Composable
-fun History(hub: Hub, play: (Game) -> Unit) {
+fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
+    val cards by hub.cards.collectAsStateWithLifecycle()
+    var wanted by rememberSaveable { mutableStateOf(CardState.NONE) }
     val record by hub.record.collectAsStateWithLifecycle()
     var byGame by rememberSaveable { mutableStateOf(false) }
     var open by remember { mutableStateOf<Session?>(null) }
     val r = record ?: return
     LazyColumn(Modifier.fillMaxHeight().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Title(tr("Historial")) }
-        item { Note(if (r.fromPc) tr("Partidas del PC y de este móvil.") else if (hub.pc.pcName.value != null) tr("Partidas de este móvil. Las del PC aparecen al conectarlo.") else tr("Partidas de este móvil.")) }
-        if (r.sessions.isEmpty()) { item { Note(tr("Todavía no hay partidas. Cuando detengas o cambies de juego, aparecerán aquí.")) }; return@LazyColumn }
-        item { Summary(r) }
+        item { Note(if (r.fromPc || hub.store.shared) tr("Partidas del PC y de este móvil.") else if (hub.pc.pcName.value != null) tr("Partidas de este móvil. Las del PC aparecen al conectarlo.") else tr("Partidas de este móvil.")) }
+        if (r.sessions.isEmpty() && cards.isEmpty()) { item { Note(tr("Todavía no hay partidas. Cuando detengas o cambies de juego, aparecerán aquí.")) }; return@LazyColumn }
+        item { Summary(r, Modifier.enter(1)) }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(!byGame, { byGame = false }, { Text(tr("Partidas")) }); Chip(byGame, { byGame = true }, { Text(tr("Tiempo por juego")) }) } }
-        if (byGame) items(r.top, key = { it.game.id }) { t ->
-            Line(t.game, if (t.sessions == 1) tr("1 partida") else tr("{0} partidas", count(t.sessions)), duration(t.seconds), Modifier.animateItem()) {
+        if (byGame) {
+          val fits = { id: String -> wanted == CardState.NONE || cards[id]?.state == wanted }
+          val played = r.top.mapTo(HashSet()) { it.game.id }
+          val top = r.top.filter { fits(it.game.id) }
+          val others = cards.values.filter { it.game.id !in played && fits(it.game.id) }.sortedBy { it.game.searchKey }
+          item(key = "estados") { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(CardState.entries) { s -> Chip(wanted == s, { wanted = s }, { Text(if (s == CardState.NONE) tr("Todos") else s.label) }) } } }
+          if (top.isEmpty() && others.isEmpty()) item { Note(tr("Ningún juego marcado así. Abre la ficha de un juego para marcarlo.")) }
+          items(top, key = { it.game.id }) { t ->
+            Line(t.game, if (t.sessions == 1) tr("1 partida") else tr("{0} partidas", count(t.sessions)), duration(t.seconds), Modifier.animateItem().press(tr("Ver la ficha")) { see(t.game) }) {
+                Badge(cards[t.game.id])
                 Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp))) {
                     Box(Modifier.fillMaxWidth((t.seconds.toFloat() / r.top[0].seconds.coerceAtLeast(1)).coerceIn(0.01f, 1f)).fillMaxHeight().background(LocalSkin.current.accent, RoundedCornerShape(2.dp)))
                 }
             }
+          }
+          items(others, key = { it.game.id }) { c -> Line(c.game, tr("Sin partidas todavía"), "", Modifier.animateItem().press(tr("Ver la ficha")) { see(c.game) }) { Badge(c) } }
         } else itemsIndexed(r.sessions, key = { i, s -> s.key(i) }) { _, s ->
             Line(s.game, moment(s.start), duration(s.seconds), Modifier.animateItem().press(tr("Ver partida")) { open = s })
         }
     }
-    open?.let { s -> SessionSheet(hub, s, play) { open = null } }
+    open?.let { s -> SessionSheet(hub, s, play, { open = null; see(it) }) { open = null } }
 }
+
+@Composable
+private fun Badge(c: Card?) { c?.line?.ifEmpty { null }?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, maxLines = 1) } }
 
 private fun moment(seconds: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Spoken).format(Date(seconds * 1000))
 
@@ -70,7 +86,7 @@ private fun Line(game: Game, note: String, time: String, modifier: Modifier, ext
 }
 
 @Composable
-private fun Summary(r: HistoryData) = Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+internal fun Summary(r: HistoryData, modifier: Modifier) = Surface(modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
     BoxWithConstraints {
         val wide = maxWidth >= 560.dp
         val figures = @Composable { m: Modifier ->
@@ -85,11 +101,11 @@ private fun Summary(r: HistoryData) = Surface(shape = RoundedCornerShape(16.dp),
 }
 
 @Composable
-private fun RowScope.Figure(label: String, value: String) = Column(Modifier.weight(1f)) { Note(label); Text(value, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+internal fun RowScope.Figure(label: String, value: String) = Column(Modifier.weight(1f)) { Note(label); Text(value, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2) }
 
 /** Una barra por día, con su valor encima; la de hoy, al final. */
 @Composable
-private fun Week(days: List<Long>, modifier: Modifier) {
+internal fun Week(days: List<Long>, modifier: Modifier) {
     val today = LocalDate.now()
     val max = days.max().coerceAtLeast(1)
     val names = days.indices.map { today.minusDays((days.size - 1 - it).toLong()).dayOfWeek }
@@ -115,15 +131,16 @@ private fun Week(days: List<Long>, modifier: Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SessionSheet(hub: Hub, s: Session, play: (Game) -> Unit, close: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+private fun SessionSheet(hub: Hub, s: Session, play: (Game) -> Unit, see: (Game) -> Unit, close: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Cover(s.game, Modifier.size(96.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text(s.game.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold); Note(moment(s.start)); Note(duration(s.seconds)) }
         }
         MainButton({ close(); play(s.game) }, Modifier.fillMaxWidth()) { Text(tr("Volver a jugar")) }
+        FilledTonalButton({ see(s.game) }, Modifier.fillMaxWidth()) { Text(tr("Ficha del juego")) }
         var sure by remember { mutableStateOf(false) }
         if (s.removable) TextButton({ sure = true }, Modifier.fillMaxWidth()) { Text(tr("Eliminar partida"), color = MaterialTheme.colorScheme.error) }
-        if (sure) Confirm(tr("¿Eliminar esta partida?"), tr("{0}, {1}. No se puede deshacer.", s.game.title, duration(s.seconds)) + if (s.pcId == null && hub.pc.pcName.value != null) tr(" Si ya se copió al PC, allí seguirá.") else "", tr("Eliminar"), { sure = false }) { close(); hub.forget(s) }
+        if (sure) Confirm(tr("¿Eliminar esta partida?"), tr("{0}, {1}. No se puede deshacer.", s.game.title, duration(s.seconds)) + if (hub.pc.pcName.value == null) "" else if (hub.store.shared) tr(" También se borrará en el PC.") else if (s.pcId == null) tr(" Si ya se copió al PC, allí seguirá.") else "", tr("Eliminar"), { sure = false }) { close(); hub.forget(s) }
     }
 }

@@ -61,6 +61,9 @@ fun pick(games: List<Game>, ids: List<String>): List<Game> {
     return games.filter { it.id in order }.sortedBy { order[it.id] }
 }
 
+/** Lo jugado hace poco, también lo que llega del PC. Lo último abierto aquí va primero: su partida aún puede estar en marcha. */
+fun recents(here: List<String>, sessions: List<Session>): List<String> = (here.take(1) + sessions.map { it.game.id } + here).distinct().take(20)
+
 /** Inserta un juego en una lista ya ordenada. */
 fun withGame(games: List<Game>, game: Game): List<Game> = ArrayList<Game>(games.size + 1).apply {
     addAll(games)
@@ -164,7 +167,7 @@ data class Mark(val favorite: Boolean, val at: Long)
 /** Une los favoritos propios con los del PC: en cada juego gana el último cambio. */
 fun mergeMarks(mine: Map<String, Mark>, remote: Map<String, Mark>): Map<String, Mark> = mine + remote.filter { (id, r) ->
     val known = mine[id] ?: Mark(false, 0)
-    r.favorite != known.favorite && r.at > known.at
+    r.favorite != known.favorite && (r.at > known.at || known.at > System.currentTimeMillis())
 }
 
 /** [pcId]: identificador en el historial del PC, si viene de allí. */
@@ -173,10 +176,34 @@ data class Session(val uid: String, val game: Game, val start: Long, val end: Lo
 fun Session.key(row: Int): Any = pcId ?: uid.ifEmpty { "fila $row" }
 /** Solo se puede borrar lo que está identificado. */
 val Session.removable get() = pcId != null || uid.isNotEmpty()
+/** Lo que el usuario marca en la ficha. El orden viaja al PC. */
+enum class CardState(private val es: String) { NONE("Sin marcar"), PENDING("Pendiente"), PLAYING("Jugando"), FINISHED("Terminado"), DROPPED("Abandonado");
+    val label get() = tr(es)
+}
+
+/** Ficha de un juego. [rating]: de 1 a 5, 0 sin nota. [at]: último cambio (ms); entre dos equipos gana el más reciente. */
+data class Card(val game: Game, val state: CardState = CardState.NONE, val rating: Int = 0, val note: String = "", val at: Long = 0) {
+    val empty get() = state == CardState.NONE && rating == 0 && note.isEmpty()
+    fun same(o: Card) = state == o.state && rating == o.rating && note == o.note
+    val line get() = listOf(if (state == CardState.NONE) "" else state.label, if (rating == 0) "" else "★".repeat(rating) + "☆".repeat(5 - rating)).filter { it.isNotEmpty() }.joinToString("  ")
+    fun toJson(now: Long): JSONObject = game.toJson().put("status", state.ordinal).put("rating", rating).put("note", note).put("ago", (now - at).coerceAtLeast(0))
+    companion object {
+        const val MAX_NOTE = 500
+        fun fromJson(o: JSONObject, now: Long) = Card(Game.fromJson(o), CardState.entries.getOrElse(o.optInt("status")) { CardState.NONE }, o.optInt("rating").coerceIn(0, 5), o.text("note").orEmpty().take(MAX_NOTE), now - o.optLong("ago").coerceAtLeast(0))
+    }
+}
+
+/** ¿Debe la ficha recibida sustituir a la de aquí? */
+fun replaces(mine: Card?, remote: Card, now: Long = System.currentTimeMillis()) = if (mine == null) !remote.empty else (remote.at > mine.at || mine.at > now) && !remote.same(mine) // Una fecha futura la puso un reloj adelantado.
+
+/** Lo pendiente de enviar al PC, y lo que responde. */
+data class Outgoing(val deleted: List<String>, val sessions: List<Session>, val cards: List<Card>) { val empty get() = deleted.isEmpty() && sessions.isEmpty() && cards.isEmpty() }
+data class Incoming(val store: String, val revision: Long, val more: Boolean, val deleted: List<String>, val sessions: List<Session>, val cards: List<Card>)
+
 data class GameTotal(val game: Game, val sessions: Int, val seconds: Long)
 
 /** Historial con su resumen. [days]: segundos de cada uno de los últimos siete días, el de hoy al final. */
-data class HistoryData(val sessions: List<Session>, val days: List<Long>, val top: List<GameTotal>, val total: Long, val count: Int, val games: Int, val fromPc: Boolean = false)
+data class HistoryData(val sessions: List<Session>, val days: List<Long>, val top: List<GameTotal>, val total: Long, val count: Int, val games: Int, val fromPc: Boolean = false, val streak: Int = 0)
 
 /** Resume las partidas. La que pasa de medianoche se reparte entre los días que duró. */
 fun summarize(all: List<Session>, today: LocalDate, zone: ZoneId, fromPc: Boolean = false): HistoryData {
@@ -188,7 +215,22 @@ fun summarize(all: List<Session>, today: LocalDate, zone: ZoneId, fromPc: Boolea
     }
     // De la más reciente a la más antigua: el nombre y la portada son los últimos.
     val top = all.groupBy { it.game.id }.values.map { l -> GameTotal(l.maxBy { it.start }.game, l.size, l.sumOf { it.seconds }) }.sortedByDescending { it.seconds }
-    return HistoryData(all.take(300), days.toList(), top, all.sumOf { it.seconds }, all.size, top.size, fromPc)
+    return HistoryData(all.take(300), days.toList(), top, all.sumOf { it.seconds }, all.size, top.size, fromPc, streak(all, today, zone))
+}
+
+/** Días seguidos con partida, contando hasta hoy o, si hoy aún no se ha jugado, hasta ayer. */
+fun streak(all: List<Session>, today: LocalDate, zone: ZoneId): Int {
+    val days = HashSet<LocalDate>()
+    for (s in all) if (s.seconds > 0) {
+        var d = Instant.ofEpochSecond(s.start).atZone(zone).toLocalDate()
+        // El último segundo jugado: una partida que acaba justo a medianoche no cuenta para el día siguiente.
+        val last = Instant.ofEpochSecond(maxOf(s.end, s.start + s.seconds) - 1).atZone(zone).toLocalDate()
+        while (d <= last) { days += d; d = d.plusDays(1) }
+    }
+    var d = if (today in days) today else today.minusDays(1)
+    var n = 0
+    while (d in days) { n++; d = d.minusDays(1) }
+    return n
 }
 
 /** Partida olvidada: demasiadas horas seguidas desde que el usuario la tocó por última vez. */

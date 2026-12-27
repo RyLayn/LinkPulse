@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.12.0
+
+- **Game cards.** Mark each game as backlog, playing, finished or dropped, rate it from one to five stars and write a private comment, next to its play time and latest sessions. Open a card from the home page, the library or the history, on Windows and Android.
+- **One history on both devices.** When your phone and PC connect, sessions and game cards are copied in both directions, so both show the same total time, also offline. A session deleted on one side is deleted on the other.
+- **A livelier home page**, on Windows and Android: your game over its own cover art, your week and your streak, your backlog, and what is new and coming soon on Switch 2, with animations you can turn off.
+- **Covers are kept on your device.** The ones you have seen load at once and work offline. On Windows, the covers of the games you have played, marked or added to favorites are never removed to make room.
+- **Optional Android widget** for the home screen, with your game, its time and buttons to pause, stop or play again.
+- **Translations reviewed** in English and Spanish, on both apps. Game descriptions now follow the app's language, and release dates spell out the month.
+- A full review of the code on both apps. Fixed: watching the console kept working in the background while minimized, a cover could stay from the previous game, searches ignored words out of order in the history, and saving settings with a full disk could stop an action halfway.
+
 ## 1.11.0
 
 - **Photos and clips.** On the Console page, press F to save a photo. Turn on clips and press C to save the last 15 to 120 seconds as a video with sound. Everything is sorted into a folder per game.

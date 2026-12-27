@@ -135,6 +135,7 @@ public sealed class SettingsStore
     {
         Current.ProbeIntervalSeconds = Math.Clamp(Current.ProbeIntervalSeconds, 5, 600);
         Current.SignalLostDelaySeconds = Math.Clamp(Current.SignalLostDelaySeconds, 5, 3600);
+        if (Current.RemotePort is < 1024 or > 65535) Current.RemotePort = new AppSettings().RemotePort;
         Current.CoverCacheLimitMb = Math.Clamp(Current.CoverCacheLimitMb, 50, 20000);
         // Las versiones anteriores a la 1.6 guardaban aquí el identificador incluido.
         if (Current.DiscordApplicationId?.Trim() is not { Length: > 0 } id || id == AppSettings.LinkPulseApplicationId) Current.DiscordApplicationId = "";
@@ -159,8 +160,13 @@ public sealed class SettingsStore
             change(Current);
             // Escritura atómica: un corte de luz no deja el archivo a medias.
             var temp = _file + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
-            File.Move(temp, _file, overwrite: true);
+            try
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
+                File.Move(temp, _file, overwrite: true);
+            }
+            // Con el disco lleno el cambio vale hasta cerrar; el siguiente guardado lo vuelve a intentar.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Configuración sin guardar", ex); }
         }
         Changed?.Invoke();
     }

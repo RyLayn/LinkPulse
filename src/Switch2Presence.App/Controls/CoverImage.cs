@@ -37,6 +37,7 @@ public sealed class CoverImage : Border
     {
         var c = (CoverImage)d;
         c._version++;
+        if (c.Url is { } url && Decoded.TryGetValue($"{c.DecodeWidth}|{url}", out var weak) && weak.TryGetTarget(out var ready)) { c.Show(ready); return; } // Ya preparada: sin pasar por el recuadro vacío.
         c.Show(null);
         if (c._queued) return;
         // Agrupa los cambios de Url y AltUrl y da prioridad al desplazamiento.

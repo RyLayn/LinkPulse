@@ -51,7 +51,7 @@
         <DockPanel>
           <TextBlock x:Name="Lock" DockPanel.Dock="Left" Text="&#xE72E;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource Good}" VerticalAlignment="Center" Margin="0,0,9,0"/>
           <TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}" Text="Página oficial de Discord" VerticalAlignment="Center"/>
-          <TextBlock x:Name="Address" Style="{StaticResource Body}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" AutomationProperties.Name="Dirección de la página"/>
+          <TextBlock x:Name="Address" Style="{StaticResource Body}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
       <Grid DockPanel.Dock="Top" Height="3" ClipToBounds="True"><Rectangle x:Name="Bar" Fill="#5865F2" Width="180" HorizontalAlignment="Left"/></Grid>

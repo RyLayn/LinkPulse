@@ -28,6 +28,8 @@ internal sealed class ClipRecorder : IDisposable
     private volatile bool _stop;
     private int _frames;
     private long _soundEnd;
+    /// <summary>Cuánto se va separando el reloj de la capturadora del reloj del PC, suavizado.</summary>
+    private double _drift;
     private double _phase;
     private float _lastL, _lastR;
 
@@ -73,9 +75,13 @@ internal sealed class ClipRecorder : IDisposable
         var now = Stopwatch.GetTimestamp();
         var start = now - (long)((double)frames / rate * Tick);
         // Los avisos llegan con algo de irregularidad: mientras no haya un corte de verdad, un bloque sigue al anterior.
-        if (Math.Abs(start - _soundEnd) < Tick * 0.06) start = _soundEnd; else (_phase, _lastL, _lastR) = (0, 0, 0);
+        if (Math.Abs(start - _soundEnd) < Tick * 0.06) { _drift += (start - _soundEnd - _drift) * 0.02; start = _soundEnd; }
+        else (_phase, _lastL, _lastR, _drift) = (0, 0, 0, 0);
         var data = rate == 48000 ? new short[frames * 2] : Resample(stereo, rate);
         if (rate == 48000) for (var i = 0; i < data.Length; i++) data[i] = Short(stereo[i]);
+        // Se corrige poco a poco, una muestra por bloque como mucho: no se oye y el sonido no se separa de la imagen.
+        if (_drift > Tick * 0.004) { data = [.. data, data[^2], data[^1]]; _drift -= Tick / 48000.0; }
+        else if (_drift < -Tick * 0.004 && data.Length > 4) { data = data[..^2]; _drift += Tick / 48000.0; }
         _soundEnd = start + (long)(data.Length / 2 / 48000.0 * Tick);
         lock (_gate)
         {

@@ -14,6 +14,7 @@ internal interface IMMDevice
     void Activate(in Guid iid, uint context, nint parameters, [MarshalAs(UnmanagedType.IUnknown)] out object result);
     void OpenPropertyStore(uint access, out IPropertyStore store);
     void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    void GetState(out uint state);
 }
 
 [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -59,6 +60,14 @@ public static partial class AudioDevices
     }
 
     /// <summary>La salida que Windows usa ahora por defecto.</summary>
+    /// <summary>Está conectado. Se mira cada segundo: no hace falta recorrer todos.</summary>
+    public static bool IsActive(string id)
+    {
+        if (Enumerator().GetDevice(id, out var d) < 0) return false;
+        d.GetState(out var state);
+        return state == 1;
+    }
+
     public static string? DefaultOutput()
     {
         if (Enumerator().GetDefaultAudioEndpoint(0, 0, out var d) < 0) return null;
@@ -110,7 +119,7 @@ public static partial class AudioDevices
             if (v is { Type: 72 /* VT_CLSID */, Value: not 0 }) container = Marshal.PtrToStructure<Guid>(v.Value);
             PropVariantClear(ref v);
         }
-        return new(id, Text(store, Name) ?? "Dispositivo de sonido", container, bus.StartsWith("BTH", StringComparison.OrdinalIgnoreCase));
+        return new(id, Text(store, Name) ?? Infrastructure.Lang.Tr("Dispositivo de sonido"), container, bus.StartsWith("BTH", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? Text(IPropertyStore store, in PropertyKey key)

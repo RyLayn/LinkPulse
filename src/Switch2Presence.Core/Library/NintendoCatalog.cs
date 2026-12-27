@@ -10,7 +10,7 @@ namespace Switch2Presence.Core.Library;
 /// </summary>
 public sealed class NintendoCatalog(HttpClient http)
 {
-    private const string Endpoint = "https://searching.nintendo-europe.com/es/select";
+    private const string Endpoint = "https://searching.nintendo-europe.com/es/select", EnglishEndpoint = "https://searching.nintendo-europe.com/en/select";
     private const int PageSize = 5000;
     private const string Fields = "fs_id,title,url,publisher,playable_on_txt,image_url_sq_s,image_url_h2x1_s,image_url_h16x9_s,dates_released_dts";
 
@@ -33,15 +33,15 @@ public sealed class NintendoCatalog(HttpClient http)
     public async Task<string?> GetDescriptionAsync(string gameId, CancellationToken ct)
     {
         if (!gameId.StartsWith("n:", StringComparison.Ordinal) || !gameId.AsSpan(2).ContainsOnlyDigits()) return null;
-        using var doc = await GetAsync("fs_id:" + gameId[2..], "excerpt,product_catalog_description_s", 0, 1, ct);
+        using var doc = await GetAsync("fs_id:" + gameId[2..], "excerpt,product_catalog_description_s", 0, 1, ct, Lang.English ? EnglishEndpoint : Endpoint);
         foreach (var d in doc.RootElement.GetProperty("response").GetProperty("docs").EnumerateArray())
             return Text(d, "excerpt") ?? Text(d, "product_catalog_description_s");
         return null;
     }
 
-    private async Task<JsonDocument> GetAsync(string filter, string fields, int start, int rows, CancellationToken ct)
+    private async Task<JsonDocument> GetAsync(string filter, string fields, int start, int rows, CancellationToken ct, string endpoint = Endpoint)
     {
-        var url = $"{Endpoint}?q=*&fq={Uri.EscapeDataString(filter)}&fl={Uri.EscapeDataString(fields)}&sort={Uri.EscapeDataString("fs_id asc")}&start={start}&rows={rows}&wt=json";
+        var url = $"{endpoint}?q=*&fq={Uri.EscapeDataString(filter)}&fl={Uri.EscapeDataString(fields)}&sort={Uri.EscapeDataString("fs_id asc")}&start={start}&rows={rows}&wt=json";
         // El límite de HttpClient solo cuenta hasta las cabeceras: sin este, una conexión cortada a media descarga esperaría para siempre.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromMinutes(2));

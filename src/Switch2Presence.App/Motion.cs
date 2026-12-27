@@ -56,6 +56,20 @@ public static class Motion
         Transform<TranslateTransform>(f).BeginAnimation(TranslateTransform.YProperty, Late(fromY, 0, 260, delay));
     }
 
+    /// <summary>Los elementos de una lista entran uno tras otro.</summary>
+    public static void Cascade(System.Windows.Controls.ItemsControl list, double fromY = 18, int delay = 0, int step = 28)
+    {
+        if (!Enabled) return;
+        void Start()
+        {
+            for (int i = 0, n = 0; i < list.Items.Count && n < 24; i++)
+                if (list.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement f) Enter(f, fromY, delay + step * n++);
+        }
+        // Ya a la vista: se prepara antes de pintarla, para que no asome un instante.
+        if (list.IsLoaded) { list.UpdateLayout(); Start(); }
+        else list.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, Start);
+    }
+
     public static void Fade(FrameworkElement f, double from = 0, int ms = 180) { if (Enabled) f.BeginAnimation(UIElement.OpacityProperty, From(from, 1, ms, Out)); }
 
     /// <summary>Salto suave para lo que acaba de cambiar.</summary>

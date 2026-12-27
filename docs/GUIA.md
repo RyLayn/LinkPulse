@@ -8,7 +8,7 @@ Puedes elegir si arranca con Windows y si quieres un acceso en el escritorio. Co
 
 **Actualizar:** cuando haya una versión nueva, la aplicación te avisa; pulsa **Actualizar** y la descarga de GitHub, la comprueba y la instala. También puedes ejecutar el instalador nuevo encima, sin desinstalar. El aviso se quita en **Acerca de**. Cierra la aplicación guardando la sesión, cambia el programa y conserva biblioteca, historial, ajustes y calibración. La versión instalada se ve en **Configuración > Acerca de**.
 
-**Cambiar de PC:** en **Configuración > Acerca de > Tus datos**, guarda una copia y recupérala en el otro. Lleva historial, ajustes, favoritos y juegos propios; no incluye tu cuenta de Discord ni los móviles vinculados.
+**Cambiar de PC:** en **Configuración > Acerca de > Tus datos**, guarda una copia y recupérala en el otro. Lleva historial, fichas, ajustes, favoritos y juegos propios; no incluye tu cuenta de Discord ni los móviles vinculados.
 
 **Idioma:** sigue al de Windows o el móvil. En el PC puedes elegirlo en **Configuración > Apariencia**.
 
@@ -35,14 +35,16 @@ En Discord, comprueba que está activado **Ajustes de usuario > Privacidad de ac
 
 Abre **Biblioteca**, escribe el nombre y haz clic en la portada. Se publica al momento. Si eliges otro, lo sustituye y guarda la sesión anterior.
 
-- **Clic derecho** en una portada: favoritos, editar, cambiar portada o eliminar un juego tuyo.
+- **Clic derecho** en una portada: favoritos, ficha del juego, editar, cambiar portada o eliminar un juego tuyo.
 - **Añadir juego**: para títulos que no estén en el catálogo. La portada debe ser una URL `https` pública, porque Discord la descarga de Internet; un archivo de tu PC no sirve.
 - **Novedades** muestra lo que ha salido en los últimos tres meses y **Próximos**, lo que está por salir. Los nombres y las portadas vienen de la web de Nintendo: el PC y el móvil buscan solos los juegos nuevos dos veces al día, sin actualizar la aplicación.
 - **DETENER ACTIVIDAD** la quita de Discord y guarda la sesión. **Pausar** la oculta y detiene el tiempo sin cerrar la sesión.
 - Al cerrar la ventana, sigue en la bandeja. Para salir del todo: clic derecho en el icono > **Cerrar**. Ese menú también tiene **Jugar a**, con tus últimos juegos.
 - **Si te olvidas de detenerla**, la partida se detiene sola tras 12 horas seguidas y te avisa. Se cambia en **Configuración > Inicio y ventana** y, en el móvil, en **Ajustes > Partidas**.
 - **Atajos en el PC**: Ctrl+1 a Ctrl+5 cambian de página, en el orden del menú, y Ctrl+F busca un juego.
-- **Historial** muestra los últimos siete días y el tiempo por juego. En el móvil, toca una partida para volver a jugar o eliminarla.
+- **Historial** muestra los últimos siete días y el tiempo por juego. Pulsa un juego para abrir su ficha. En el móvil, toca una partida para volver a jugar o eliminarla.
+- **Ficha del juego**: márcalo como pendiente, jugando, terminado o abandonado, ponle de una a cinco estrellas y escribe un comentario que solo ves tú. En **Tiempo por juego** puedes ver solo los de un estado.
+- **El mismo historial en el PC y el móvil**: al conectarse, cada uno copia lo que le falta del otro, también las fichas. Los tiempos se suman y se ven sin conexión. Si eliminas una partida en un lado, se elimina en el otro.
 
 ### Modo dock o portátil, jugadores y mensaje
 
@@ -127,6 +129,8 @@ Para retirar el acceso a un móvil, pulsa **Desvincular** en el PC.
 
 ### Sin el PC
 
+**Widget (opcional):** en **Ajustes > Partidas > Añadir el widget** puedes poner en la pantalla de inicio tu partida, con su tiempo y botones para pausar, detener o repetir.
+
 Con el PC apagado, el móvil puede publicar por sí solo mediante el SDK oficial de Discord. Lo recomendable es conectar tu cuenta en **Ajustes > Discord > Conectar con Discord**: la página oficial de Discord se abre en una pestaña y ya no necesitas su app. Mientras juegas, LinkPulse mantiene la conexión también con la pantalla apagada, lo que gasta algo más de batería. Si prefieres no conectarla, basta con tener la app de Discord instalada en el móvil con la sesión iniciada. Elige un juego y, cuando Discord lo acepte, verás «Enviado a Discord». Si no sale en tu perfil, pulsa **¿No aparece en tu perfil?** y sigue los pasos: activar «Compartir mi actividad» en Discord y cerrar Discord del todo. Puedes cerrar la app: la notificación mantiene la partida y permite pausarla o detenerla. El tiempo jugado pasa al historial del PC cuando se conecte.
 
 Si la partida se corta con la pantalla apagada, quita la restricción de batería a **LinkPulse** y a **Discord** en los ajustes de Android.
@@ -147,7 +151,7 @@ En **Configuración > Apariencia** (en el móvil, **Ajustes > Apariencia**):
 
 La ventana del PC recuerda su tamaño y se adapta: si es estrecha, el menú se queda en iconos. En el móvil, al girarlo o en una tableta, el menú pasa a un lado.
 
-Cada dispositivo guarda su propia apariencia. Los favoritos sí se comparten entre el móvil y el PC cuando están conectados.
+Cada dispositivo guarda su propia apariencia. Los favoritos, el historial y las fichas sí se comparten entre el móvil y el PC cuando están conectados.
 
 ## 7. Si algo falla
 

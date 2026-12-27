@@ -43,7 +43,7 @@ La documentación se contradice sobre `name`: el Social SDK permite cambiarlo y 
 
 ## Catálogo
 
-Fuente: buscador público de la web de Nintendo Europa. Aporta nombre oficial, plataforma, fecha, editor, descripción en español y portada cuadrada de 500×500. El 21-12-2026 tenía 20.665 títulos (821 de Switch 2) y solo dos sin portada cuadrada.
+Fuente: buscador público de la web de Nintendo Europa. Aporta nombre oficial, plataforma, fecha, editor, descripción (en español o inglés, según el idioma de la app) y portada cuadrada de 500×500. El 21-12-2026 tenía 20.665 títulos (821 de Switch 2) y solo dos sin portada cuadrada.
 
 - **Actualización automática.** Al compilar se incluye una copia. Después, cada aplicación pide dos veces al día solo las fichas cuya fecha `change_date` es posterior a la suya, con dos días de margen: unas 11 al día. El PC repasa el catálogo completo cada 30 días. El móvil guarda lo nuevo aparte (`novedades.txt`) y lo descarta cuando una versión nueva de la app trae un catálogo más reciente.
 - No necesita clave, pero **no es una API documentada** y puede cambiar. La copia local seguiría funcionando.
@@ -125,7 +125,8 @@ El color del juego se obtiene de la portada reducida a 32 píxeles: es el tono v
 - El código QR lleva un secreto de un solo uso que caduca a los 5 minutos. A cambio, el móvil recibe un token de 256 bits. El PC guarda solo su resumen SHA-256; el móvil lo cifra con una clave de Android Keystore. El certificado del PC se guarda cifrado con DPAPI.
 - Se rechazan las direcciones que no son de red privada. Todo lo que llega se valida, y desvincular corta la conexión en el acto.
 - Los favoritos se unen al conectar y tras cada cambio. Gana el cambio más reciente; se envía su antigüedad y no la hora, por si los relojes difieren. Los guardados antes de la 1.5.0 no tienen fecha: se suman.
-- El historial llega resumido por el PC (días, tiempo por juego y totales) y cada partida lleva su identificador para poder eliminarla desde el móvil. Con un PC anterior a la 1.8.0, el móvil calcula el resumen con las partidas que recibe.
+- El historial y las fichas se igualan en los dos sentidos (`sync`, desde la 1.12.0). Cada partida lleva un identificador único y cada cambio del PC, un número creciente: el móvil pide solo lo posterior al último que vio. Los borrados dejan marca, para que la partida no vuelva desde el otro equipo; en las fichas gana el último cambio, enviado como antigüedad. Si el móvil se vincula a otro PC, o a uno con la base de datos nueva, manda todo otra vez; lo repetido se ignora. Con un equipo anterior a la 1.12.0 sigue el comportamiento de antes: el móvil envía sus partidas y muestra el resumen del PC mientras está conectado.
+- Las portadas vistas se guardan en disco. En el PC se elimina primero la que lleva más tiempo sin verse, nunca las de juegos jugados, favoritos, con ficha o propios; en Android el límite es de 400 MB.
 - La conexión existe solo con la app del móvil a la vista. El PC sigue publicando aunque se cierre.
 
 ### Publicar sin el PC

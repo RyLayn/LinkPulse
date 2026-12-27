@@ -91,7 +91,8 @@ class DiscordAccount(private val store: Store, private val scope: CoroutineScope
                     read(token, me?.text("nickname") ?: me?.text("preferred_username"), me?.text("picture"))
                 }
                 keep(account)
-            } catch (e: IOException) { Log.w("S2DP", "Inicio de sesión: ${e.message}"); view.value = show(e.message ?: "No se pudo conectar.") }
+            } catch (e: IOException) { Log.w("S2DP", "Inicio de sesión: ${e.message}"); view.value = show(e.message ?: tr("No se pudo completar.")) }
+            catch (e: IllegalArgumentException) { view.value = show(tr("Respuesta de Discord ilegible.")) }
             catch (e: org.json.JSONException) { view.value = show(tr("Respuesta de Discord ilegible.")) }
         }
     }

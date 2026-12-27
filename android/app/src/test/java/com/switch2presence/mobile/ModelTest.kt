@@ -58,6 +58,26 @@ class ModelTest {
         assertEquals(7, summarize(emptyList(), today, zone).days.size)
     }
 
+    @Test fun `entre dos fichas gana la más reciente que diga algo distinto`() {
+        val mine = Card(g("a"), CardState.PLAYING, 4, "x", 1_000)
+        assertTrue(replaces(mine, mine.copy(rating = 5, at = 2_000))); assertFalse(replaces(mine, mine.copy(rating = 5, at = 900))); assertFalse(replaces(mine, mine.copy(at = 2_000)))
+        assertTrue(replaces(mine, Card(g("a"), at = 2_000))) // Vaciada en el PC.
+        assertFalse(replaces(null, Card(g("a"), at = 5))); assertTrue(replaces(null, mine))
+        assertTrue(replaces(mine.copy(at = 9_000), mine.copy(rating = 5, at = 2_000), now = 3_000)) // La de aquí la fechó un reloj adelantado.
+        assertEquals("Jugando  ★★★★☆", mine.line)
+        assertEquals(mine, Card.fromJson(mine.toJson(3_000), 3_000))
+        assertEquals(Card(g("a"), CardState.NONE, 5, "", 100), Card.fromJson(g("a").toJson().put("status", 40).put("rating", 9).put("ago", -5), 100))
+    }
+
+    @Test fun `la racha cuenta los días seguidos hasta hoy o ayer`() {
+        val zone = java.time.ZoneOffset.UTC; val today = java.time.LocalDate.of(2026, 12, 26)
+        fun s(ago: Long, hour: Int = 12, hours: Long = 1) = today.minusDays(ago).atTime(hour, 0).toEpochSecond(zone).let { Session("$ago$hour", g("a"), it, it + hours * 3600, hours * 3600) }
+        assertEquals(0, streak(emptyList(), today, zone))
+        assertEquals(3, streak(listOf(s(0), s(1), s(2), s(4)), today, zone))
+        assertEquals(2, streak(listOf(s(1), s(2)), today, zone)); assertEquals(0, streak(listOf(s(2)), today, zone))
+        assertEquals(2, streak(listOf(s(1, 22, 5)), today, zone)); assertEquals(1, streak(listOf(s(1, 23, 1)), today, zone)) // Pasa de medianoche; acaba justo en ella.
+    }
+
     @Test fun `una partida olvidada se reconoce y el límite se puede quitar`() {
         val h = 3_600_000L
         assertTrue(forgotten(4 * h, 0, 4)); assertFalse(forgotten(4 * h - 1, 0, 4))
@@ -126,5 +146,21 @@ class ModelTest {
         for (t in listOf("Aaa", "Kirby", "Mario", "Zzz")) assertEquals((list + g(t)).map { it.searchKey }.sorted(), withGame(list, g(t)).map { it.searchKey })
         assertEquals(1, withGame(emptyList(), g("A")).size)
         assertEquals(listOf("Zelda", "Animal"), pick(list, listOf("Zelda", "no existe", "Animal")).map { it.title })
+    }
+
+    @Test fun `los recientes incluyen lo jugado en el PC`() {
+        fun s(id: String, at: Long) = Session(id + at, g(id), at, at + 60, 60)
+        assertEquals(listOf("A", "C", "B"), recents(listOf("A", "B"), listOf(s("C", 300), s("B", 200), s("C", 100))))
+        assertEquals(listOf("C"), recents(emptyList(), listOf(s("C", 300))))
+    }
+
+    @Test fun `todos los textos tienen traducción y conserva sus datos`() {
+        val texts = org.json.JSONObject(java.io.File("src/main/assets/en.json").readText()).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
+        val code = java.io.File("src/main/java").walk().filter { it.extension == "kt" }.joinToString("\n") { it.readText() }
+        val used = Regex("""\btr\("((?:[^"\\]|\\.)*)"""").findAll(code).map { it.groupValues[1].replace("\\n", "\n").replace("\\\"", "\"") }.toSet()
+        assertTrue(used.size > 200)
+        assertEquals(emptyList<String>(), used.filter { it !in texts })
+        val holes = Regex("""\{\d}""")
+        for ((es, en) in texts) assertEquals(es, holes.findAll(es).map { it.value }.sorted().toList(), holes.findAll(en).map { it.value }.sorted().toList())
     }
 }

@@ -42,7 +42,9 @@ public partial class ConsolePage : UserControl, IPage
     private bool? _panel;
     private CursorPoint _cursor;
     private readonly PointerWatch _watch = new();
-    private int _short;
+    /// <summary>Desde cuándo llegan menos imágenes de las debidas; 0 si van bien.</summary>
+    private long _short;
+    private bool Short => _short > 0 && Environment.TickCount64 - _short > 5000;
     private bool _allFormats;
     private (ViewerState, bool) _shown = ((ViewerState)(-1), false);
     private MiniWindow? _mini;
@@ -155,7 +157,7 @@ public partial class ConsolePage : UserControl, IPage
                 : Tf($"{size}   {s.Fps:0} imágenes por segundo   LinkPulse añade {s.VideoMs:0.0} ms a la imagen") + (s.AudioMs > 0 ? Tf($" y {s.AudioMs:0} ms al sonido") : "");
             Status.ToolTip = (s.Timed ? Tr("Medido desde que la capturadora entrega la imagen hasta que se manda a la pantalla. ") : Tr("Medido desde que Windows entrega la imagen; esta capturadora no indica cuándo la tomó. ")) + Tf($"Formato: {Viewer.Format?.Name}, {Viewer.Detail}. La capturadora, el monitor y los altavoces añaden su propio retraso.");
             BarStatus.Text = $"{s.Fps:0} FPS";
-            _short = Viewer.Receiving && Viewer.Format is { } want && s.Fps < want.Fps * 0.8 ? _short + 1 : 0;
+            _short = Viewer.Receiving && Viewer.Format is { } want && s.Fps < want.Fps * 0.8 ? _short > 0 ? _short : Environment.TickCount64 : 0;
             if (Viewer.Device is { IsCamera: true } camera) Status.Text = Tf($"Estás viendo «{camera.DisplayName}», que parece una cámara. Elige tu capturadora en el desplegable de arriba.");
         }
         else Status.Text = "";
@@ -163,8 +165,8 @@ public partial class ConsolePage : UserControl, IPage
         var refresh = open ? Video.RefreshRate : 0;
         FormatNote.Text = !open || Viewer.Format is not { } now ? Tr("Con «más fluidez» se usan hasta 120 Hz si tu capturadora los da; con «más detalle», hasta 4K.")
             : Viewer.Reduced ? Tf($"Este equipo no puede con más: se usa {now.Width}×{now.Height} a {now.Fps:0} Hz.")
-            : _short >= 5 && ViewerFormats.Compressed(now, Viewer.Formats) is not null ? Tf($"Solo llegan {Viewer.Stats.Fps:0} de {now.Fps:0} imágenes por segundo. Prueba el mismo modo con «comprimida»: suele ir más fluido.")
-            : _short >= 5 && Viewer.Stats is { Timed: true, VideoMs: > 40 } ? Tr("Este equipo no llega a esta resolución y la imagen va con retraso. ") + (PowerUse.Saver ? Tr("Desactiva el ahorro de batería") : PowerUse.OnBattery ? Tr("Conecta el cargador") : Tr("Pon el modo de energía de Windows en «Mejor rendimiento»")) + Tr(" o usa la automática.")
+            : Short && ViewerFormats.Compressed(now, Viewer.Formats) is not null ? Tf($"Solo llegan {Viewer.Stats.Fps:0} de {now.Fps:0} imágenes por segundo. Prueba el mismo modo con «comprimida»: suele ir más fluido.")
+            : Short && Viewer.Stats is { Timed: true, VideoMs: > 40 } ? Tr("Este equipo no llega a esta resolución y la imagen va con retraso. ") + (PowerUse.Saver ? Tr("Desactiva el ahorro de batería") : PowerUse.OnBattery ? Tr("Conecta el cargador") : Tr("Pon el modo de energía de Windows en «Mejor rendimiento»")) + Tr(" o usa la automática.")
             : refresh is > 0 and < 100 && now.Fps >= 100 ? Tf($"Tu pantalla va a {refresh} Hz: verás {refresh} imágenes por segundo de las {now.Fps:0} que llegan.")
             : now.Name == "P010" ? Tr("HDR adaptado a una pantalla normal. Si los colores se ven raros, elige otra resolución.")
             : ViewerFormats.Menu(Viewer.Formats).Any(m => m.Format is null) ? Tr("Lo que aparece en gris no lo ofrece tu capturadora.") + (ViewerFormats.Menu(Viewer.Formats)[0].Format is null ? Tr(" Si esperabas verlo, conéctala a un puerto USB 3.") : "") : "";
@@ -526,7 +528,7 @@ public partial class ConsolePage : UserControl, IPage
 
     // Pantalla completa
 
-    private void OnFull(object s, RoutedEventArgs e) => SetFull(!_full);
+    private void OnFull(object s, RoutedEventArgs e) { if (_mini is not null) Back(); SetFull(!_full); }
     private void OnScreenClick(object s, MouseButtonEventArgs e) { if (e.ClickCount == 2 && Viewer.State == ViewerState.Open && _mini is null) SetFull(!_full); }
 
     /// <returns>True si la tecla era para esta página.</returns>

@@ -21,16 +21,23 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Datos guardados en el móvil: historial, juegos propios, favoritos, ajustes y vinculación. */
-class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db", null, 1) {
+class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db", null, 2) {
     private val prefs = context.getSharedPreferences("ajustes", Context.MODE_PRIVATE)
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE sessions(uid TEXT PRIMARY KEY, game TEXT NOT NULL, game_id TEXT NOT NULL, start INTEGER NOT NULL, ending INTEGER NOT NULL, seconds INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE INDEX ix_start ON sessions(start DESC)")
         db.execSQL("CREATE TABLE custom(id TEXT PRIMARY KEY, game TEXT NOT NULL)")
+        addSync(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) { if (old < 2) addSync(db) }
+
+    /** Fichas de los juegos y partidas borradas aquí, para borrarlas también en el PC. */
+    private fun addSync(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE cards(id TEXT PRIMARY KEY, game TEXT NOT NULL, state INTEGER NOT NULL, rating INTEGER NOT NULL, note TEXT NOT NULL, at INTEGER NOT NULL, sent INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE TABLE gone(uid TEXT PRIMARY KEY, sent INTEGER NOT NULL DEFAULT 0)")
+    }
 
     /** Catálogo incluido (el mismo del PC, ya ordenado) más los juegos propios. */
     fun loadGames(): List<Game> {
@@ -88,12 +95,64 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
             buildList { while (c.moveToNext()) add(Session(c.getString(0), Game.fromJson(JSONObject(c.getString(1))), c.getLong(2), c.getLong(3), c.getLong(4))) }
         }
 
-    fun deleteSession(uid: String) { writableDatabase.delete("sessions", "uid=? AND closed=1", arrayOf(uid)) }
-
-    fun markSent(list: List<Session>) = writableDatabase.run {
+    private fun <T> together(work: SQLiteDatabase.() -> T): T = writableDatabase.run {
         beginTransaction()
-        try { list.forEach { execSQL("UPDATE sessions SET sent=1 WHERE uid=?", arrayOf(it.uid)) }; setTransactionSuccessful() } finally { endTransaction() }
+        try { work().also { setTransactionSuccessful() } } finally { endTransaction() }
     }
+
+    fun deleteSession(uid: String) = together {
+        if (delete("sessions", "uid=? AND closed=1", arrayOf(uid)) > 0) execSQL("INSERT OR REPLACE INTO gone(uid,sent) VALUES(?,0)", arrayOf(uid))
+    }
+
+    fun markSent(list: List<Session>) = together { list.forEach { execSQL("UPDATE sessions SET sent=1 WHERE uid=?", arrayOf(it.uid)) } }
+
+    fun cards(where: String = "state<>0 OR rating<>0 OR note<>''"): List<Card> = readableDatabase.rawQuery("SELECT game,state,rating,note,at FROM cards WHERE $where", null).use { c ->
+        buildList { while (c.moveToNext()) add(Card(Game.fromJson(JSONObject(c.getString(0))), CardState.entries.getOrElse(c.getInt(1)) { CardState.NONE }, c.getInt(2), c.getString(3), c.getLong(4))) }
+    }
+
+    fun saveCard(c: Card, sent: Boolean = false) {
+        // Mientras se escribía pudo llegar una más nueva del PC.
+        if (!sent && cards("id=" + android.database.DatabaseUtils.sqlEscapeString(c.game.id)).any { it.at > c.at && it.at <= System.currentTimeMillis() }) return
+        writableDatabase.replaceOrThrow("cards", null, ContentValues().apply { put("id", c.game.id); put("game", c.game.toJson().toString()); put("state", c.state.ordinal); put("rating", c.rating); put("note", c.note); put("at", c.at); put("sent", if (sent) 1 else 0) })
+    }
+
+    /** Lo siguiente que hay que mandar al PC, en partes que siempre admite. */
+    fun outgoing() = Outgoing(
+        readableDatabase.rawQuery("SELECT uid FROM gone WHERE sent=0 LIMIT 200", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } },
+        sessions("closed=1 AND sent=0", 100).map { it.sane() }, cards("sent=0 LIMIT 40"))
+
+    /** Guarda lo que respondió el PC y da por enviado lo que se mandó. Devuelve si cambió algo aquí. */
+    fun apply(sent: Outgoing, r: Incoming): Boolean = together {
+        var changed = false
+        // Otro PC, o el mismo con la base de datos nueva o restaurada: no tiene lo que se mandó antes. Al actualizar desde la 1.11 no se repite: volvería lo borrado allí.
+        if (syncStore != null && (r.store != syncStore || r.revision < syncRevision)) for (t in listOf("sessions", "cards", "gone")) execSQL("UPDATE $t SET sent=0")
+        sent.deleted.forEach { execSQL("UPDATE gone SET sent=1 WHERE uid=?", arrayOf(it)) }
+        sent.sessions.forEach { execSQL("UPDATE sessions SET sent=1 WHERE uid=?", arrayOf(it.uid)) }
+        sent.cards.forEach { execSQL("UPDATE cards SET sent=1 WHERE id=? AND at=?", arrayOf<Any>(it.game.id, it.at)) } // Si se cambió mientras tanto, se manda otra vez.
+        r.deleted.forEach { uid ->
+            if (delete("sessions", "uid=? AND closed=1", arrayOf(uid)) > 0) changed = true
+            execSQL("INSERT OR IGNORE INTO gone(uid,sent) VALUES(?,1)", arrayOf(uid))
+        }
+        r.sessions.forEach { s ->
+            if (android.database.DatabaseUtils.longForQuery(this, "SELECT COUNT(*) FROM gone WHERE uid=? AND sent=0", arrayOf(s.uid)) > 0) return@forEach // Borrada aquí; el PC aún no lo sabe.
+            delete("gone", "uid=?", arrayOf(s.uid))
+            val row = ContentValues().apply { put("uid", s.uid); put("game", s.game.toJson().toString()); put("game_id", s.game.id); put("start", s.start); put("ending", s.end); put("seconds", s.seconds); put("closed", 1); put("sent", 1) }
+            if (insertWithOnConflict("sessions", null, row, SQLiteDatabase.CONFLICT_IGNORE) > 0) changed = true
+        }
+        r.cards.forEach { c ->
+            val mine = cards("id=" + android.database.DatabaseUtils.sqlEscapeString(c.game.id)).firstOrNull()
+            if (replaces(mine, c)) { saveCard(c, sent = true); changed = true }
+        }
+        changed
+    }.also { prefs.edit(commit = true) { putString("sync_pc", r.store); putLong("sync_hasta", r.revision) } } // Después de guardar: si se corta antes, se pide otra vez.
+
+    /** Se vincula un PC distinto: hay que mandárselo todo. */
+    fun forgetSync() = prefs.edit(commit = true) { putString("sync_pc", ""); remove("sync_hasta") }
+    val shared get() = !syncStore.isNullOrEmpty()
+
+    /** Base de datos del PC con la que se sincronizó y hasta qué cambio. Null si nunca. */
+    val syncStore: String? get() = prefs.getString("sync_pc", null)
+    val syncRevision: Long get() = prefs.getLong("sync_hasta", 0)
 
     var target: Target
         get() = runCatching { Target.valueOf(prefs.getString("destino", null)!!) }.getOrDefault(Target.AUTO)

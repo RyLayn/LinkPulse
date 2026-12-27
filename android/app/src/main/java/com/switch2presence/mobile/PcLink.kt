@@ -63,6 +63,8 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
     val cardMode = MutableStateFlow(false)
     /** Cambia cuando cambian los favoritos del PC; -1 con un PC anterior a la 1.5, que no los sincroniza. */
     val favoritesRevision = MutableStateFlow(-1)
+    /** Último cambio del historial del PC; -1 con un PC anterior a la 1.12, que no lo sincroniza, y -2 si aún no se sabe. */
+    val historyRevision = MutableStateFlow(-2L)
     var onConnected: suspend () -> Unit = {}
 
     private class Line(val socket: SSLSocket, val reader: BufferedReader) {
@@ -129,6 +131,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
                 val answer = JSONObject(line.reader.readLine() ?: throw IOException(tr("El PC cerró la conexión.")))
                 if (!answer.optBoolean("ok")) throw IOException(tr("El código ya se ha usado o ha caducado. Abre otro en el PC."))
                 stop()
+                if (store.pc?.fingerprint != link.fingerprint) store.forgetSync()
                 store.pc = PairedPc(answer.getString("pc"), listOf(host) + (link.hosts - host), link.port, link.fingerprint, answer.getString("token"))
                 pcName.value = answer.getString("pc")
                 connection.value = PcConnection.SEARCHING
@@ -155,7 +158,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
 
     suspend fun send(sessions: List<Session>) {
         ask("sessions") {
-            put("items", JSONArray(sessions.map { s -> s.game.toJson().put("uid", s.uid).put("start", s.start).put("end", s.end).put("seconds", s.seconds) }))
+            put("items", JSONArray(sessions.map(::toJson)))
         }
     }
 
@@ -167,6 +170,23 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         val a = o.getJSONArray("favorites")
         return List(a.length()) { a.getJSONObject(it) }.associate { it.getString("id") to Mark(it.getBoolean("fav"), now - it.getLong("ago")) } to o.getInt("favRev")
     }
+
+    /** Historial y fichas en los dos sentidos. */
+    suspend fun sync(out: Outgoing): Incoming {
+        val o = ask("sync") {
+            store.syncStore?.let { put("store", it); put("since", store.syncRevision) }
+            put("deleted", JSONArray(out.deleted.map { JSONObject().put("uid", it) }))
+            put("sessions", JSONArray(out.sessions.map(::toJson)))
+            val now = System.currentTimeMillis()
+            put("cards", JSONArray(out.cards.map { it.toJson(now) }))
+        }
+        val now = System.currentTimeMillis()
+        fun <T> list(name: String, read: (JSONObject) -> T) = o.getJSONArray(name).let { a -> List(a.length()) { read(a.getJSONObject(it)) } }
+        return Incoming(o.getString("store"), o.getLong("rev"), o.getBoolean("more"), o.getJSONArray("deleted").let { a -> List(a.length(), a::getString) },
+            list("sessions") { s -> Session(s.getString("uid"), Game.fromJson(s), s.getLong("start"), s.getLong("end"), s.getLong("seconds")) }, list("cards") { Card.fromJson(it, now) })
+    }
+
+    private fun toJson(s: Session) = s.game.toJson().put("uid", s.uid).put("start", s.start).put("end", s.end).put("seconds", s.seconds)
 
     /** Un PC anterior a la 1.8 solo manda las últimas partidas: el resumen se calcula con ellas. */
     suspend fun history(): HistoryData {
@@ -189,6 +209,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
             if (!hello.optBoolean("ok")) { connection.value = PcConnection.REJECTED; return false }
             socket.soTimeout = 50000
             line = l
+            historyRevision.value = -2
             connection.value = PcConnection.CONNECTED
             val pings = scope.launch(Dispatchers.IO) { while (isActive) { delay(20000); runCatching { l.send(JSONObject().put("op", "ping")) }.onFailure { l.close() } } }
             scope.launch { runCatching { onConnected() } }
@@ -234,6 +255,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         discord.value = s.getString("discord")
         cardMode.value = s.getString("mode") == "WithCard"
         favoritesRevision.value = s.optInt("favRev", -1)
+        historyRevision.value = s.optJSONObject("history")?.getLong("rev") ?: -1
         playing.value = s.optJSONObject("game")?.let { g ->
             Playing(Source.PC, status, Game.fromJson(g), System.currentTimeMillis() - elapsed, elapsed, s.optBoolean("handheld"), s.optBoolean("published"), Detail.read(s))
         }

@@ -194,6 +194,43 @@ public class RemoteTests
     }
 
     [Fact]
+    public async Task El_historial_y_las_fichas_se_sincronizan_en_los_dos_sentidos()
+    {
+        await using var r = new Rig();
+        await r.Server.ApplyAsync();
+        var (phone, _, _) = await Pair(r);
+        using var _p = phone;
+        var mario = r.Library.Find("n:1")!;
+        r.History.Save(r.History.Begin(mario, DateTimeOffset.UtcNow.AddHours(-2)), DateTimeOffset.UtcNow.AddHours(-1), TimeSpan.FromHours(1), closed: true);
+        r.History.Begin(mario, DateTimeOffset.UtcNow); // En marcha: todavía no se comparte.
+        r.History.SaveCard(new("n:1", mario.Title, mario.Platform, mario.CoverUrl, CardState.Playing, 4, "copa"));
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var a = await phone.Ask(new()
+        {
+            ["op"] = "sync", ["since"] = 99, ["store"] = "otro",
+            ["sessions"] = new JsonArray(new JsonObject { ["uid"] = "abcdef123456", ["id"] = "n:1", ["title"] = "x", ["start"] = now - 60, ["end"] = now, ["seconds"] = 60 }, new JsonObject { ["uid"] = 5 }),
+            ["cards"] = new JsonArray(new JsonObject { ["id"] = "n:1", ["status"] = 3, ["rating"] = 5, ["note"] = "antigua", ["ago"] = 3_600_000 }, new JsonObject { ["id"] = "n:9", ["title"] = "Zelda", ["platform"] = 2, ["status"] = 1, ["rating"] = 9, ["ago"] = 10 })
+        });
+        Assert.Equal((2, 3660L), (a["sessions"]!.AsArray().Count, a["sessions"]!.AsArray().Sum(s => (long)s!["seconds"]!)));
+        Assert.All(a["sessions"]!.AsArray(), s => Assert.InRange(((string?)s!["uid"])!.Length, 8, 64));
+        Assert.Equal((CardState.Playing, 4, "copa"), (r.History.Card("n:1")!.State, r.History.Card("n:1")!.Rating, r.History.Card("n:1")!.Note)); // Gana la más reciente.
+        Assert.Equal((CardState.Pending, 5), (r.History.Card("n:9")!.State, r.History.Card("n:9")!.Rating));
+        Assert.Equal(TimeSpan.FromSeconds(3660), r.History.TotalFor("n:1").Total);
+
+        // Solo lo nuevo desde la última vez, y lo borrado en un lado se borra en el otro y no vuelve.
+        JsonObject Next(JsonObject last, params string[] gone) => new() { ["op"] = "sync", ["since"] = (long)last["rev"]!, ["store"] = (string)last["store"]!, ["deleted"] = new JsonArray([.. gone.Select(u => new JsonObject { ["uid"] = u })]) };
+        var b = await phone.Ask(Next(a));
+        Assert.Equal((0, 0, 0, false), (b["sessions"]!.AsArray().Count, b["deleted"]!.AsArray().Count, b["cards"]!.AsArray().Count, (bool)b["more"]!));
+        var mine = r.History.Sessions().Single(s => s.Uid != "abcdef123456");
+        r.History.Delete(mine.Id);
+        var c = await phone.Ask(Next(b, "abcdef123456"));
+        Assert.Contains(mine.Uid, c["deleted"]!.AsArray().Select(d => (string?)d));
+        Assert.Empty(r.History.Sessions());
+        await phone.Ask(new() { ["op"] = "sessions", ["items"] = new JsonArray(new JsonObject { ["uid"] = "abcdef123456", ["id"] = "n:1", ["title"] = "x", ["start"] = now - 60, ["end"] = now, ["seconds"] = 60 }) });
+        Assert.Empty(r.History.Sessions());
+    }
+
+    [Fact]
     public async Task Los_favoritos_se_sincronizan_en_los_dos_sentidos()
     {
         await using var r = new Rig();

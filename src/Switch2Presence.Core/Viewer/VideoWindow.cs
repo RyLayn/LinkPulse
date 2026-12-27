@@ -28,6 +28,8 @@ internal sealed unsafe partial class VideoWindow : IDisposable
 
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [LibraryImport("user32.dll")] private static partial int IsWindowVisible(nint window);
+    [LibraryImport("user32.dll")] private static partial int IsIconic(nint window);
+    [LibraryImport("user32.dll")] private static partial nint GetAncestor(nint window, uint flags);
     [LibraryImport("user32.dll")] private static partial int GetClientRect(nint window, out Rect rect);
 
     public VideoWindow(nint window, VideoStream stream, Picture picture, ColorRange range, ColorMatrix matrix)
@@ -79,8 +81,8 @@ internal sealed unsafe partial class VideoWindow : IDisposable
                 if (_stop) return;
                 var taken = _stream.Take();
                 // En otra página o minimizada se sigue oyendo, pero no se gasta nada en dibujar, salvo que haya que guardar un clip.
-                var visible = IsWindowVisible(_window) != 0;
-                if (!visible && Clips is null && _requests.IsEmpty) { taken?.Sample.Dispose(); continue; }
+                var visible = IsWindowVisible(_window) != 0 && IsIconic(GetAncestor(_window, 2 /* GA_ROOT */)) == 0;
+                if (!visible && Clips is null && _requests.IsEmpty && !tap.HasPending) { taken?.Sample.Dispose(); continue; }
                 if (taken is { } f)
                 {
                     info = _stream.Info;

@@ -196,6 +196,8 @@ public partial class MainWindow : Window
     public static void OpenReleases() => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Core.Infrastructure.UpdateCheck.Page) { UseShellExecute = true });
 
     public void OpenLibrary() => NavLibrary.IsChecked = true;
+    public void OpenLibrary(Core.Library.LibraryFilter filter) { OpenLibrary(); _library?.Choose(filter); }
+    public void OpenPending() { NavHistory.IsChecked = true; (Page.Content as HistoryPage)?.Choose(CardState.Pending); }
     public void OpenConsole() => NavConsole.IsChecked = true;
     public void OpenSettings() => NavSettings.IsChecked = true;
     public void OpenHome() => NavHome.IsChecked = true;

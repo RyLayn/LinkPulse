@@ -12,8 +12,9 @@
 
 - **Shows your game on Discord** through Rich Presence: title, cover art, console and elapsed time. If you like, also docked or handheld mode, number of players, a short message and your friend code.
 - **Library of more than 20,000 Switch and Switch 2 games**, with instant search and favorites. New releases show up on their own: both apps check Nintendo's website twice a day. You can add your own.
-- **History** of your sessions, with a chart of the last seven days and total time per game. A session you forget to stop ends on its own.
+- **History** of your sessions, with a chart of the last seven days and total time per game. Your PC and your phone keep the same one. A session you forget to stop ends on its own.
 - **Windows and Android.** Use the phone as a remote for the PC, or on its own with the PC turned off.
+- **Game cards** with their status, your rating and your notes.
 - **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own.
 - **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, with picture controls and your choice of speakers. Take photos, save the last seconds as a clip, or keep the console in a mini window on top of everything else.
 - **It can ask when you open a game (optional, Windows).** With the Console page open, LinkPulse can read the game's name on the HOME menu, on your PC, and ask whether to publish it. It is off by default and never switches games by itself.

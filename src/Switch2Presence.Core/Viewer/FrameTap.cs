@@ -31,7 +31,7 @@ internal sealed unsafe class FrameTap(ID3D11Device device, ID3D11DeviceContext c
 
     public sealed record Request(int MaxWidth, int MaxHeight, TaskCompletionSource<Shot> Done);
 
-    private sealed class Pending(ID3D11Texture2D texture, int width, int height, TaskCompletionSource<Shot> done) { public ID3D11Texture2D Texture = texture; public int Width = width, Height = height; public TaskCompletionSource<Shot> Done = done; }
+    private sealed class Pending(ID3D11Texture2D texture, int width, int height, TaskCompletionSource<Shot> done) { public ID3D11Texture2D Texture = texture; public int Width = width, Height = height; public TaskCompletionSource<Shot> Done = done; public byte[]? Pixels; }
     private sealed class Slot { public required ID3D11Texture2D Y, Uv; public long Time; public bool Busy; }
 
     private readonly List<Pending> _pending = [];
@@ -45,6 +45,9 @@ internal sealed unsafe class FrameTap(ID3D11Device device, ID3D11DeviceContext c
     private ID3D11ShaderResourceView? _rgbView;
     private (int W, int H) _size;
     private long _last;
+
+    /// <summary>Hay una foto pedida a la gráfica que aún no se ha recogido.</summary>
+    public bool HasPending => _pending.Count > 0;
 
     /// <summary>Tras mostrar un fotograma nuevo.</summary>
     /// <param name="arrival">Cuándo llegó, en unidades de Stopwatch.</param>
@@ -136,7 +139,7 @@ internal sealed unsafe class FrameTap(ID3D11Device device, ID3D11DeviceContext c
             var p = _pending[i];
             try
             {
-                var pixels = new byte[p.Width * p.Height * 4];
+                var pixels = p.Pixels ??= new byte[p.Width * p.Height * 4]; // Puede tardar varios intentos: 33 MB en 4K.
                 if (!Read(p.Texture, pixels, p.Width * 4, p.Height)) continue;
                 p.Done.TrySetResult(new(pixels, p.Width, p.Height));
             }

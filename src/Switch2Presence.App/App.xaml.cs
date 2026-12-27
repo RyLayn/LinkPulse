@@ -71,6 +71,7 @@ public partial class App : System.Windows.Application
         _reloading = true;
         try { _window?.Close(); } finally { _reloading = false; }
         Lang.Use(Host.Settings.Current.Language);
+        Host.Library.UseLanguage();
         _tray?.Dispose();
         ShowTray();
         Host.Activity.Refresh(Host.Library);

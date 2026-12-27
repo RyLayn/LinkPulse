@@ -61,13 +61,18 @@ public partial class LibraryPage : UserControl, IPage
     }
 
     public void FocusSearch() { Search.Focus(); Search.SelectAll(); }
+    /// <summary>Muestra uno de los filtros, como si se pulsara.</summary>
+    public void Choose(LibraryFilter filter) { Search.Text = ""; _typing.Stop(); _toTop = !IsLoaded; ((RadioButton)Filters.Children[Array.FindIndex(FilterItems, f => f.Filter == filter)]).IsChecked = true; }
+    /// <summary>La página conserva su desplazamiento: al llegar desde Inicio se empieza por arriba.</summary>
+    private bool _toTop;
     public void Refresh() { }
     public void Tick() { }
     public void Reload() => Reload(scrollToTop: false);
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        Reload();
+        Reload(_toTop);
+        _toTop = false;
         Search.Focus();
     }
 
@@ -137,6 +142,7 @@ public partial class LibraryPage : UserControl, IPage
         void Add(string text, Action action) { var i = new MenuItem { Header = text }; i.Click += (_, _) => action(); menu.Items.Add(i); }
         Add(Tr("Publicar en Discord"), () => Play(button, e));
         Add(game.IsFavorite ? Tr("Quitar de favoritos") : Tr("Añadir a favoritos"), () => { lib.SetFavorite(game, !game.IsFavorite); Reload(); });
+        Add(Tr("Ficha del juego…"), () => GameCardDialog.Open(this, game));
         Add(Tr("Editar información y portada…"), () => new GameEditDialog(game) { Owner = Window.GetWindow(this) }.ShowDialog());
         if (game.IsEdited) Add(Tr("Restaurar datos originales"), () => lib.RestoreOriginal(game));
         if (game.IsCustom) Add(Tr("Eliminar juego…"), () =>

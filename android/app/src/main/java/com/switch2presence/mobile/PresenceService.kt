@@ -33,16 +33,19 @@ class PresenceService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, tr("Partida en curso"), NotificationManager.IMPORTANCE_LOW))
         when (intent?.action) {
-            PAUSE -> hub.pauseLocal()
-            RESUME -> { hub.resumeLocal(); hub.releasePc() }
-            STOP -> hub.stopLocal()
+            // Desde el widget la app puede no estar en memoria: primero se recupera la partida.
+            PAUSE -> { hub.restore(show = false); hub.pauseLocal() }
+            RESUME -> { hub.restore(); hub.resumeLocal(); hub.releasePc() }
+            STOP -> { hub.restore(show = false); hub.stopLocal() }
             SAVE -> { hub.restore(); minute() }
             AGAIN -> hub.again()
             else -> hub.restore()
         }
         val playing = hub.local.value
         // Android exige mostrar la notificación siempre que se inicia el servicio, aunque se cierre enseguida.
-        ServiceCompat.startForeground(this, 1, notification(playing), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+        try { ServiceCompat.startForeground(this, 1, notification(playing), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0) }
+        // Android 12 o posterior puede negarlo si nos despertó la alarma. La partida ya está guardada; seguirá al abrir la app.
+        catch (e: IllegalStateException) { android.util.Log.w("S2DP", "Servicio no permitido: ${e.message}"); stopSelf(); return START_NOT_STICKY }
         if (playing == null) { end(); return START_NOT_STICKY }
         scheduleSave()
         if (!watching) {
@@ -94,12 +97,14 @@ class PresenceService : Service() {
     private fun action(name: String) = PendingIntent.getService(this, 0, Intent(this, PresenceService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
 
     companion object {
+        /** Para el widget: el servicio puede no estar en marcha. */
+        fun action(context: Context, name: String): PendingIntent = PendingIntent.getForegroundService(context, 1, Intent(context, PresenceService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
         private const val CHANNEL = "partida"
         private const val NOTICES = "avisos"
         const val AGAIN = "otra"
-        private const val PAUSE = "pausar"
-        private const val RESUME = "reanudar"
-        private const val STOP = "detener"
+        const val PAUSE = "pausar"
+        const val RESUME = "reanudar"
+        const val STOP = "detener"
         private const val SAVE = "guardar"
     }
 }

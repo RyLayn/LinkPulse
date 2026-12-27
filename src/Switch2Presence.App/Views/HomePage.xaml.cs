@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -13,12 +14,15 @@ public partial class HomePage : UserControl, IPage
 {
     private string? _describedId;
     private string? _recentKey, _favoritesKey;
-    private (string?, ActivityStatus)? _playedKey;
+    private (string?, ActivityStatus, DateTime)? _playedKey;
     private string? _shownId;
     private (StatusInfo, StatusInfo, StatusInfo)? _status;
     /// <summary>Juego al que pertenece lo escrito en el mensaje.</summary>
     private string? _noteGame;
     private bool _filling;
+    private (int, DateTime)? _shelvesKey;
+    private string? _pendingKey, _newKey, _soonKey;
+    private object? _art;
 
     public HomePage()
     {
@@ -33,12 +37,19 @@ public partial class HomePage : UserControl, IPage
             Modes.Children.Add(chip);
         }
         foreach (var n in Enumerable.Range(1, 8)) Players.Items.Add(n == 1 ? Tr("Solo yo") : Tf($"{n} jugadores"));
-        Loaded += (_, _) => App.Host.History.Changed += OnHistory;
+        Loaded += (_, _) =>
+        {
+            App.Host.History.Changed += OnHistory;
+            // Entra por bloques, de arriba abajo.
+            var delay = 0;
+            foreach (var block in new FrameworkElement[] { Hero, WeekPanel, StatusPanel, Lower, Shelves }) Motion.Enter(block, 22, delay += 60);
+            Motion.Pop(Cover);
+        };
         Unloaded += (_, _) => App.Host.History.Changed -= OnHistory;
     }
 
     /// <summary>Desde el móvil se pueden borrar o recibir partidas con esta página a la vista.</summary>
-    private void OnHistory() => Dispatcher.BeginInvoke(() => { _playedKey = null; Refresh(); });
+    private void OnHistory() => Dispatcher.BeginInvoke(() => { (_playedKey, _shelvesKey) = (null, null); Refresh(); });
 
     /// <summary>Reparte el espacio según el tamaño de la ventana: la portada crece o encoge y los bloques pasan de fila a columna.</summary>
     private void Adapt()
@@ -46,12 +57,23 @@ public partial class HomePage : UserControl, IPage
         var pad = ActualWidth < 620 ? 20 : 32;
         Root.Margin = new Thickness(pad, ActualHeight < 560 ? 18 : 28, pad, 28);
         var width = Math.Min(ActualWidth - 2 * pad, Root.MaxWidth);
-        Cover.Width = Cover.Height = Math.Clamp(Math.Min(width * 0.29, ActualHeight * 0.42), 140, 380);
+        // Con anchura de sobra, la semana va al lado de la partida; si no, debajo.
+        var side = width >= 1180;
+        Place(WeekPanel, !side);
+        WeekColumn.Width = new GridLength(side ? Math.Clamp(width * 0.27, 340, 460) : 0);
+        WeekPanel.Margin = side ? new Thickness(20, 0, 0, 0) : new Thickness(0, 20, 0, 0);
+        Week.BarArea = side ? 170 : 64;
+        var hero = width - (side ? WeekColumn.Width.Value : 0);
+        HeroBody.Margin = new Thickness(width < 640 ? 16 : 24);
+        Cover.Width = Cover.Height = Math.Clamp(Math.Min(hero * 0.29, ActualHeight * 0.42), 140, 380);
         GameTitle.FontSize = width < 640 ? 23 : width < 1000 ? 28 : 34;
         Clock.FontSize = width < 640 || ActualHeight < 560 ? 34 : 46;
         var column = width < 400; // Portada arriba y texto debajo.
         Place(Info, column);
         Info.Margin = column ? new Thickness(0, 16, 0, 0) : new Thickness(width < 640 ? 20 : 28, 0, 0, 0);
+        Info.HorizontalAlignment = HorizontalAlignment.Left;
+        Info.MaxWidth = hero > 1000 ? hero * 0.8 - Cover.Width : double.PositiveInfinity;
+        ArtEdge.Color = hero > 1000 ? Colors.Black : Color.FromArgb(0x58, 0, 0, 0); // En estrecho hay texto hasta el borde.
         StatusPanel.Margin = Lower.Margin = new Thickness(0, width < 640 ? 20 : 28, 0, 0);
         StatusGrid.Columns = width < 560 ? 1 : 3;
         foreach (FrameworkElement e in StatusGrid.Children) e.Margin = StatusMargin;
@@ -60,6 +82,27 @@ public partial class HomePage : UserControl, IPage
         RecentPanel.Margin = stacked ? new Thickness(0, 22, 0, 0) : new Thickness(28, 0, 0, 0);
         PreviewColumn.Width = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(width * 0.4);
         RecentColumn.Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        (_shelfFits, _quickFits) = (Math.Max(1, (int)((width + 8) / 150)), Math.Max(1, (int)((stacked ? width : width * 0.6 - 28) / 118)));
+        foreach (var list in new[] { Pending, NewGames, Soon }) Fit(list, _shelfFits);
+        foreach (var list in new[] { Recent, Favorites }) Fit(list, _quickFits);
+    }
+
+    private int _shelfFits = 1, _quickFits = 1;
+
+    /// <summary>Solo se crean las portadas que caben en la fila: las demás quedarían ocultas, pero el teclado entraría en ellas.</summary>
+    private static void Fit(ItemsControl list, int count)
+    {
+        if (list.Tag is not IReadOnlyList<Game> all || list.ItemsSource is not ObservableCollection<Game> shown) return;
+        count = Math.Min(count, all.Count);
+        while (shown.Count > count) shown.RemoveAt(shown.Count - 1);
+        while (shown.Count < count) shown.Add(all[shown.Count]);
+    }
+
+    private static void Put(ItemsControl list, IReadOnlyList<Game> games, int fits)
+    {
+        list.Tag = games;
+        list.ItemsSource = new ObservableCollection<Game>();
+        Fit(list, fits);
     }
 
     private Thickness StatusMargin => StatusGrid.Columns == 1 ? new(0, 5, 0, 5) : new(0, 0, 18, 0);
@@ -89,8 +132,8 @@ public partial class HomePage : UserControl, IPage
         // Solo cuando hace falta: Discord cerrado y sin cuenta, o con el permiso caducado.
         Account.Visibility = Show(AccountCard.Available && !h.Discord.UsesAccount && (h.Discord.State is DiscordState.DiscordNotRunning or DiscordState.NotResponding || h.Account.State == AccountState.Expired));
         Account.Refresh();
-        StateLabel.Text = game is null ? Tr("Ningún juego seleccionado") : a.Status switch { ActivityStatus.Playing => Tr("Jugando ahora"), ActivityStatus.Paused => Tr("En pausa"), _ => Tr("Actividad detenida") };
-        GameTitle.Text = game?.Title ?? Tr("Elige un juego de la biblioteca");
+        StateLabel.Text = game is null ? Greeting() : a.Status switch { ActivityStatus.Playing => Tr("Jugando ahora"), ActivityStatus.Paused => Tr("En pausa"), _ => Tr("Actividad detenida") };
+        GameTitle.Text = game?.Title ?? Tr("¿A qué jugamos hoy?");
         // Solo al cambiar de juego: esta página se actualiza a menudo, también sin ningún juego elegido.
         var id = game?.Id ?? "";
         if (_shownId is not null && _shownId != id && game is not null) { Motion.Settle(Cover); Motion.Settle(GameTitle); }
@@ -101,14 +144,22 @@ public partial class HomePage : UserControl, IPage
         PauseButton.Content = playing ? Tr("Pausar") : Tr("Reanudar");
         RepublishButton.Visibility = Show(stopped && game is not null);
         ChooseButton.Content = game is null ? Tr("Abrir biblioteca") : Tr("Elegir otro juego");
+        ChooseButton.Style = (Style)FindResource(game is null ? "BtnPrimary" : "Btn");
         LoadDescription(game);
-        if (_playedKey != (game?.Id, a.Status))
+        ShowArt();
+        if (_playedKey != (game?.Id, a.Status, DateTime.Today))
         {
-            _playedKey = (game?.Id, a.Status);
+            _playedKey = (game?.Id, a.Status, DateTime.Today);
             var (sessions, total) = game is null ? default : h.History.TotalFor(game.Id);
             Played.Visibility = Show(sessions > 0);
             Played.Text = Tf($"{(stopped ? Tr("Has jugado") : Tr("Antes habías jugado"))} {PlayClock.Words(total)} en {(sessions == 1 ? Tr("1 sesión") : Tf($"{sessions} sesiones"))}.");
+            var card = game is null ? null : h.History.Card(game.Id);
+            CardLine.Text = card is null ? "" : string.Join("  ", new[] { card.State == CardState.None ? "" : GameCard.Label(card.State), StarBar.Text(card.Rating) }.Where(t => t.Length > 0));
+            CardLine.Visibility = Show(CardLine.Text.Length > 0);
+            ShowWeek();
         }
+        CardButton.Visibility = Show(game is not null);
+        ShowShelves();
 
         ModePanel.Visibility = ExtraPanel.Visibility = Show(game is not null);
         FillDetail(a.Detail);
@@ -137,16 +188,63 @@ public partial class HomePage : UserControl, IPage
         if (Key(recent) is var key && key != _recentKey)
         {
             _recentKey = key;
-            Recent.ItemsSource = recent;
+            Put(Recent, recent, _quickFits);
             RecentHeader.Visibility = Show(recent.Count > 0);
         }
         if (Key(favorites) is var liked && liked != _favoritesKey)
         {
             _favoritesKey = liked;
-            Favorites.ItemsSource = favorites;
+            Put(Favorites, favorites, _quickFits);
             FavoritesHeader.Visibility = Show(favorites.Count > 0);
         }
         FavoritesHeader.Margin = new Thickness(0, recent.Count > 0 ? 18 : 0, 0, 10);
+    }
+
+    private static string Greeting() => DateTime.Now.Hour switch { >= 6 and < 13 => Tr("Buenos días"), >= 13 and < 20 => Tr("Buenas tardes"), _ => Tr("Buenas noches") };
+
+    private void ShowArt()
+    {
+        HeroArt.Opacity = ThemeManager.Palette.IsLight ? 0.34 : 0.46;
+        var art = App.Host.Activity.Game is null ? null : ThemeManager.TinyCover;
+        if (ReferenceEquals(art, _art)) return;
+        _art = art;
+        HeroArt.Background = art is null ? null : new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+    }
+
+    private void ShowWeek()
+    {
+        var history = App.Host.History;
+        var (sum, days) = (history.Summary(), history.Streak());
+        WeekStats.Children.Clear();
+        foreach (var (label, value) in new[] { (Tr("Últimos 7 días"), PlayClock.Words(sum.LastSevenDays)), (Tr("Tiempo total"), PlayClock.Words(sum.Total)), (Tr("Racha"), days == 1 ? Tr("1 día") : Tf($"{days} días")) })
+        {
+            var p = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
+            p.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Note") });
+            p.Children.Add(new TextBlock { Text = value, Style = (Style)FindResource("H2"), FontSize = 19, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
+            WeekStats.Children.Add(p);
+        }
+        Week.Show(history.Days(), DateTime.Today);
+    }
+
+    /// <summary>Los estantes solo se rehacen si cambian la biblioteca, las fichas o el día.</summary>
+    private void ShowShelves()
+    {
+        var h = App.Host;
+        if (!h.Library.Loaded || _shelvesKey == (h.Library.Revision, DateTime.Today)) return;
+        _shelvesKey = (h.Library.Revision, DateTime.Today);
+        Fill(Pending, PendingShelf, [.. h.History.Cards().Where(c => c.State == CardState.Pending).OrderByDescending(c => c.At).Select(c => h.Library.Find(c.GameId)).OfType<Game>().Take(16)], _shelfFits, ref _pendingKey);
+        Fill(NewGames, NewShelf, h.Shelf(LibraryFilter.NewReleases), _shelfFits, ref _newKey);
+        Fill(Soon, SoonShelf, h.Shelf(LibraryFilter.Upcoming), _shelfFits, ref _soonKey);
+    }
+
+    private static void Fill(ItemsControl list, UIElement shelf, IReadOnlyList<Game> games, int fits, ref string? shown)
+    {
+        var key = string.Join('|', games.Select(g => g.Id + g.CoverUrl));
+        if (key == shown) return;
+        shown = key;
+        Put(list, games, fits);
+        shelf.Visibility = Show(games.Count > 0);
+        Motion.Cascade(list, delay: 160);
     }
 
     public void Tick()
@@ -211,7 +309,8 @@ public partial class HomePage : UserControl, IPage
         try
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            if (await App.Host.Catalog.GetDescriptionAsync(game.Id, timeout.Token) is not { } text) return;
+            var english = Lang.English;
+            if (await App.Host.Catalog.GetDescriptionAsync(game.Id, timeout.Token) is not { } text || english != Lang.English) return;
             App.Host.Library.SaveDescription(game, text);
             if (App.Host.Activity.Game?.Id != game.Id) return;
             Description.Text = text;
@@ -240,5 +339,10 @@ public partial class HomePage : UserControl, IPage
     private void DismissUpdate(object s, RoutedEventArgs e) => App.Host.DismissUpdate();
     private void OpenLibrary(object s, RoutedEventArgs e) => Main.OpenLibrary();
     private void OpenSettings(object s, RoutedEventArgs e) => Main.OpenSettings();
+    private void OpenCard(object s, RoutedEventArgs e) => GameCardDialog.Open(this, (Game)((FrameworkElement)s).DataContext);
+    private void OpenOwnCard(object s, RoutedEventArgs e) { if (App.Host.Activity.Game is { } g) GameCardDialog.Open(this, g); }
+    private void AllPending(object s, RoutedEventArgs e) => Main.OpenPending();
+    private void AllNew(object s, RoutedEventArgs e) => Main.OpenLibrary(LibraryFilter.NewReleases);
+    private void AllSoon(object s, RoutedEventArgs e) => Main.OpenLibrary(LibraryFilter.Upcoming);
     private void PlayRecent(object s, RoutedEventArgs e) => App.Host.Activity.Play((Game)((FrameworkElement)s).DataContext);
 }

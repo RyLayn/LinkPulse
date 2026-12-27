@@ -19,14 +19,14 @@ public sealed class CoverCache(HttpClient http, string folder)
     private readonly Stack<TaskCompletionSource> _waiting = new();
     private int _downloading;
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _running = new();
-    private readonly ConcurrentDictionary<string, (DateTime When, string Problem)> _failed = new();
+    private readonly ConcurrentDictionary<string, (DateTime When, string Problem, bool Offline)> _failed = new();
 
     /// <summary>Devuelve la ruta local de la imagen, o null si no se puede obtener.</summary>
     public Task<string?> GetAsync(string? url)
     {
         if (url is null || ValidateUrl(url) is { Ok: false }) return Task.FromResult<string?>(null);
         var file = FileFor(url);
-        if (File.Exists(file)) return Task.FromResult<string?>(file);
+        if (File.Exists(file)) { Touch(file); return Task.FromResult<string?>(file); }
         if (_failed.TryGetValue(url, out var f) && DateTime.UtcNow - f.When < RetryAfter) return Task.FromResult<string?>(null);
         return _running.GetOrAdd(url, u => new Lazy<Task<string?>>(() => DownloadAsync(u, file))).Value;
     }
@@ -99,14 +99,42 @@ public sealed class CoverCache(HttpClient http, string folder)
         _failed.Clear();
     }
 
-    /// <summary>Elimina las portadas más antiguas hasta quedar por debajo del límite.</summary>
-    public void Trim(int limitMb)
+    /// <summary>La fecha del archivo es la de su último uso: al faltar sitio se va antes lo que nadie mira. Con un día de precisión basta.</summary>
+    private static void Touch(string file)
     {
+        try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromDays(1)) File.SetLastWriteTimeUtc(file, DateTime.UtcNow); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Descarga lo que falte para verlo después sin conexión, de una en una para no estorbar a lo que está a la vista.</summary>
+    /// <returns>Cuántas se han descargado ahora.</returns>
+    public async Task<int> KeepAsync(IEnumerable<(string? Url, string? Alt)> covers, CancellationToken ct = default)
+    {
+        var (added, failed) = (0, 0);
+        foreach (var (url, alt) in covers)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (Saved(url) || Saved(alt)) continue;
+            if (await GetAsync(url) is not null || await GetAsync(alt) is not null) (added, failed) = (added + 1, 0);
+            else if (!(Offline(url) || Offline(alt))) failed = 0; // Esa portada ya no existe: las demás sí pueden estar.
+            else if (++failed >= 5) break; // Sin red: ya se intentará.
+        }
+        return added;
+    }
+
+    private bool Offline(string? url) => url is not null && _failed.TryGetValue(url, out var f) && f.Offline;
+    private bool Saved(string? url) => url is not null && File.Exists(FileFor(url));
+
+    /// <summary>Elimina las portadas que llevan más tiempo sin verse hasta quedar por debajo del límite. Las de <paramref name="keep"/> no se tocan.</summary>
+    public void Trim(int limitMb, IEnumerable<string?>? keep = null)
+    {
+        var mine = (keep ?? []).OfType<string>().Select(u => Path.GetFileName(FileFor(u))).ToHashSet();
         var files = new DirectoryInfo(folder).GetFiles().OrderBy(f => f.LastWriteTimeUtc).ToList();
         var size = files.Sum(f => f.Length);
         foreach (var f in files)
         {
             if (size <= limitMb * 1024L * 1024) break;
+            if (mine.Contains(f.Name)) continue;
             size -= f.Length;
             TryDelete(f.FullName);
         }
@@ -141,7 +169,7 @@ public sealed class CoverCache(HttpClient http, string folder)
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            _failed[url] = (DateTime.UtcNow, Describe(ex));
+            _failed[url] = (DateTime.UtcNow, Describe(ex), ex is HttpRequestException { StatusCode: null } or OperationCanceledException);
             Log.Warn($"Portada no disponible ({Describe(ex)}): {url}");
             return null;
         }

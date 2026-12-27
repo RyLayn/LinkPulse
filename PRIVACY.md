@@ -4,7 +4,7 @@
 
 LinkPulse has no servers, accounts of its own, ads or analytics. Its developer receives no data from it.
 
-**What stays on your devices.** Your library, favorites, play history, settings and logs. If you pair a phone with your PC, they share favorites, history and the current game directly over your local network, encrypted with TLS. The PC keeps the phone's model name so you can recognize it and unpair it.
+**What stays on your devices.** Your library, favorites, play history, game cards (status, rating and comment), covers, settings and logs. If you pair a phone with your PC, they share favorites, history, game cards and the current game directly over your local network, encrypted with TLS. The PC keeps the phone's model name so you can recognize it and unpair it.
 
 **What is sent to others, and why**
 
@@ -31,7 +31,7 @@ LinkPulse never asks for your Nintendo password and does not access your message
 
 LinkPulse no tiene servidores, cuentas propias, anuncios ni estadísticas de uso. Su autor no recibe ningún dato.
 
-**Qué se queda en tus dispositivos.** Biblioteca, favoritos, historial, ajustes y registros. Si vinculas un móvil con el PC, comparten favoritos, historial y el juego actual directamente por tu red local, cifrados con TLS. El PC guarda el modelo del móvil para que puedas reconocerlo y desvincularlo.
+**Qué se queda en tus dispositivos.** Biblioteca, favoritos, historial, fichas de los juegos (estado, puntuación y comentario), portadas, ajustes y registros. Si vinculas un móvil con el PC, comparten favoritos, historial, fichas y el juego actual directamente por tu red local, cifrados con TLS. El PC guarda el modelo del móvil para que puedas reconocerlo y desvincularlo.
 
 **Qué se envía a otros y para qué**
 

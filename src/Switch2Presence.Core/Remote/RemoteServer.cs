@@ -45,7 +45,7 @@ public sealed class RemoteServer : IAsyncDisposable
     private TcpListener? _listener;
     private UdpClient? _discovery;
     private CancellationTokenSource? _stop;
-    private string? _code;
+    private string? _code, _store;
     private DateTimeOffset _codeUntil;
     private int _pushPending;
 
@@ -58,6 +58,7 @@ public sealed class RemoteServer : IAsyncDisposable
         _discord.Changed += QueuePush;
         _capture.Changed += QueuePush;
         _library.FavoritesChanged += QueuePush;
+        _history.Changed += QueuePush;
         _settings.Changed += OnSettings;
     }
 
@@ -230,7 +231,7 @@ public sealed class RemoteServer : IAsyncDisposable
         {
             case "pair" when TakeCode((string?)hello["code"]):
                 var token = RemoteIdentity.Base64Url(RandomNumberGenerator.GetBytes(32));
-                var name = ((string?)hello["name"])?.Trim() is { Length: > 0 } given ? given[..Math.Min(given.Length, 40)] : "Móvil Android";
+                var name = ((string?)hello["name"])?.Trim() is { Length: > 0 } given ? given[..Math.Min(given.Length, 40)] : Lang.Tr("Móvil Android");
                 var device = new PairedDevice(Guid.NewGuid().ToString("N"), name, Hash(token), DateTime.UtcNow);
                 _settings.Update(s => s.RemoteDevices = [.. s.RemoteDevices, device]);
                 Log.Info($"Móvil vinculado: {name}");
@@ -293,16 +294,22 @@ public sealed class RemoteServer : IAsyncDisposable
                 _history.Delete((long?)m["sid"] ?? throw new FormatException("sin sesión"));
                 return new JsonObject { ["ok"] = true };
             case "sessions":
-                // Una sesión dañada se descarta sola: si rechazara el lote, el móvil lo repetiría siempre y no llegaría ninguna más.
-                var items = new List<RemoteSession>();
-                foreach (var i in m["items"] as JsonArray ?? throw new FormatException("sin sesiones"))
-                {
-                    try { items.Add(ReadSession(i as JsonObject ?? throw new FormatException("sesión vacía"))); }
-                    catch (Exception ex) when (ex is FormatException or InvalidOperationException) { Log.Warn("Sesión del móvil descartada: " + ex.Message); }
-                }
+                var items = ReadEach(m["items"] ?? throw new FormatException("sin sesiones"), ReadSession);
                 var added = _history.ImportRemote(items);
                 if (added > 0) { Log.Info($"{added} sesión(es) recibidas del móvil"); Changed?.Invoke(); }
                 return new JsonObject { ["ok"] = true, ["received"] = items.Count };
+            case "sync": // Historial y fichas en los dos sentidos: aplica lo del móvil y devuelve lo que le falta.
+                var gone = ReadEach(m["deleted"], i => (string?)i["uid"] is { Length: >= 8 and <= 64 } u ? u : throw new FormatException("borrado sin identificador"));
+                var merge = _history.Merge(gone, ReadEach(m["sessions"], ReadSession), ReadEach(m["cards"], ReadCard));
+                if (merge > 0) { Log.Info($"{merge} cambio(s) del historial recibidos del móvil"); Changed?.Invoke(); }
+                var store = _store ??= _history.StoreId;
+                var news = _history.ChangesSince((string?)m["store"] == store ? (long?)m["since"] ?? 0 : 0);
+                var time = _time.GetUtcNow().ToUnixTimeMilliseconds();
+                var (played, dropped, cards) = (new JsonArray(), new JsonArray(), new JsonArray());
+                foreach (var s in news.Sessions) played.Add(SessionJson(s));
+                foreach (var u in news.Deleted) dropped.Add(u);
+                foreach (var x in news.Cards) cards.Add(new JsonObject { ["id"] = x.GameId, ["title"] = x.Title, ["platform"] = (int)x.Platform, ["cover"] = x.CoverUrl, ["status"] = (int)x.State, ["rating"] = x.Rating, ["note"] = x.Note, ["ago"] = Math.Max(0, time - x.At) });
+                return new JsonObject { ["ok"] = true, ["store"] = store, ["rev"] = news.Revision, ["more"] = news.More, ["sessions"] = played, ["deleted"] = dropped, ["cards"] = cards };
             case "favorites":
                 var marks = (m["items"] as JsonArray ?? throw new FormatException("sin favoritos")).Take(5000)
                     .Select(i => new FavoriteMark((string?)i?["id"] ?? throw new FormatException("favorito sin juego"), (bool?)i!["fav"] ?? true, (long?)i["ago"] ?? 0)).ToList();
@@ -312,6 +319,26 @@ public sealed class RemoteServer : IAsyncDisposable
             default: return new JsonObject { ["error"] = "Operación desconocida." };
         }
         return new JsonObject { ["ok"] = true, ["state"] = State() };
+    }
+
+    /// <summary>Lo dañado se descarta solo: si se rechazara el lote, el móvil lo repetiría siempre y no llegaría nada más.</summary>
+    private static List<T> ReadEach<T>(JsonNode? list, Func<JsonObject, T> read)
+    {
+        var good = new List<T>();
+        foreach (var i in list as JsonArray ?? [])
+        {
+            try { good.Add(read(i as JsonObject ?? throw new FormatException("vacío"))); }
+            catch (Exception ex) when (ex is FormatException or InvalidOperationException or OverflowException) { Log.Warn("Dato del móvil descartado: " + ex.Message); }
+        }
+        return good;
+    }
+
+    private GameCard ReadCard(JsonObject o)
+    {
+        var game = ReadGame(o);
+        var note = ((string?)o["note"] ?? "").Trim();
+        return new(game.Id, game.Title, game.Platform, game.CoverUrl, (int?)o["status"] is { } s and >= 0 and <= 4 ? (CardState)s : throw new FormatException("ficha sin estado"),
+            Math.Clamp((int?)o["rating"] ?? 0, 0, 5), note[..Math.Min(note.Length, GameCard.MaxNote)], Math.Max(1, _time.GetUtcNow().ToUnixTimeMilliseconds() - Math.Max(0, (long?)o["ago"] ?? 0)));
     }
 
     /// <summary>Usa la ficha del PC si el juego existe (con tus ediciones); si no, la enviada, ya validada.</summary>
@@ -325,19 +352,20 @@ public sealed class RemoteServer : IAsyncDisposable
         return new Game { Id = id, Title = title, Platform = (int?)g["platform"] == 1 ? GamePlatform.Switch : GamePlatform.Switch2, CoverUrl = CoverCache.ValidateUrl(cover).Ok ? cover : null, IsCustom = true };
     }
 
+    /// <summary>La hora de uno de los dos equipos puede estar mal: una fecha futura no es motivo para perder la partida.</summary>
     private RemoteSession ReadSession(JsonObject s)
     {
         var game = ReadGame(s);
         var uid = (string?)s["uid"];
         var (start, end, seconds) = ((long?)s["start"] ?? 0, (long?)s["end"] ?? 0, (long?)s["seconds"] ?? -1);
-        if (uid is not { Length: >= 8 and <= 64 } || start < 1_500_000_000 || end < start || end > _time.GetUtcNow().ToUnixTimeSeconds() + 86400 || seconds < 0 || seconds > end - start + 5) throw new FormatException("sesión incoherente");
+        if (uid is not { Length: >= 8 and <= 64 } || start < 1_500_000_000 || end < start || end > 4_102_444_800 || seconds < 0 || seconds > end - start + 5) throw new FormatException("sesión incoherente");
         return new(uid, game, DateTimeOffset.FromUnixTimeSeconds(start), DateTimeOffset.FromUnixTimeSeconds(end), TimeSpan.FromSeconds(seconds));
     }
 
     private static JsonObject SessionJson(SessionRecord s) => new()
     {
         ["id"] = s.GameId, ["title"] = s.Title, ["platform"] = (int)s.Platform, ["cover"] = s.CoverUrl,
-        ["start"] = s.Started.ToUnixTimeSeconds(), ["seconds"] = (long)s.Duration.TotalSeconds, ["sid"] = s.Id, ["uid"] = s.Uid
+        ["start"] = s.Started.ToUnixTimeSeconds(), ["end"] = s.Ended.ToUnixTimeSeconds(), ["seconds"] = (long)s.Duration.TotalSeconds, ["sid"] = s.Id, ["uid"] = s.Uid
     };
 
     private JsonObject State()
@@ -356,10 +384,13 @@ public sealed class RemoteServer : IAsyncDisposable
             ["discord"] = _discord.State.ToString(),
             ["published"] = _discord.Published is not null,
             ["favRev"] = _library.FavoritesRevision,
+            ["history"] = new JsonObject { ["store"] = _store ??= _history.StoreId, ["rev"] = _history.Revision },
             ["mode"] = _capture.Mode.ToString(),
             ["signal"] = _capture.State.ToString()
         };
     }
+
+    private readonly SemaphoreSlim _pushing = new(1, 1);
 
     private void QueuePush()
     {
@@ -367,19 +398,30 @@ public sealed class RemoteServer : IAsyncDisposable
         _ = Task.Run(async () =>
         {
             await Task.Delay(60);
-            Volatile.Write(ref _pushPending, 0);
-            var state = State();
-            // El tiempo cambia siempre; sin él, se sabe si hay algo nuevo que contar.
-            var key = state.DeepClone().AsObject();
-            key.Remove("elapsedMs");
-            var text = key.ToJsonString();
-            foreach (var c in _clients.Keys.Where(c => c.DeviceId is not null && c.LastPushed != text))
+            await _pushing.WaitAsync(); // De uno en uno: un móvil lento no debe hacer que otro reciba después un estado anterior.
+            try
             {
-                c.LastPushed = text;
-                try { await c.SendAsync(new JsonObject { ["state"] = state.DeepClone() }); }
-                catch (Exception) { c.Dispose(); }
+                Volatile.Write(ref _pushPending, 0);
+                if (_clients.IsEmpty) return; // Se cerró mientras esperaba.
+                await PushAsync();
             }
+            finally { _pushing.Release(); }
         });
+    }
+
+    private async Task PushAsync()
+    {
+        var state = State();
+        // El tiempo cambia siempre; sin él, se sabe si hay algo nuevo que contar.
+        var key = state.DeepClone().AsObject();
+        key.Remove("elapsedMs");
+        var text = key.ToJsonString();
+        foreach (var c in _clients.Keys.Where(c => c.DeviceId is not null && c.LastPushed != text))
+        {
+            c.LastPushed = text;
+            try { await c.SendAsync(new JsonObject { ["state"] = state.DeepClone() }); }
+            catch (Exception) { c.Dispose(); }
+        }
     }
 
     /// <summary>Responde solo a quien ya conoce el identificador de este PC; no se anuncia en la red.</summary>
@@ -405,10 +447,12 @@ public sealed class RemoteServer : IAsyncDisposable
         _discord.Changed -= QueuePush;
         _capture.Changed -= QueuePush;
         _library.FavoritesChanged -= QueuePush;
+        _history.Changed -= QueuePush;
         _settings.Changed -= OnSettings;
         await _change.WaitAsync();
         try { if (IsRunning) await StopAsync(); }
         finally { _change.Release(); }
+        if (await _pushing.WaitAsync(2000)) _pushing.Release(); // El último aviso aún puede estar leyendo el historial.
         _identity?.Dispose();
     }
 

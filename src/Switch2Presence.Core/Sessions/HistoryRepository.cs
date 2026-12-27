@@ -6,13 +6,13 @@ namespace Switch2Presence.Core.Sessions;
 public sealed record SessionRecord(long Id, string GameId, string Title, GamePlatform Platform, string? CoverUrl, DateTimeOffset Started, DateTimeOffset Ended, TimeSpan Duration, string? Uid = null);
 /// <summary>Sesión registrada por el móvil mientras el PC estaba apagado.</summary>
 public sealed record RemoteSession(string Uid, Game Game, DateTimeOffset Started, DateTimeOffset Ended, TimeSpan Duration);
-public sealed record GameTotal(string GameId, string Title, string? CoverUrl, int Sessions, TimeSpan Total, DateTimeOffset LastPlayed);
+public sealed record GameTotal(string GameId, string Title, string? CoverUrl, int Sessions, TimeSpan Total, DateTimeOffset LastPlayed, GamePlatform Platform = GamePlatform.Switch2);
 public sealed record HistorySummary(int Sessions, int Games, TimeSpan Total, TimeSpan LastSevenDays, TimeSpan Longest);
 
 /// <summary>Historial de sesiones. Guarda copia de nombre y portada para que no dependa de la biblioteca.</summary>
-public sealed class HistoryRepository(Database db)
+public sealed partial class HistoryRepository(Database db)
 {
-    /// <summary>Se borraron sesiones o llegaron del móvil.</summary>
+    /// <summary>Se borraron sesiones, llegaron del móvil o cambió una ficha.</summary>
     public event Action? Changed;
 
     public void NotifyChanged() => Changed?.Invoke();
@@ -43,16 +43,14 @@ public sealed class HistoryRepository(Database db)
     public IReadOnlyList<SessionRecord> Sessions(string? search = null, int limit = 500)
     {
         using var c = db.Open();
-        using var cmd = Database.Command(c, "SELECT id,game_id,title,platform,cover,started_utc,ended_utc,seconds,uid FROM sessions WHERE closed=1 ORDER BY started_utc DESC, id DESC");
+        using var cmd = Database.Command(c, SessionColumns + " WHERE closed=1 ORDER BY started_utc DESC, id DESC");
         using var r = cmd.ExecuteReader();
         var words = TextKey.Normalize(search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var list = new List<SessionRecord>();
         while (r.Read() && list.Count < limit)
         {
-            var title = r.GetString(2);
-            if (words.Length > 0 && TextKey.Normalize(title) is var key && !words.All(key.Contains)) continue;
-            list.Add(new(r.GetInt64(0), r.GetString(1), title, (GamePlatform)r.GetInt32(3), r.IsDBNull(4) ? null : r.GetString(4),
-                DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(5)), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(6)), TimeSpan.FromSeconds(r.GetInt64(7)), r.IsDBNull(8) ? null : r.GetString(8)));
+            if (words.Length > 0 && TextKey.Normalize(r.GetString(2)) is var key && !words.All(key.Contains)) continue;
+            list.Add(ReadSession(r));
         }
         return list;
     }
@@ -61,11 +59,11 @@ public sealed class HistoryRepository(Database db)
     {
         using var c = db.Open();
         // Con MAX(), SQLite toma title y cover de la fila de la sesión más reciente.
-        using var cmd = Database.Command(c, "SELECT game_id,title,cover,COUNT(*),SUM(seconds) s,MAX(started_utc) FROM sessions WHERE closed=1 GROUP BY game_id ORDER BY s DESC LIMIT $l", ("$l", limit));
+        using var cmd = Database.Command(c, "SELECT game_id,title,cover,COUNT(*),SUM(seconds) s,MAX(started_utc),platform FROM sessions WHERE closed=1 GROUP BY game_id ORDER BY s DESC LIMIT $l", ("$l", limit));
         using var r = cmd.ExecuteReader();
         var list = new List<GameTotal>();
         while (r.Read())
-            list.Add(new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetInt32(3), TimeSpan.FromSeconds(r.GetInt64(4)), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(5))));
+            list.Add(new(r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2), r.GetInt32(3), TimeSpan.FromSeconds(r.GetInt64(4)), DateTimeOffset.FromUnixTimeSeconds(r.GetInt64(5)), (GamePlatform)r.GetInt32(6)));
         return list;
     }
 
@@ -112,23 +110,7 @@ public sealed class HistoryRepository(Database db)
     }
 
     /// <summary>Añade las sesiones del móvil. Las ya recibidas se ignoran.</summary>
-    public int ImportRemote(IReadOnlyCollection<RemoteSession> items)
-    {
-        using var c = db.Open();
-        using var tx = c.BeginTransaction();
-        var added = 0;
-        foreach (var s in items)
-        {
-            using var cmd = Database.Command(c, "INSERT OR IGNORE INTO sessions(uid,game_id,title,platform,cover,started_utc,ended_utc,seconds,closed) VALUES($u,$g,$t,$p,$c,$s,$e,$n,1)",
-                ("$u", s.Uid), ("$g", s.Game.Id), ("$t", s.Game.Title), ("$p", (int)s.Game.Platform), ("$c", s.Game.CoverUrl),
-                ("$s", s.Started.ToUnixTimeSeconds()), ("$e", s.Ended.ToUnixTimeSeconds()), ("$n", (long)s.Duration.TotalSeconds));
-            cmd.Transaction = tx;
-            added += cmd.ExecuteNonQuery();
-        }
-        tx.Commit();
-        if (added > 0) Changed?.Invoke();
-        return added;
-    }
+    public int ImportRemote(IReadOnlyCollection<RemoteSession> items) => Merge([], items, []);
 
     public void Delete(long id)
     {

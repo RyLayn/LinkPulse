@@ -10,10 +10,11 @@
       <Grid x:Name="Bar" Margin="0,20,0,10">
         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <StackPanel Orientation="Horizontal">
+        <WrapPanel>
           <RadioButton x:Name="TabSessions" Style="{StaticResource Chip}" Content="Sesiones" GroupName="hist" IsChecked="True" Checked="OnTab"/>
           <RadioButton x:Name="TabGames" Style="{StaticResource Chip}" Content="Tiempo por juego" GroupName="hist" Checked="OnTab"/>
-        </StackPanel>
+          <ComboBox x:Name="StateBox" MinWidth="130" Margin="0,0,8,8" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnState" AutomationProperties.Name="Mostrar"/>
+        </WrapPanel>
         <Grid x:Name="SearchPanel" Grid.Column="1" Width="240">
           <TextBox x:Name="Search" TextChanged="OnSearch" AutomationProperties.Name="Buscar en el historial"/>
           <TextBlock x:Name="SearchHint" Text="Buscar por juego" Margin="13,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" IsHitTestVisible="False"/>
@@ -25,19 +26,23 @@
         <ItemsControl.Template><ControlTemplate TargetType="ItemsControl"><ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False"><ItemsPresenter Margin="0,0,14,20"/></ScrollViewer></ControlTemplate></ItemsControl.Template>
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
         <ItemsControl.ItemTemplate><DataTemplate>
-          <Grid Margin="0,0,0,10" Background="Transparent">
-            <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <c:CoverImage Width="52" Height="52" HorizontalAlignment="Left" Url="{Binding CoverUrl}" DecodeWidth="110"/>
+          <Grid Margin="-8,0,0,0" Background="Transparent">
+            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button Style="{StaticResource Card}" app:Motion.Lift="1.004" Click="OpenCard" ToolTip="{app:Tr 'Abrir la ficha del juego'}" AutomationProperties.Name="{Binding Spoken}"><Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <c:CoverImage Width="52" Height="52" HorizontalAlignment="Left" Url="{Binding CoverUrl}" AltUrl="{Binding AltUrl}" Title="{Binding Title}" DecodeWidth="110"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="{Binding Title}" Style="{StaticResource Body}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
               <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}"/>
+              <TextBlock Text="{Binding Badge}" Style="{StaticResource Note}" Foreground="{DynamicResource AccentText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{Binding BadgeVisibility}"/>
               <Grid Height="4" Margin="0,6,0,0" Visibility="{Binding BarVisibility}">
                 <Border CornerRadius="2" Background="{DynamicResource Raised}"/>
                 <Border CornerRadius="2" Background="{DynamicResource Accent}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="{Binding Share, Mode=OneWay}"/></Border.RenderTransform></Border>
               </Grid>
             </StackPanel>
             <TextBlock Grid.Column="2" MinWidth="92" TextAlignment="Right" Text="{Binding Duration}" Style="{StaticResource Body}" FontSize="16" VerticalAlignment="Center" Margin="18,0,6,0" Typography.NumeralAlignment="Tabular"/>
-            <Button Grid.Column="3" Style="{StaticResource BtnGhost}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Padding="9" VerticalAlignment="Center"
+            </Grid></Button>
+            <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Padding="9" VerticalAlignment="Center"
                     Click="Delete" ToolTip="{app:Tr 'Eliminar esta sesión'}" AutomationProperties.Name="{app:Tr 'Eliminar esta sesión'}" Visibility="{Binding DeleteVisibility}"/>
           </Grid>
         </DataTemplate></ItemsControl.ItemTemplate>

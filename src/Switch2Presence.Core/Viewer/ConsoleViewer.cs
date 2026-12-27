@@ -111,11 +111,12 @@ public sealed class ConsoleViewer : IAsyncDisposable
     public async Task RestartAsync()
     {
         await _gate.WaitAsync();
-        try { if (_wanted) { await StopAsync(); _limit = double.MaxValue; Forgive(); await StartAsync(); } } // Pudo ser algo pasajero: se vuelve a probar el máximo.
+        try { if (_wanted) { await StopAsync(keepHold: true); _monitor.ViewingAgain(); _limit = double.MaxValue; Forgive(); await StartAsync(); } } // Pudo ser algo pasajero: se vuelve a probar el máximo.
         finally { _gate.Release(); }
     }
 
-    private void Forgive() { if (_guess) (_software, _guess) = (false, false); _retried = false; }
+    /// <summary>Lo pide el usuario: lo que falló pudo ser pasajero, también la tarjeta gráfica.</summary>
+    private void Forgive() => (_software, _guess, _retried) = (false, false, false);
 
     /// <summary>Se eligió otra entrada o salida de sonido.</summary>
     public async Task RestartAudioAsync()
@@ -198,6 +199,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
             if (Device is not null && Device.Path != before) (_software, _guess, _retried, _stallTried, _limit) = (false, false, false, false, double.MaxValue);
             if (Device is null)
             {
+                Free();
                 _reopenAt = Environment.TickCount64 + 3000;
                 Set(ViewerState.Failed, devices.Count == 0 ? Tr("No se encuentra ninguna capturadora. Conéctala por USB y se abrirá sola.")
                     : Tr("No se reconoce cuál es tu capturadora. Conéctala por USB o, si ya lo está, elígela arriba, en «Dispositivo»."));
@@ -205,8 +207,11 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 return;
             }
             // La vigilancia deja de abrir la capturadora mientras se está viendo.
-            _hold = await _monitor.HoldAsync(() => Receiving);
-            PowerUse.KeepFast(true);
+            if (_hold is null)
+            {
+                _hold = await _monitor.HoldAsync(() => Receiving);
+                PowerUse.KeepFast(true);
+            }
             var device = Device;
             await Task.Run(() =>
             {
@@ -311,7 +316,8 @@ public sealed class ConsoleViewer : IAsyncDisposable
             {
                 Log.Info("Ya llega imagen; se vuelve a probar la tarjeta gráfica.");
                 (_software, _guess, _retried) = (false, false, true);
-                await StopAsync();
+                await StopAsync(keepHold: true);
+                _monitor.ViewingAgain();
                 await StartAsync(quiet: true);
                 return;
             }
@@ -321,7 +327,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
             {
                 Log.Warn($"Sin imagen con la tarjeta gráfica (0x{stream.Failure:X8}); se prueba con el procesador.");
                 (_software, _guess) = (true, stream.Failure == 0 && !_retried);
-                await StopAsync();
+                await StopAsync(keepHold: true);
                 await StartAsync();
                 return;
             }
@@ -329,7 +335,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
             {
                 // Al desenchufarla o volver de una suspensión, algunas dejan de enviar imagen sin avisar. Se reabre una sola vez.
                 _stallTried = true;
-                await StopAsync();
+                await StopAsync(keepHold: true);
                 await StartAsync();
                 return;
             }
@@ -349,7 +355,8 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 // Más vale un poco menos de calidad que una imagen a tirones o con retraso.
                 _limit = ViewerFormats.Load(heavy) * 0.99;
                 Log.Warn($"Este equipo no da abasto con {heavy}; se baja la calidad.");
-                await StopAsync();
+                await StopAsync(keepHold: true);
+                _monitor.ViewingAgain();
                 await StartAsync(quiet: true);
                 return;
             }
@@ -382,12 +389,13 @@ public sealed class ConsoleViewer : IAsyncDisposable
         {
             (AudioProblem, _audioLogged) = (null, 0);
             var wanted = _settings.Current.ViewerOutput;
-            var target = await Task.Run(() => wanted.Length > 0 && AudioDevices.Outputs().Any(o => o.Id == wanted) ? wanted : AudioDevices.DefaultOutput());
+            var target = await Task.Run(() => wanted.Length > 0 && AudioDevices.IsActive(wanted) ? wanted : AudioDevices.DefaultOutput());
             if (target is not null && target != current) await Task.Run(StartAudio);
         }
     }
 
-    private async Task StopAsync()
+    /// <param name="keepHold">Se va a abrir otra vez enseguida: si se soltara la reserva, la vigilancia podría adelantarse y abrir la capturadora.</param>
+    private async Task StopAsync(bool keepHold = false)
     {
         _timer.Change(Timeout.Infinite, Timeout.Infinite);
         var (audio, video, stream) = (_audio, _video, _stream);
@@ -395,6 +403,11 @@ public sealed class ConsoleViewer : IAsyncDisposable
         (_audio, _video, _stream, _fps, AudioProblem, _clips) = (null, null, null, 0, null, null);
         if (State == ViewerState.Open) State = ViewerState.Closed;
         await Task.Run(() => { audio?.Dispose(); video?.Dispose(); stream?.Dispose(); clips?.Dispose(); });
+        if (!keepHold) Free();
+    }
+
+    private void Free()
+    {
         if (_hold is not null) PowerUse.KeepFast(false);
         _hold?.Dispose();
         _hold = null;

@@ -75,8 +75,8 @@ private enum class Tab(private val es: String, val icon: Int) {
 private fun TabLabel(t: Tab) = Text(t.label, fontSize = (12 * minOf(1f, 1.15f / LocalDensity.current.fontScale)).sp, maxLines = 1, softWrap = false)
 
 private enum class Section(private val es: String, private val noteEs: String, val icon: Int) {
-    LOOK("Apariencia", "Tema, colores, fondo y animaciones", R.drawable.ic_palette), PLAY("Partidas", "Límite de horas y botón rápido", R.drawable.ic_history), PC("Tu PC", "Usa el móvil como mando a distancia", R.drawable.ic_computer),
-    DISCORD("Discord", "Quién lo muestra y qué se ve", R.drawable.ic_chat), CATALOG("Juegos", "Catálogo y novedades", R.drawable.ic_games), ABOUT("Acerca de", "Versión y autor", R.drawable.ic_info);
+    LOOK("Apariencia", "Tema, colores, fondo y animaciones", R.drawable.ic_palette), PLAY("Partidas", "Límite de horas, botón rápido y widget", R.drawable.ic_history), PC("Tu PC", "Usa el móvil como mando a distancia", R.drawable.ic_computer),
+    DISCORD("Discord", "Quién lo muestra y qué se ve", R.drawable.ic_chat), CATALOG("Juegos", "Catálogo, novedades y portadas", R.drawable.ic_games), ABOUT("Acerca de", "Versión y autor", R.drawable.ic_info);
     val label get() = tr(es)
     val note get() = tr(noteEs)
 }
@@ -93,6 +93,8 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
     val saved = rememberSaveableStateHolder()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
     var section by rememberSaveable { mutableStateOf<Section?>(null) }
+    /** Juego cuya ficha se abrió desde Inicio o Historial. */
+    var opened by remember { mutableStateOf<Game?>(null) }
     val snack = remember { SnackbarHostState() }
     val message by hub.message.collectAsStateWithLifecycle()
     val pairing by hub.pairing.collectAsStateWithLifecycle()
@@ -127,9 +129,9 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
                     saved.SaveableStateProvider(t.name) {
                         Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
                             when (t) {
-                                Tab.HOME -> Home(hub, room, play, { tab = Tab.GAMES }, { section = Section.PC; tab = Tab.SETTINGS }, askNotifications)
+                                Tab.HOME -> Home(hub, room, play, { game -> opened = game }, { tab = Tab.GAMES }, { section = Section.PC; tab = Tab.SETTINGS }, askNotifications)
                                 Tab.GAMES -> Games(hub, room, play)
-                                Tab.HISTORY -> History(hub, play)
+                                Tab.HISTORY -> History(hub, play) { opened = it }
                                 Tab.SETTINGS -> Settings(hub, room, section) { section = it }
                             }
                         }
@@ -138,6 +140,7 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
             }
         }
     }
+    opened?.let { g -> val liked by hub.favorites.collectAsStateWithLifecycle(); GameSheet(hub, g, g.id in liked, play) { opened = null } }
     pairing?.let { PairDialog(it, hub::pair) { hub.pairing.value = null } }
 }
 
@@ -174,7 +177,7 @@ internal fun Title(text: String) = Text(text, fontSize = 24.sp, fontWeight = Fon
 internal fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) = Text(text, modifier, color = color, fontSize = 14.sp, lineHeight = 20.sp)
 
 @Composable
-private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit, settings: () -> Unit, askNotifications: () -> Unit) {
+private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, see: (Game) -> Unit, choose: () -> Unit, settings: () -> Unit, askNotifications: () -> Unit) {
     val now by hub.shown.collectAsStateWithLifecycle()
     val games by hub.games.collectAsStateWithLifecycle()
     val recent by hub.recent.collectAsStateWithLifecycle()
@@ -185,7 +188,7 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
     val direct by DiscordDirect.state.collectAsStateWithLifecycle()
     val pcDiscord by hub.pc.discord.collectAsStateWithLifecycle()
     val card = @Composable {
-        if (!room.low) Title("LinkPulse")
+        if (!room.low) Column(Modifier.enter(0)) { Note(greeting()); Title("LinkPulse") }
         PcLine(connection, pcName, settings)
         UpdateCard(hub)
         // Solo cuando hace falta: sin cuenta y sin la app de Discord, este móvil no puede mostrar nada.
@@ -198,7 +201,7 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
         AnimatedContent(now, transitionSpec = {
             if (motion) (fadeIn(tween(260, 60)) + scaleIn(tween(320, 60), 0.94f)) togetherWith fadeOut(tween(120)) else still
         }, contentKey = { p -> p?.takeIf { it.status != Status.STOPPED }?.game?.id }, label = "partida") { p -> if (p == null || p.status == Status.STOPPED) {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            ArtCard(Modifier.enter(1)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp)) {
                     Text(tr("¿A qué juegas?"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Note(tr("Elige un juego y aparecerá en tu Discord."))
@@ -206,13 +209,25 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
                     if (p != null) LineButton({ play(p.game) }, Modifier.fillMaxWidth(), enabled = !busy) { Text(tr("Seguir con {0}", p.game.title), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
-        } else Now(hub, room, p, busy, connection, direct, pcDiscord, pcName, askNotifications) }
+        } else Now(hub, room, p, busy, connection, direct, pcDiscord, pcName, see, askNotifications) }
         if (invite && playing) AccountPanel(hub)
     }
     val shelves = @Composable {
         val size = if (room.width >= 840.dp && !room.low) 144.dp else 112.dp
-        Strip(tr("Recientes"), remember(games, recent) { pick(games.orEmpty(), recent) }, size, play)
-        Strip(tr("Favoritos"), remember(games, favorites) { if (favorites.isEmpty()) emptyList() else games.orEmpty().filter { it.id in favorites } }, size, play)
+        val record by hub.record.collectAsStateWithLifecycle()
+        record?.let { r -> if (r.count > 0) WeekCard(r, Modifier.enter(2)) }
+        Strip(tr("Recientes"), remember(games, recent, record) { pick(games.orEmpty(), recents(recent, record?.sessions.orEmpty())) }, size, play, Modifier.enter(3), action = tr("Jugar"))
+        Strip(tr("Favoritos"), remember(games, favorites) { if (favorites.isEmpty()) emptyList() else games.orEmpty().filter { it.id in favorites } }, size, play, Modifier.enter(4), action = tr("Jugar"))
+        val cards by hub.cards.collectAsStateWithLifecycle()
+        val today = LocalDate.now()
+        // Recorrer 20.000 juegos no debe retrasar el dibujo de la pantalla.
+        val news by produceState(emptyList<Game>() to emptyList<Game>(), games, today) {
+            val all = games ?: return@produceState
+            value = withContext(Dispatchers.Default) { all.filter { it.platform == 2 && it.cover != null }.let { new -> released(new, today).take(16) to upcoming(new, today).take(16) } }
+        }
+        Strip(tr("Pendientes de jugar"), remember(games, cards) { pick(games.orEmpty(), cards.values.filter { it.state == CardState.PENDING }.sortedByDescending { it.at }.map { it.game.id }) }, size, see, Modifier.enter(5))
+        Strip(tr("Recién salidos en Switch 2"), news.first, size, see, Modifier.enter(5))
+        Strip(tr("Próximamente en Switch 2"), news.second, size, see, Modifier.enter(6), dates = true)
         Author()
     }
     val page = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp)
@@ -259,7 +274,8 @@ private fun PcLine(c: PcConnection, name: String?, settings: () -> Unit) {
 }
 
 @Composable
-private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection, direct: DiscordDirect.State, pcDiscord: String, pcName: String?, askNotifications: () -> Unit) {
+private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection, direct: DiscordDirect.State, pcDiscord: String, pcName: String?, see: (Game) -> Unit, askNotifications: () -> Unit) {
+    val cards by hub.cards.collectAsStateWithLifecycle()
     val (text, good) = when {
         p.status == Status.PAUSED -> tr("En pausa. No se muestra en Discord") to false
         p.source == Source.PHONE -> phoneStatus(direct) to (direct == DiscordDirect.State.PUBLISHED)
@@ -279,6 +295,7 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
             Text(text, color = tint, fontSize = 14.sp)
         }
     }
+    val card = @Composable { TextButton({ see(p.game) }) { Text(cards[p.game.id]?.line?.ifEmpty { null } ?: tr("Ficha del juego")) } }
     val actions = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             FilledTonalButton({ if (p.status == Status.PLAYING) hub.pause() else hub.resume() }, Modifier.weight(1f), enabled = !busy) { Text(if (p.status == Status.PLAYING) tr("Pausar") else tr("Reanudar"), maxLines = 1) }
@@ -288,20 +305,44 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
         if (p.source == Source.PHONE && c == PcConnection.CONNECTED) TextButton({ hub.move() }, enabled = !busy) { Text(tr("Mostrar desde el PC")) }
         if (p.source == Source.PC && DiscordDirect.included) TextButton({ askNotifications(); hub.move() }, enabled = !busy) { Text(tr("Mostrar desde este móvil")) }
     }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+    ArtCard(Modifier.enter(1)) {
         if (room.low) Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Cover(p.game, Modifier.size(112.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { name(TextAlign.Start); Elapsed(p); state() }
             }
+            card()
             p.detail?.let { DetailButton(it, busy, hub::setDetail) }
             actions()
         } else Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
             Cover(p.game, Modifier.size((room.height * 0.27f).coerceIn(130.dp, 300.dp)))
-            name(TextAlign.Center); Elapsed(p); state()
+            name(TextAlign.Center); Elapsed(p); state(); card()
             p.detail?.let { DetailButton(it, busy, hub::setDetail) }
             actions()
         }
+    }
+}
+
+private fun greeting() = when (java.time.LocalTime.now().hour) { in 6..12 -> tr("Buenos días"); in 13..19 -> tr("Buenas tardes"); else -> tr("Buenas noches") }
+
+/** Tarjeta teñida con la portada desenfocada: ya está calculada, así que solo se amplía. */
+@Composable
+private fun ArtCard(modifier: Modifier, content: @Composable () -> Unit) {
+    val art = LocalArt.current; val motion = LocalSkin.current.motion; val light = LocalSkin.current.palette.light
+    Surface(modifier, RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainer) {
+        Box {
+            Crossfade(art, Modifier.matchParentSize(), if (motion) tween(500) else snap(), label = "portada") { if (it != null) androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = if (light) 0.16f else 0.24f) }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun WeekCard(r: HistoryData, modifier: Modifier) = Surface(modifier, RoundedCornerShape(20.dp), MaterialTheme.colorScheme.surfaceContainer) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(14.dp)) {
+        Text(tr("Tu semana"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Row { Figure(tr("Últimos 7 días"), duration(r.days.sum())); if (r.streak > 0) Figure(tr("Racha"), if (r.streak == 1) tr("1 día") else tr("{0} días", r.streak)) else Figure(tr("Tiempo total"), duration(r.total)) }
+        Week(r.days, Modifier.fillMaxWidth())
     }
 }
 
@@ -360,15 +401,16 @@ private fun Author() {
 }
 
 @Composable
-private fun Strip(title: String, games: List<Game>, size: Dp, play: (Game) -> Unit) {
+private fun Strip(title: String, games: List<Game>, size: Dp, play: (Game) -> Unit, modifier: Modifier = Modifier, dates: Boolean = false, action: String = tr("Ver la ficha")) {
     if (games.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier, Arrangement.spacedBy(10.dp)) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(games, key = { it.id }) { g ->
-                Column(Modifier.animateItem().width(size).press(tr("Jugar")) { play(g) }, Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.animateItem().width(size).press(action) { play(g) }, Arrangement.spacedBy(6.dp)) {
                     Cover(g, Modifier.size(size))
                     Text(g.title, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (dates) g.released?.let { Text(day(it), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 16.sp) }
                 }
             }
         }
@@ -430,7 +472,7 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GameSheet(hub: Hub, g: Game, favorite: Boolean, play: (Game) -> Unit, close: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+internal fun GameSheet(hub: Hub, g: Game, favorite: Boolean, play: (Game) -> Unit, close: () -> Unit) = ModalBottomSheet(close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Cover(g, Modifier.size(120.dp))
@@ -442,6 +484,7 @@ private fun GameSheet(hub: Hub, g: Game, favorite: Boolean, play: (Game) -> Unit
         val record by hub.record.collectAsStateWithLifecycle()
         record?.top?.firstOrNull { it.game.id == g.id }?.let { Note(tr("Has jugado {0} en {1}.", duration(it.seconds), if (it.sessions == 1) tr("1 partida") else tr("{0} partidas", count(it.sessions)))) }
         MainButton({ close(); play(g) }, Modifier.fillMaxWidth()) { Text(tr("Jugar")) }
+        CardEditor(hub, g)
         LineButton({ hub.toggleFavorite(g) }, Modifier.fillMaxWidth()) {
             Icon(painterResource(R.drawable.ic_star), null, Modifier.size(18.dp), tint = if (favorite) LocalSkin.current.warn else MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
@@ -560,6 +603,12 @@ private fun PlayPanels(hub: Hub) = Column(verticalArrangement = Arrangement.spac
         Note(tr("Detén la partida o vuelve al último juego desde el panel que se desliza desde arriba, sin abrir la app.") + if (offer) "" else tr(" Para añadirlo, edita ese panel y arrastra LinkPulse."))
         if (offer) LineButton({ PlayTile.offer(context) }, Modifier.fillMaxWidth()) { Text(tr("Añadir el botón")) }
     }
+    if (DiscordDirect.included) Panel(tr("Widget en la pantalla de inicio")) {
+        val context = LocalContext.current
+        val offer = remember { PlayWidget.canOffer(context) }
+        Note(tr("Opcional: tu partida, su tiempo y los botones para pausar, detener o repetir, sin abrir la app.") + if (offer) "" else tr(" Para ponerlo, mantén pulsada la pantalla de inicio, entra en Widgets y busca LinkPulse."))
+        if (offer) LineButton({ PlayWidget.offer(context) }, Modifier.fillMaxWidth()) { Text(tr("Añadir el widget")) }
+    }
 }
 
 @Composable
@@ -642,13 +691,19 @@ private fun DiscordPanels(hub: Hub) {
 }
 
 @Composable
-private fun CatalogPanel(hub: Hub) {
+private fun CatalogPanel(hub: Hub) = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     Panel(tr("Catálogo")) {
         val games by hub.games.collectAsStateWithLifecycle()
         val note by hub.catalogNote.collectAsStateWithLifecycle()
         Note(tr("{0} juegos. La app busca sola los nuevos en la web de Nintendo, dos veces al día.", count(games?.size ?: 0)))
         note?.let { Note(it, MaterialTheme.colorScheme.onSurface) }
         LineButton({ hub.checkCatalog(force = true) }, Modifier.fillMaxWidth()) { Text(tr("Buscar juegos nuevos ahora")) }
+    }
+    Panel(tr("Portadas guardadas")) {
+        var size by remember { mutableStateOf<Long?>(null) }
+        LaunchedEffect(Unit) { size = withContext(Dispatchers.IO) { hub.coversSize() } }
+        Note(tr("Las que ves se guardan en este móvil para que carguen antes y se vean sin Internet. Ocupan {0} MB de 400 como máximo.", (size ?: 0) / 1048576))
+        LineButton({ hub.scope.launch { withContext(Dispatchers.IO) { hub.clearCovers() }; size = 0 } }, Modifier.fillMaxWidth(), enabled = (size ?: 0) > 0) { Text(tr("Borrar las portadas guardadas")) }
     }
 }
 
@@ -698,7 +753,8 @@ private fun LookPanel(hub: Hub) = Column(verticalArrangement = Arrangement.space
 }
 
 /** De 2027-03-05 a 05/03/2027. */
-private fun day(iso: String) = iso.split('-').reversed().joinToString("/")
+/** Con el mes en letra: 07/01 se lee distinto en cada país. */
+private fun day(iso: String) = runCatching { LocalDate.parse(iso).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", Spoken)) }.getOrDefault(iso)
 
 @Composable
 private fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) = Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {

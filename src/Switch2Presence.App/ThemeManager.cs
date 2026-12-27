@@ -78,25 +78,32 @@ public static class ThemeManager
     public static Color ToColor(Rgb c, double alpha = 1) => Color.FromArgb((byte)(alpha * 255), c.R, c.G, c.B);
     private static T Frozen<T>(T f) where T : Freezable { f.Freeze(); return f; }
 
-    /// <summary>Lee la portada solo si algún ajuste la usa y solo cuando cambia de juego.</summary>
+    /// <summary>Lee la portada solo cuando cambia de juego: Inicio la usa siempre; los colores y el fondo, según los ajustes.</summary>
     private static async Task FollowGameAsync()
     {
         try
         {
-            if (App.Host.Settings.Current is { Backdrop: not BackdropStyle.Cover, ThemeColor: not Swatch.OfGame }) return;
             var game = App.Host.Activity.Game;
             var url = App.Host.Activity.PublishedCover ?? game?.CoverUrl;
             if (url == _gameCover) return;
             _gameCover = url;
             var file = await App.Host.Covers.GetAsync(url);
             if (url != _gameCover) return;
-            var (tiny, swatch) = file is null ? (null, null) : await Task.Run(() => Read(file));
+            var (tiny, swatch) = file is null ? (null, null) : await Task.Run(() => TryRead(file));
             if (url != _gameCover) return;
+            if (file is null) _gameCover = null; // Quizá aún no hay red: se reintenta con el próximo cambio.
             (TinyCover, _ofGame) = (tiny, swatch);
-            Apply();
+            if (App.Host.Settings.Current.ThemeColor == Swatch.OfGame) Apply();
             Changed?.Invoke();
         }
         catch (Exception ex) { Log.Warn("Color del juego: " + ex.Message); }
+    }
+
+    /// <summary>Si Windows no puede leerla, mejor sin portada que con la del juego anterior.</summary>
+    private static (BitmapSource?, Swatch?) TryRead(string file)
+    {
+        try { return Read(file); }
+        catch (Exception ex) { Log.Warn("Color del juego: " + ex.Message); return (null, null); }
     }
 
     private static (BitmapSource, Swatch?) Read(string file)

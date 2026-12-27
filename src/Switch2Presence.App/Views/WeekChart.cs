@@ -9,14 +9,20 @@ namespace Switch2Presence.App.Views;
 public sealed class WeekChart : Grid
 {
     private static CultureInfo Culture => Core.Infrastructure.Lang.Culture;
-    private const double BarArea = 64;
+    private double _barArea = 64;
+    /// <summary>Altura de la barra más alta.</summary>
+    public double BarArea
+    {
+        get => _barArea;
+        set { if (value == _barArea) return; _barArea = value; if (_shown is { } days) { _shown = null; Show(days, _today, animate: !IsLoaded); } }
+    }
     private IReadOnlyList<TimeSpan>? _shown;
     private DateTime _today;
 
-    public void Show(IReadOnlyList<TimeSpan> days, DateTime today)
+    public void Show(IReadOnlyList<TimeSpan> days, DateTime today, bool animate = true)
     {
         if (_shown is not null && _today == today && _shown.SequenceEqual(days)) return;
-        var first = _shown is null;
+        var first = _shown is null && animate;
         (_shown, _today) = (days, today);
         Children.Clear();
         ColumnDefinitions.Clear();
@@ -41,6 +47,8 @@ public sealed class WeekChart : Grid
         }
         System.Windows.Automation.AutomationProperties.SetName(this, Tr("Últimos 7 días. ") + string.Join(", ", days.Select((d, i) => $"{today.AddDays(i - days.Count + 1).ToString("dddd", Culture)} {PlayClock.Words(d)}")));
     }
+
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new System.Windows.Automation.Peers.FrameworkElementAutomationPeer(this);
 
     private static TextBlock Label(string text, string brush, double size)
     {
