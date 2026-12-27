@@ -12,12 +12,14 @@
 
 - **Shows your game on Discord** through Rich Presence: title, cover art, console and elapsed time. If you like, also docked or handheld mode, number of players, a short message and your friend code.
 - **Library of more than 20,000 Switch and Switch 2 games**, with instant search and favorites. New releases show up on their own: both apps check Nintendo's website twice a day. You can add your own.
-- **History** of your sessions, with a chart of the last seven days and the total time per game, day by day. Your PC and your phone keep the same one. A session you forget to stop ends on its own.
-- **Windows and Android.** Use the phone as a remote for the PC, or on its own with the PC turned off.
-- **Game cards** with their status, your rating and your notes.
-- **Works offline.** Keep the names and covers of the whole catalog on your device if you like.
-- **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own.
-- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, with picture controls and your choice of speakers. Take photos, save the last seconds as a clip, or keep the console in a mini window on top of everything else.
+- **History, your way.** See your sessions day by day, or by game: open one to see every day you played it and for how long, plus a chart of the last seven days. You can delete a session or the whole history. A session you forget to stop ends on its own.
+- **Windows and Android, in sync.** Use the phone as a remote for the PC, or on its own with the PC turned off. When they connect, both keep the same history, favorites and game cards.
+- **Game cards** with their status (backlog, playing, finished or dropped), your rating and your private notes.
+- **A home page of your own**: your game, your week and streak, your backlog, and what is new and coming soon on Switch 2.
+- **The whole catalog offline, if you want.** Update it the quick way, or download every name and cover to keep them on your device: about 1.6 GB on Windows and 550 MB on Android. It picks up where it left off, and later updates only download what is missing.
+- **Quick access on Android**: an optional home screen widget and a Quick Settings button.
+- **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own. Animations can be turned off.
+- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, up to 4K at 60 Hz or 1440p at 120 Hz if your card and computer allow it, with picture controls and your choice of speakers. Go full screen, take photos, save the last seconds as a clip, or keep the console in a mini window on top of everything else.
 - **Optional HDMI capture card support.** It can tell docked from handheld, notice that the console was turned off and end the activity for you.
 
 ## How it works
@@ -39,13 +41,13 @@ You choose the game. LinkPulse does not connect to your console, read your Ninte
 
 The files are not commercially signed, so Windows SmartScreen and Android may show a warning when you install them. To update on Windows, press **Update** when LinkPulse tells you there is a new version: it downloads the installer from this page, checks it and installs it. On Android, or by hand, install the new version over the old one. Your data is kept.
 
-Press **Conectar con Discord** and sign in, or just open the Discord app if you'd rather not connect your account. Then pick a game and you're done.
+Press **Connect to Discord** and sign in, or just open the Discord app if you'd rather not connect your account. Then pick a game and you're done.
 
 If your game doesn't show up, turn on **Share my activity** in Discord's settings. On Android without a connected account, also stop the game in LinkPulse, force-stop Discord, open it again and pick the game once more.
 
 ## Project status
 
-The Windows and Android apps have automated tests. Publishing from Android without the PC has been verified on one physical phone (Galaxy S24+, Android 17). Discord for Android occasionally accepts the game without showing it until Discord is force-stopped; the cause is unknown. Capture card detection has been tested with simulated devices only.
+LinkPulse is under active development. Every version is listed in the [changelog](CHANGELOG.md), and both apps have automated tests. The Console page is experimental.
 
 ## Built with
 
