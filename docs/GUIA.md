@@ -42,8 +42,10 @@ Abre **Biblioteca**, escribe el nombre y haz clic en la portada. Se publica al m
 - Al cerrar la ventana, sigue en la bandeja. Para salir del todo: clic derecho en el icono > **Cerrar**. Ese menú también tiene **Jugar a**, con tus últimos juegos.
 - **Si te olvidas de detenerla**, la partida se detiene sola tras 12 horas seguidas y te avisa. Se cambia en **Configuración > Inicio y ventana** y, en el móvil, en **Ajustes > Partidas**.
 - **Atajos en el PC**: Ctrl+1 a Ctrl+5 cambian de página, en el orden del menú, y Ctrl+F busca un juego.
-- **Historial** muestra los últimos siete días y el tiempo por juego. Pulsa un juego para abrir su ficha. En el móvil, toca una partida para volver a jugar o eliminarla.
-- **Ficha del juego**: márcalo como pendiente, jugando, terminado o abandonado, ponle de una a cinco estrellas y escribe un comentario que solo ves tú. En **Tiempo por juego** puedes ver solo los de un estado.
+- **Historial** muestra los últimos siete días y tus partidas. **Sesiones** las ordena por día, con el total de cada uno. **Por juego** muestra el tiempo total de cada juego; púlsalo para ver qué días jugaste y cuánto. En el móvil, toca una partida para volver a jugar o eliminarla.
+- **Borrar historial** (en el móvil, la papelera) elimina todas las partidas terminadas, también en el otro dispositivo cuando se conecten. Conserva las fichas y la partida en marcha. No se puede deshacer.
+- **Actualizar el catálogo**: la forma **rápida** busca juegos nuevos y carga cada portada por Internet la primera vez que la ves. La **completa** guarda además las portadas de todo el catálogo, para siempre: unos 1,6 GB en el PC y 550 MB en el móvil. Puedes seguir usando la aplicación. Si se va Internet, espera y continúa sola; si la cierras, sigue al abrirla. Después solo se descargan las portadas que falten. En el móvil continúa con la pantalla apagada y no usa datos móviles sin que lo aceptes. Está en **Configuración > Biblioteca** y, en el móvil, en **Ajustes > Juegos**.
+- **Ficha del juego**: márcalo como pendiente, jugando, terminado o abandonado, ponle de una a cinco estrellas y escribe un comentario que solo ves tú. En **Historial > Por juego** puedes ver solo los de un estado.
 - **El mismo historial en el PC y el móvil**: al conectarse, cada uno copia lo que le falta del otro, también las fichas. Los tiempos se suman y se ven sin conexión. Si eliminas una partida en un lado, se elimina en el otro.
 
 ### Modo dock o portátil, jugadores y mensaje

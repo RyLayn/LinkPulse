@@ -58,6 +58,8 @@ public sealed class AppSettings
     public Picture ViewerPicture { get; set; } = new();
     public ColorRange ViewerRange { get; set; }
     public ColorMatrix ViewerMatrix { get; set; }
+    /// <summary>El historial se abre por juegos en vez de por sesiones.</summary>
+    public bool HistoryByGame { get; set; }
     /// <summary>Tener siempre a mano los últimos segundos, en memoria, para poder guardarlos. Desactivado hasta que lo pidas.</summary>
     public bool ClipsEnabled { get; set; }
     public int ClipSeconds { get; set; } = 30;
@@ -91,6 +93,8 @@ public sealed class AppSettings
     public string? DismissedVersion { get; set; }
 
     public int CoverCacheLimitMb { get; set; } = 500;
+    /// <summary>Guardar para siempre las portadas de todo el catálogo, también las de los juegos que vayan saliendo.</summary>
+    public bool KeepAllCovers { get; set; }
     public bool AutoUpdateCatalog { get; set; } = true;
     public DateTime? LastCatalogUpdateUtc { get; set; }
     /// <summary>Última descarga completa; las demás solo piden lo que cambió.</summary>

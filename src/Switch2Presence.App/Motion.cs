@@ -57,12 +57,12 @@ public static class Motion
     }
 
     /// <summary>Los elementos de una lista entran uno tras otro.</summary>
-    public static void Cascade(System.Windows.Controls.ItemsControl list, double fromY = 18, int delay = 0, int step = 28)
+    public static void Cascade(System.Windows.Controls.ItemsControl list, double fromY = 18, int delay = 0, int step = 28, int from = 0, int count = int.MaxValue)
     {
         if (!Enabled) return;
         void Start()
         {
-            for (int i = 0, n = 0; i < list.Items.Count && n < 24; i++)
+            for (int i = from, n = 0; i < list.Items.Count && i - from < count && n < 24; i++)
                 if (list.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement f) Enter(f, fromY, delay + step * n++);
         }
         // Ya a la vista: se prepara antes de pintarla, para que no asome un instante.
@@ -71,6 +71,12 @@ public static class Motion
     }
 
     public static void Fade(FrameworkElement f, double from = 0, int ms = 180) { if (Enabled) f.BeginAnimation(UIElement.OpacityProperty, From(from, 1, ms, Out)); }
+
+    /// <summary>Se apaga justo antes de quitarlo de una lista.</summary>
+    public static void Leave(FrameworkElement f) { if (Enabled) f.BeginAnimation(UIElement.OpacityProperty, From(1, 0, 160, Out)); }
+
+    /// <summary>Gira de un ángulo a otro. El final ya lo pone el enlace de datos.</summary>
+    public static void Turn(FrameworkElement f, double from, double to) { if (Enabled && f.RenderTransform is RotateTransform { IsFrozen: false } t) t.BeginAnimation(RotateTransform.AngleProperty, From(from, to, 220, Out)); }
 
     /// <summary>Salto suave para lo que acaba de cambiar.</summary>
     public static void Pop(FrameworkElement f)

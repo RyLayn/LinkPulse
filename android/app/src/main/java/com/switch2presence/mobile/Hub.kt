@@ -56,6 +56,7 @@ class Hub(private val context: Context) {
     val pc = PcLink(store, scope)
     val account = DiscordAccount(store, scope)
     val games = MutableStateFlow<List<Game>?>(null)
+    val covers = AllCovers(context, store, scope, { games.value }) { message.value = it }
     private var loading = false
     private var marks = store.marks
     val favorites = MutableStateFlow(favoriteIds())
@@ -99,11 +100,11 @@ class Hub(private val context: Context) {
     fun loadGames() {
         if (loading) return
         loading = true
-        scope.launch { games.value = withContext(Dispatchers.Default) { store.loadGames() }; checkCatalog(); keepCovers() }
+        scope.launch { games.value = withContext(Dispatchers.Default) { store.loadGames() }; checkCatalog(); resumeCovers(); keepCovers() }
     }
 
     /** Busca juegos nuevos o cambiados dos veces al día como mucho; son unas decenas de fichas. Sin Internet no molesta: ya se probará luego. */
-    fun checkCatalog(force: Boolean = false) {
+    fun checkCatalog(force: Boolean = false, all: Boolean = false, paid: Boolean = false) {
         val now = System.currentTimeMillis()
         if (checking || games.value == null || (!force && now - store.catalogChecked in 0..12 * 3_600_000L)) return
         checking = true
@@ -120,8 +121,14 @@ class Hub(private val context: Context) {
                 catalogNote.value = if (added == 1) tr("Se ha añadido 1 juego nuevo.") else if (added > 1) tr("Se han añadido {0} juegos nuevos.", added) else tr("Tu lista está al día.")
             }.onFailure { catalogNote.value = if (force) tr("No se pudo consultar la web de Nintendo. Comprueba tu conexión.") else null }
             checking = false
+            if (all) covers.start(asked = true, paid = paid) else resumeCovers()
         }
     }
+
+    /** Juegos nuevos y todas las portadas que falten. Si se corta, sigue la próxima vez que se abra la app. */
+    fun updateAll() { val paid = covers.metered; store.allCovers = true; if (checking) covers.start(asked = true, paid = paid) else checkCatalog(force = true, all = true, paid = paid) }
+
+    fun resumeCovers() { if (store.allCovers) covers.start() }
 
     /** Las partidas de aquí se ven ya; las del PC, al llegar. */
     suspend fun loadRecord() {
@@ -136,6 +143,15 @@ class Hub(private val context: Context) {
         loadRecord()
         scope.launch { syncHistory() }
     }
+
+    fun forgetAll() = act {
+        withContext(Dispatchers.IO) { store.deleteSessions() }
+        loadRecord()
+        message.value = tr("Historial borrado")
+        scope.launch { syncHistory() }
+    }
+
+    suspend fun daysOf(game: String) = withContext(Dispatchers.IO) { playDays(store.sessionsOf(game), ZoneId.systemDefault()) }
 
     /** Fichas recién cambiadas que aún se están escribiendo: al releer no deben volver atrás. */
     private val unsaved = HashMap<String, Card>()
@@ -164,7 +180,7 @@ class Hub(private val context: Context) {
         var failed = 0
         for (g in mine.distinctBy { it.id }) {
             val urls = listOfNotNull(g.cover, g.alt)
-            if (urls.isEmpty() || urls.any { u -> runCatching { disk.openSnapshot(u)?.use { true } }.getOrNull() == true }) continue
+            if (urls.isEmpty() || covers.find(g) != null || urls.any { u -> runCatching { disk.openSnapshot(u)?.use { true } }.getOrNull() == true }) continue
             val answers = urls.asSequence().map { u -> loader.executeBlocking(ImageRequest.Builder(context).data(u).size(32).memoryCachePolicy(CachePolicy.DISABLED).build()) }
             // Una portada que ya no existe no dice nada de las demás; sin Internet se deja para otro día.
             val problem = answers.onEach { ensureActive() }.takeWhile { it is ErrorResult }.map { (it as ErrorResult).throwable }.toList().takeIf { it.size == urls.size }
@@ -173,8 +189,8 @@ class Hub(private val context: Context) {
     }
 
     // Con el almacenamiento lleno o dañado fallan, y no es motivo para cerrar la app.
-    fun coversSize() = runCatching { SingletonImageLoader.get(context).diskCache?.size }.getOrNull() ?: 0
-    fun clearCovers() { runCatching { SingletonImageLoader.get(context).run { memoryCache?.clear(); diskCache?.clear() } } }
+    fun coversSize() = (runCatching { SingletonImageLoader.get(context).diskCache?.size }.getOrNull() ?: 0) + covers.size()
+    suspend fun clearCovers() { covers.clear(); runCatching { SingletonImageLoader.get(context).run { memoryCache?.clear(); diskCache?.clear() } } }
 
     /** Pregunta a GitHub, una vez al día como mucho, si hay una versión nueva. Solo avisa. */
     fun checkUpdate(force: Boolean = false) {

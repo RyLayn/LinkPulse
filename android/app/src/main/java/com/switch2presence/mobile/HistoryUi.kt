@@ -6,10 +6,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -19,16 +22,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.DateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Date
 
@@ -37,15 +49,27 @@ fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
     val cards by hub.cards.collectAsStateWithLifecycle()
     var wanted by rememberSaveable { mutableStateOf(CardState.NONE) }
     val record by hub.record.collectAsStateWithLifecycle()
-    var byGame by rememberSaveable { mutableStateOf(false) }
+    var byGame by rememberSaveable { mutableStateOf(hub.store.historyByGame) }
+    var spread by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    val days = remember { mutableStateMapOf<String, List<PlayDay>>() }
+    var clearing by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<Session?>(null) }
     val r = record ?: return
+    // También al llegar partidas nuevas: lo que está a la vista se pone al día.
+    LaunchedEffect(r, spread) { spread.forEach { days[it] = hub.daysOf(it) } }
+    fun choose(games: Boolean) { byGame = games; hub.store.historyByGame = games }
+    val byDay = remember(r) { val zone = ZoneId.systemDefault(); r.sessions.groupBy { Instant.ofEpochSecond(it.start).atZone(zone).toLocalDate() }.toList() }
     LazyColumn(Modifier.fillMaxHeight().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Title(tr("Historial")) }
+        item {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                Title(tr("Historial"))
+                if (r.count > 0) IconButton({ clearing = true }, Modifier.offset(x = 12.dp)) { Icon(painterResource(R.drawable.ic_delete), tr("Borrar todo el historial"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
         item { Note(if (r.fromPc || hub.store.shared) tr("Partidas del PC y de este móvil.") else if (hub.pc.pcName.value != null) tr("Partidas de este móvil. Las del PC aparecen al conectarlo.") else tr("Partidas de este móvil.")) }
         if (r.sessions.isEmpty() && cards.isEmpty()) { item { Note(tr("Todavía no hay partidas. Cuando detengas o cambies de juego, aparecerán aquí.")) }; return@LazyColumn }
         item { Summary(r, Modifier.enter(1)) }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(!byGame, { byGame = false }, { Text(tr("Partidas")) }); Chip(byGame, { byGame = true }, { Text(tr("Tiempo por juego")) }) } }
+        item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(!byGame, { choose(false) }, { Text(tr("Partidas")) }); Chip(byGame, { choose(true) }, { Text(tr("Por juego")) }) } }
         if (byGame) {
           val fits = { id: String -> wanted == CardState.NONE || cards[id]?.state == wanted }
           val played = r.top.mapTo(HashSet()) { it.game.id }
@@ -53,36 +77,96 @@ fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
           val others = cards.values.filter { it.game.id !in played && fits(it.game.id) }.sortedBy { it.game.searchKey }
           item(key = "estados") { LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(CardState.entries) { s -> Chip(wanted == s, { wanted = s }, { Text(if (s == CardState.NONE) tr("Todos") else s.label) }) } } }
           if (top.isEmpty() && others.isEmpty()) item { Note(tr("Ningún juego marcado así. Abre la ficha de un juego para marcarlo.")) }
-          items(top, key = { it.game.id }) { t ->
-            Line(t.game, if (t.sessions == 1) tr("1 partida") else tr("{0} partidas", count(t.sessions)), duration(t.seconds), Modifier.animateItem().press(tr("Ver la ficha")) { see(t.game) }) {
-                Badge(cards[t.game.id])
-                Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp))) {
-                    Box(Modifier.fillMaxWidth((t.seconds.toFloat() / r.top[0].seconds.coerceAtLeast(1)).coerceIn(0.01f, 1f)).fillMaxHeight().background(LocalSkin.current.accent, RoundedCornerShape(2.dp)))
+          top.forEach { t ->
+            val id = t.game.id
+            // Un PC antiguo solo manda el total de cada juego.
+            val opens = !r.fromPc
+            val shown = opens && id in spread
+            item(key = id) {
+                val turn by animateFloatAsState(if (shown) 270f else 90f, if (LocalSkin.current.motion) tween(220) else snap(), label = "flecha")
+                Line(t.game, if (t.sessions == 1) tr("1 partida") else tr("{0} partidas", count(t.sessions)), duration(t.seconds),
+                    slide().press(if (!opens) tr("Ver la ficha") else if (shown) tr("Ocultar los días") else tr("Ver los días")) { if (!opens) see(t.game) else if (shown) spread = spread - id else spread = spread + id },
+                    if (opens) { { Icon(painterResource(R.drawable.ic_next), null, Modifier.size(20.dp).graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant) } } else null) {
+                    Badge(cards[id])
+                    Bar(t.seconds.toFloat() / r.top[0].seconds.coerceAtLeast(1), 4.dp)
                 }
             }
+            if (shown) days[id]?.let { list -> spreadDays(id, list) { see(t.game) } }
           }
-          items(others, key = { it.game.id }) { c -> Line(c.game, tr("Sin partidas todavía"), "", Modifier.animateItem().press(tr("Ver la ficha")) { see(c.game) }) { Badge(c) } }
-        } else itemsIndexed(r.sessions, key = { i, s -> s.key(i) }) { _, s ->
-            Line(s.game, moment(s.start), duration(s.seconds), Modifier.animateItem().press(tr("Ver partida")) { open = s })
+          items(others, key = { it.game.id }) { c -> Line(c.game, tr("Sin partidas todavía"), "", slide().press(tr("Ver la ficha")) { see(c.game) }) { Badge(c) } }
+        } else {
+            var row = 0
+            byDay.forEach { (day, list) ->
+                item(key = "dia $day") { Head(dayName(day), if (r.fromPc) "" else duration(list.sumOf { it.seconds }), slide().padding(top = 6.dp)) }
+                val first = row
+                itemsIndexed(list, key = { i, s -> s.key(first + i) }) { _, s ->
+                    // Un PC antiguo no dice a qué hora acabó.
+                    Line(s.game, if (r.fromPc) hour(s.start) else hours(s.start, s.end), duration(s.seconds), slide().press(tr("Ver partida")) { open = s })
+                }
+                row += list.size
+            }
         }
     }
+    if (clearing) Confirm(tr("¿Borrar todo el historial?"), (if (r.count == 1) tr("1 partida") else tr("{0} partidas", count(r.count))) + ", " + tr("{0} en total.", duration(r.total)) + " " + tr("Tus fichas (estado, estrellas y comentario) se conservan. No se puede deshacer.") +
+        if (hub.pc.pcName.value == null) "" else if (hub.store.shared) tr(" También se borrará en el PC.") else tr(" Lo que haya en el PC seguirá allí."), tr("Borrar todo"), { clearing = false }) { spread = emptyList(); hub.forgetAll() }
     open?.let { s -> SessionSheet(hub, s, play, { open = null; see(it) }) { open = null } }
 }
 
 @Composable
 private fun Badge(c: Card?) { c?.line?.ifEmpty { null }?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 13.sp, maxLines = 1) } }
 
+/** Las filas se apartan al abrir o cerrar un juego, salvo con las animaciones quitadas. */
+@Composable
+private fun LazyItemScope.slide(): Modifier = if (LocalSkin.current.motion) Modifier.animateItem() else Modifier
+
+/** Los días de un juego, con un título por mes si hay más de uno. */
+private fun LazyListScope.spreadDays(id: String, days: List<PlayDay>, see: () -> Unit) {
+    val max = days.maxOfOrNull { it.seconds }?.coerceAtLeast(1) ?: return
+    val months = days.groupBy { YearMonth.from(it.day) }
+    item(key = "$id ficha") { TextButton(see, slide().padding(start = 12.dp)) { Text(tr("Ficha del juego")) } }
+    months.forEach { (month, list) ->
+        if (months.size > 1) item(key = "$id $month") { Head(month.format(DateTimeFormatter.ofPattern("LLLL yyyy", Spoken)).first(), duration(list.sumOf { it.seconds }), slide().padding(start = 24.dp), small = true) }
+        items(list, key = { "$id ${it.day}" }) { d ->
+            Row(slide().padding(start = 24.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).background(LocalSkin.current.accent, CircleShape))
+                Column(Modifier.weight(1f)) {
+                    Text(dayName(d.day), fontSize = 15.sp)
+                    Note((if (d.sessions == 1) tr("1 partida") else tr("{0} partidas", count(d.sessions))) + ", " + hours(d.from, d.to))
+                    Bar(d.seconds.toFloat() / max, 3.dp)
+                }
+                Text(duration(d.seconds), Modifier.widthIn(min = 74.dp), fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Head(text: String, time: String, modifier: Modifier, small: Boolean = false) = Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    Text(text, Modifier.weight(1f), fontSize = if (small) 14.sp else 16.sp, fontWeight = FontWeight.SemiBold)
+    Note(time)
+}
+
+@Composable
+private fun Bar(part: Float, height: Dp) = Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(height).background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)) {
+    Box(Modifier.fillMaxWidth(part.coerceIn(0.01f, 1f)).fillMaxHeight().background(LocalSkin.current.accent, CircleShape))
+}
+
+private fun String.first() = replaceFirstChar { it.titlecase(Spoken) }
+private fun dayName(day: LocalDate): String { val today = LocalDate.now(); return if (day == today) tr("Hoy") else if (day == today.minusDays(1)) tr("Ayer") else day.format(DateTimeFormatter.ofPattern("EEEE d MMM yyyy", Spoken)).first() }
+private fun hour(seconds: Long) = DateFormat.getTimeInstance(DateFormat.SHORT, Spoken).format(Date(seconds * 1000))
+private fun hours(from: Long, to: Long) = tr("de {0} a {1}", hour(from), hour(to))
 private fun moment(seconds: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Spoken).format(Date(seconds * 1000))
 
 @Composable
-private fun Line(game: Game, note: String, time: String, modifier: Modifier, extra: @Composable () -> Unit = {}) = Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Line(game: Game, note: String, time: String, modifier: Modifier, end: (@Composable () -> Unit)? = null, extra: @Composable () -> Unit = {}) = Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Cover(game, Modifier.size(56.dp))
     Column(Modifier.weight(1f)) {
         Text(game.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
         Note(note)
         extra()
     }
-    Text(time, Modifier.widthIn(min = 74.dp), fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.End) // Mismo ancho siempre: las barras se comparan entre filas.
+    Text(time, Modifier.widthIn(min = 84.dp), fontSize = 14.sp, maxLines = 1, textAlign = TextAlign.End) // Mismo ancho siempre: las barras se comparan entre filas.
+    end?.invoke()
 }
 
 @Composable

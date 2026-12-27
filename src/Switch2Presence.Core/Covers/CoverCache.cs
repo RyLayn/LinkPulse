@@ -15,11 +15,11 @@ public sealed class CoverCache(HttpClient http, string folder)
     /// <summary>Longitud máxima prudente: Discord no publica un límite; el catálogo no pasa de 240 caracteres.</summary>
     public const int MaxUrlLength = 256;
     private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
-    private const int Parallel = 8;
+    private const int AtOnce = 8;
     private readonly Stack<TaskCompletionSource> _waiting = new();
     private int _downloading;
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _running = new();
-    private readonly ConcurrentDictionary<string, (DateTime When, string Problem, bool Offline)> _failed = new();
+    private readonly ConcurrentDictionary<string, (DateTime When, string Problem, bool Offline, bool Again)> _failed = new();
 
     /// <summary>Devuelve la ruta local de la imagen, o null si no se puede obtener.</summary>
     public Task<string?> GetAsync(string? url)
@@ -122,6 +122,89 @@ public sealed class CoverCache(HttpClient http, string folder)
         return added;
     }
 
+    /// <summary>Las que aún no están guardadas, sin repetir.</summary>
+    public IReadOnlyList<(string? Url, string? Alt)> Missing(IEnumerable<(string? Url, string? Alt)> covers)
+    {
+        var saved = Directory.EnumerateFiles(folder, "*.img").Select(Path.GetFileName).ToHashSet();
+        bool Has(string? url) => url is not null && saved.Contains(Path.GetFileName(FileFor(url)));
+        return [.. covers.Where(c => (c.Url ?? c.Alt) is not null && !Has(c.Url) && !Has(c.Alt)).DistinctBy(c => c.Url ?? c.Alt)];
+    }
+
+    /// <summary>Espacio libre que se deja siempre en el disco.</summary>
+    public const long Reserve = 500L * 1024 * 1024;
+    public long FreeBytes() => new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace;
+
+    /// <summary>Primera espera cuando falla la conexión; crece hasta seis veces más.</summary>
+    public TimeSpan RetryPause { get; init; } = TimeSpan.FromSeconds(5);
+    private volatile bool _quiet;
+
+    /// <summary>
+    /// Descarga todas las de la lista. Deja huecos libres para lo que se esté viendo. Si se va la conexión, espera y sigue donde iba:
+    /// solo termina antes si se cancela o no queda sitio en el disco. Lo ya guardado se queda siempre.
+    /// </summary>
+    /// <param name="progress">Cuántas están resueltas y si está esperando a que vuelva la conexión.</param>
+    /// <returns>Cuántas se han guardado. Las demás ya no existen en el servidor.</returns>
+    /// <exception cref="IOException">No queda sitio.</exception>
+    public async Task<int> KeepAllAsync(IReadOnlyList<(string? Url, string? Alt)> covers, IProgress<(int Done, bool Waiting)>? progress, CancellationToken ct = default)
+    {
+        var (done, added, turns) = (0, 0, 0);
+        var full = false;
+        var settled = new bool[covers.Count];
+        var tries = new int[covers.Count];
+        List<int> pending = [.. Enumerable.Range(0, covers.Count)];
+        _quiet = true; // Sin red, cada intento fallido llenaría el registro.
+        try
+        {
+            for (var pause = RetryPause; pending.Count > 0;)
+            {
+                var (before, failed) = (added, 0);
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                try
+                {
+                    await Parallel.ForEachAsync(pending, new ParallelOptions { MaxDegreeOfParallelism = AtOnce - 2, CancellationToken = stop.Token }, async (n, token) =>
+                    {
+                        if (Interlocked.Increment(ref turns) % 100 == 1 && FreeBytes() < Reserve) { full = true; await stop.CancelAsync(); return; }
+                        var (saved, again, answered) = await TryAsync(covers[n], token);
+                        if (saved) { Interlocked.Increment(ref added); Interlocked.Exchange(ref failed, 0); }
+                        else if (again && !(++tries[n] >= 5 && (answered || pending.Count < 5)))
+                        {
+                            if (Interlocked.Increment(ref failed) >= 12) await stop.CancelAsync(); // No hay red: no tiene sentido probar con las demás.
+                            return;
+                        }
+                        settled[n] = true;
+                        progress?.Report((Interlocked.Increment(ref done), false));
+                    });
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                if (full) throw new IOException(Tr("Queda poco espacio en el disco."));
+                pending = pending.FindAll(n => !settled[n]);
+                if (pending.Count == 0) break;
+                if (added > before) pause = RetryPause;
+                progress?.Report((done, true));
+                await Task.Delay(pause, ct);
+                pause = TimeSpan.FromTicks(Math.Min(pause.Ticks * 2, RetryPause.Ticks * 6));
+            }
+            ct.ThrowIfCancellationRequested();
+        }
+        finally { _quiet = false; }
+        return added;
+    }
+
+    /// <returns>Si se guardó; si no, si puede funcionar otra vez, y si el servidor llegó a contestar.</returns>
+    private async Task<(bool Saved, bool Again, bool Answered)> TryAsync((string? Url, string? Alt) cover, CancellationToken ct)
+    {
+        var (again, answered) = (false, false);
+        foreach (var url in new[] { cover.Url, cover.Alt }.OfType<string>())
+        {
+            if (_failed.TryGetValue(url, out var old) && old.Again) _failed.TryRemove(url, out _); // El fallo de antes no debe impedir este intento.
+            if (await GetAsync(url).WaitAsync(ct) is not null) return (true, false, true);
+            if (!_failed.TryGetValue(url, out var f)) continue;
+            again |= f.Again;
+            answered |= !f.Offline;
+        }
+        return (false, again, answered);
+    }
+
     private bool Offline(string? url) => url is not null && _failed.TryGetValue(url, out var f) && f.Offline;
     private bool Saved(string? url) => url is not null && File.Exists(FileFor(url));
 
@@ -145,7 +228,7 @@ public sealed class CoverCache(HttpClient http, string folder)
     {
         lock (_waiting)
         {
-            if (_downloading < Parallel) { _downloading++; return Task.CompletedTask; }
+            if (_downloading < AtOnce) { _downloading++; return Task.CompletedTask; }
             var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _waiting.Push(turn);
             return turn.Task;
@@ -169,8 +252,8 @@ public sealed class CoverCache(HttpClient http, string folder)
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            _failed[url] = (DateTime.UtcNow, Describe(ex), ex is HttpRequestException { StatusCode: null } or OperationCanceledException);
-            Log.Warn($"Portada no disponible ({Describe(ex)}): {url}");
+            _failed[url] = (DateTime.UtcNow, Describe(ex), IsOffline(ex), Again: ex is not InvalidDataException && !(ex is HttpRequestException { StatusCode: { } s } && (int)s is >= 400 and < 500 and not (408 or 429)));
+            if (!_quiet || !IsOffline(ex)) Log.Warn($"Portada no disponible ({Describe(ex)}): {url}");
             return null;
         }
         finally
@@ -207,6 +290,8 @@ public sealed class CoverCache(HttpClient http, string folder)
 
     private string FileFor(string url) => Path.Combine(folder, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..40] + ".img");
     private static bool IsExpected(Exception ex) => ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or UnauthorizedAccessException;
+    /// <summary>También si se corta a media imagen.</summary>
+    private static bool IsOffline(Exception ex) => ex is HttpRequestException { StatusCode: null } or HttpIOException or OperationCanceledException || ex.InnerException is System.Net.Sockets.SocketException;
     private static string Describe(Exception ex) => ex switch
     {
         HttpRequestException { StatusCode: { } s } => Tf($"el servidor respondió {(int)s}"),

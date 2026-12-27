@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         if (DiscordDirect.state.value == DiscordDirect.State.IDLE) hub.publish()
         hub.pc.show()
         hub.checkCatalog()
+        hub.resumeCovers()
         hub.checkUpdate()
     }
     override fun onStop() { super.onStop(); if (!isChangingConfigurations) hub.pc.hide() }

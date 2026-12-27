@@ -2,7 +2,15 @@
              xmlns:app="clr-namespace:Switch2Presence.App" xmlns:c="clr-namespace:Switch2Presence.App.Controls" Foreground="{DynamicResource Text}">
   <DockPanel x:Name="Root" Margin="32,28,20,0">
     <StackPanel DockPanel.Dock="Top" Margin="0,0,12,0">
-      <TextBlock x:Name="Header" Style="{StaticResource H1}" Text="Historial" Margin="0,0,0,16"/>
+      <DockPanel x:Name="Header" Margin="0,0,0,16">
+        <Button x:Name="ClearButton" DockPanel.Dock="Right" Style="{StaticResource BtnGhost}" VerticalAlignment="Center" Click="DeleteAll" ToolTip="Borrar todo el historial" AutomationProperties.Name="Borrar todo el historial">
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="&#xE74D;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="15" VerticalAlignment="Center"/>
+            <TextBlock x:Name="ClearText" Text="Borrar historial" Margin="8,0,0,0" VerticalAlignment="Center"/>
+          </StackPanel>
+        </Button>
+        <TextBlock Style="{StaticResource H1}" Text="Historial"/>
+      </DockPanel>
       <Border Style="{StaticResource Panel}" Padding="20,14"><DockPanel>
         <v:WeekChart x:Name="Week" x:FieldModifier="private" DockPanel.Dock="Right" Width="330" Margin="24,0,0,0"/>
         <UniformGrid x:Name="Stats" Columns="5" VerticalAlignment="Center"/>
@@ -12,7 +20,7 @@
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <WrapPanel>
           <RadioButton x:Name="TabSessions" Style="{StaticResource Chip}" Content="Sesiones" GroupName="hist" IsChecked="True" Checked="OnTab"/>
-          <RadioButton x:Name="TabGames" Style="{StaticResource Chip}" Content="Tiempo por juego" GroupName="hist" Checked="OnTab"/>
+          <RadioButton x:Name="TabGames" Style="{StaticResource Chip}" Content="Por juego" GroupName="hist" Checked="OnTab"/>
           <ComboBox x:Name="StateBox" MinWidth="130" Margin="0,0,8,8" SelectedIndex="0" Visibility="Collapsed" SelectionChanged="OnState" AutomationProperties.Name="Mostrar"/>
         </WrapPanel>
         <Grid x:Name="SearchPanel" Grid.Column="1" Width="240">
@@ -25,27 +33,56 @@
       <ItemsControl x:Name="List" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel" ScrollViewer.CanContentScroll="True" Focusable="False">
         <ItemsControl.Template><ControlTemplate TargetType="ItemsControl"><ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="False"><ItemsPresenter Margin="0,0,14,20"/></ScrollViewer></ControlTemplate></ItemsControl.Template>
         <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-        <ItemsControl.ItemTemplate><DataTemplate>
+        <ItemsControl.Resources>
+        <DataTemplate DataType="{x:Type v:HistoryRow}">
           <Grid Margin="-8,0,0,0" Background="Transparent">
             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <Button Style="{StaticResource Card}" app:Motion.Lift="1.004" Click="OpenCard" ToolTip="{app:Tr 'Abrir la ficha del juego'}" AutomationProperties.Name="{Binding Spoken}"><Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button Style="{StaticResource Card}" app:Motion.Lift="1.004" Click="OnRow" ToolTip="{Binding Tip}" AutomationProperties.Name="{Binding Spoken}"><Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="64"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <c:CoverImage Width="52" Height="52" HorizontalAlignment="Left" Url="{Binding CoverUrl}" AltUrl="{Binding AltUrl}" Title="{Binding Title}" DecodeWidth="110"/>
             <StackPanel Grid.Column="1" VerticalAlignment="Center">
               <TextBlock Text="{Binding Title}" Style="{StaticResource Body}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
               <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}"/>
               <TextBlock Text="{Binding Badge}" Style="{StaticResource Note}" Foreground="{DynamicResource AccentText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Visibility="{Binding BadgeVisibility}"/>
-              <Grid Height="4" Margin="0,6,0,0" Visibility="{Binding BarVisibility}">
+              <Grid Height="4" Margin="0,6,0,0" Visibility="{Binding OpensVisibility}">
                 <Border CornerRadius="2" Background="{DynamicResource Raised}"/>
                 <Border CornerRadius="2" Background="{DynamicResource Accent}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="{Binding Share, Mode=OneWay}"/></Border.RenderTransform></Border>
               </Grid>
             </StackPanel>
             <TextBlock Grid.Column="2" MinWidth="92" TextAlignment="Right" Text="{Binding Duration}" Style="{StaticResource Body}" FontSize="16" VerticalAlignment="Center" Margin="18,0,6,0" Typography.NumeralAlignment="Tabular"/>
+            <TextBlock x:Name="Chevron" Grid.Column="3" Text="&#xE70D;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="12" Margin="6,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Visibility="{Binding OpensVisibility}" RenderTransformOrigin="0.5,0.5">
+              <TextBlock.RenderTransform><RotateTransform Angle="{Binding Angle, Mode=OneWay}"/></TextBlock.RenderTransform>
+            </TextBlock>
             </Grid></Button>
             <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Padding="9" VerticalAlignment="Center"
                     Click="Delete" ToolTip="{app:Tr 'Eliminar esta sesión'}" AutomationProperties.Name="{app:Tr 'Eliminar esta sesión'}" Visibility="{Binding DeleteVisibility}"/>
+            <Button Grid.Column="1" Style="{StaticResource BtnGhost}" Content="&#xE946;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Padding="9" VerticalAlignment="Center"
+                    Click="OpenCard" ToolTip="{app:Tr 'Abrir la ficha del juego'}" AutomationProperties.Name="{app:Tr 'Abrir la ficha del juego'}" Visibility="{Binding CardVisibility}"/>
           </Grid>
-        </DataTemplate></ItemsControl.ItemTemplate>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type v:HistoryHead}">
+          <DockPanel Margin="{Binding Space}">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding Time}" Style="{StaticResource Note}" VerticalAlignment="Bottom" Typography.NumeralAlignment="Tabular"/>
+            <TextBlock Text="{Binding Text}" Style="{StaticResource Body}" FontSize="{Binding Size}" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+          </DockPanel>
+        </DataTemplate>
+        <DataTemplate DataType="{x:Type v:HistoryDay}">
+          <Grid Margin="{Binding Space}">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="22"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Border Width="2" HorizontalAlignment="Left" Margin="4,0,0,0" Background="{DynamicResource Raised}"/>
+            <Ellipse Width="10" Height="10" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,12,0,0" Fill="{DynamicResource Accent}"/>
+            <StackPanel Grid.Column="1" Margin="0,6,0,6">
+              <TextBlock Text="{Binding Text}" Style="{StaticResource Body}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding Detail}" Style="{StaticResource Note}"/>
+              <Grid Height="3" Margin="0,5,0,0">
+                <Border CornerRadius="1.5" Background="{DynamicResource Raised}"/>
+                <Border CornerRadius="1.5" Background="{DynamicResource Accent}" Opacity="0.75" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform ScaleX="{Binding Share, Mode=OneWay}"/></Border.RenderTransform></Border>
+              </Grid>
+            </StackPanel>
+            <TextBlock Grid.Column="2" MinWidth="92" TextAlignment="Right" Text="{Binding Duration}" Style="{StaticResource Body}" VerticalAlignment="Center" Margin="18,0,0,0" Typography.NumeralAlignment="Tabular"/>
+          </Grid>
+        </DataTemplate>
+        </ItemsControl.Resources>
       </ItemsControl>
       <TextBlock x:Name="Empty" Style="{StaticResource Body}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Grid>

@@ -36,6 +36,52 @@ public class HistorySyncTests
     }
 
     [Fact]
+    public void Borrar_todo_llega_al_movil_y_respeta_la_partida_en_marcha_y_las_fichas()
+    {
+        using var folder = new TempFolder();
+        var h = new HistoryRepository(new Database(folder.File("a.db")));
+        for (var i = 0; i < 450; i++) Play(h, DateTimeOffset.UtcNow.AddHours(-2 * i - 2), 5);
+        h.SaveCard(new("n:1", "Mario", GamePlatform.Switch2, null, CardState.Playing, 5, ""));
+        var live = h.Begin(Mario, DateTimeOffset.UtcNow);
+        var old = h.Sessions(limit: 1)[0];
+        var seen = h.Revision;
+
+        Assert.Equal(450, h.DeleteAll());
+        Assert.Equal((0, TimeSpan.Zero), (h.Summary().Sessions, h.Summary().Total));
+        Assert.NotNull(h.Card("n:1"));
+        var gone = new List<string>();
+        for (HistoryChanges part; ; seen = part.Revision) { part = h.ChangesSince(seen); gone.AddRange(part.Deleted); if (!part.More) break; }
+        Assert.Equal(450, gone.Distinct().Count());
+
+        // Un móvil que aún la tenía por enviar no la trae de vuelta.
+        Assert.Equal(0, h.Merge([], [new(old.Uid!, Mario, old.Started, old.Ended, old.Duration)], []));
+        h.Save(live, DateTimeOffset.UtcNow.AddMinutes(9), TimeSpan.FromMinutes(9), closed: true);
+        Assert.Equal(1, h.Summary().Sessions);
+        Assert.Equal(1, h.DeleteAll());
+        Assert.Equal(0, h.DeleteAll());
+    }
+
+    [Fact]
+    public void Los_dias_de_un_juego_suman_lo_mismo_que_su_total()
+    {
+        SessionRecord S(DateTime start, int minutes, int played) => new(1, "n:1", "Mario", GamePlatform.Switch2, null, new(start), new(start.AddMinutes(minutes)), TimeSpan.FromMinutes(played));
+        var day = new DateTime(2026, 3, 10);
+        // Dos el mismo día, una con pausa que cruza la medianoche y otra sin duración.
+        SessionRecord[] all = [S(day.AddHours(23), 120, 61), S(day.AddHours(10), 30, 30), S(day.AddDays(-3).AddHours(8), 0, 0), S(day.AddDays(-9).AddHours(20), 60 * 50, 60 * 50)];
+        var days = PlayDay.Of(all);
+        Assert.Equal(all.Sum(s => s.Duration.TotalSeconds), days.Sum(d => d.Total.TotalSeconds));
+        Assert.Equal([day.AddDays(1), day, day.AddDays(-3), day.AddDays(-7), day.AddDays(-8), day.AddDays(-9)], days.Select(d => d.Day));
+        Assert.Equal((2, day.AddHours(10), day.AddDays(1)), (days[1].Sessions, days[1].From, days[1].To));
+        Assert.Equal(TimeSpan.FromSeconds(30 * 60 + 61 * 30), days[1].Total);
+        Assert.Equal((day.AddDays(1), day.AddDays(1).AddHours(1)), (days[0].From, days[0].To));
+        Assert.Equal((1, TimeSpan.Zero), (days[2].Sessions, days[2].Total));
+        Assert.Equal(TimeSpan.FromHours(24), days[4].Total);
+        // Acaba justo a medianoche: no cuenta para el día siguiente.
+        Assert.Single(PlayDay.Of([S(day.AddHours(22), 120, 120)]));
+        Assert.Empty(PlayDay.Of([]));
+    }
+
+    [Fact]
     public void Los_cambios_se_reparten_por_partes_sin_perder_ni_repetir()
     {
         using var folder = new TempFolder();
@@ -136,6 +182,68 @@ public class HistorySyncTests
         using var folder = new TempFolder();
         var covers = new CoverCache(new HttpClient(new Images()), Directory.CreateDirectory(folder.File("p")).FullName);
         Assert.Equal(1, await covers.KeepAsync([.. Enumerable.Range(0, 8).Select(i => ((string?)$"https://a.com/rota{i}.jpg", (string?)null)), ("https://a.com/buena.jpg", null)]));
+    }
+
+    /// <summary>Servidor que se cae, corta imágenes a medias, se satura y ha perdido alguna portada.</summary>
+    private sealed class Bad : HttpMessageHandler
+    {
+        public int Asked;
+        public volatile bool Down;
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Seen = new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var n = Interlocked.Increment(ref Asked);
+            var path = request.RequestUri!.AbsolutePath;
+            var times = Seen.AddOrUpdate(path, 1, (_, k) => k + 1);
+            if (n is > 100 and < 160 || Down) throw new HttpRequestException("sin red");
+            if (path.Contains("rota")) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+            if (path.Contains("7.") && times == 1) return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.ServiceUnavailable));
+            if (path.Contains("3.") && times == 1) throw new HttpIOException(HttpRequestError.ResponseEnded);
+            byte[] ok = [0xFF, 0xD8, 0xFF, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(ok) });
+        }
+    }
+
+    private sealed class Each(Action<(int Done, bool Waiting)> f) : IProgress<(int Done, bool Waiting)> { public void Report((int Done, bool Waiting) v) => f(v); }
+
+    [Fact]
+    public async Task La_descarga_completa_aguanta_cortes_y_al_repetir_solo_pide_lo_que_falta()
+    {
+        using var folder = new TempFolder();
+        var net = new Bad();
+        var covers = new CoverCache(new HttpClient(net), Directory.CreateDirectory(folder.File("p")).FullName) { RetryPause = TimeSpan.FromMilliseconds(5) };
+        List<(string? Url, string? Alt)> all = [.. Enumerable.Range(0, 400).Select(i => ((string?)$"https://a.com/{i}.jpg", (string?)null)), ("https://a.com/rota1.jpg", null), ("https://a.com/rota2.jpg", "https://a.com/buena.jpg"), (null, null)];
+        var missing = covers.Missing(all);
+        Assert.Equal(402, missing.Count);
+        var (waited, last) = (false, 0);
+        Assert.Equal(401, await covers.KeepAllAsync(missing, new Each(p => { waited |= p.Waiting; last = Math.Max(last, p.Done); })));
+        Assert.True(waited);
+        Assert.Equal(402, last);
+
+        // Otra vez, con dos juegos nuevos: nada de lo guardado se vuelve a pedir.
+        var before = net.Asked;
+        all.AddRange([("https://a.com/nueva1.jpg", null), ("https://a.com/nueva2.jpg", null)]);
+        var rest = covers.Missing(all);
+        Assert.Equal(["https://a.com/rota1.jpg", "https://a.com/nueva1.jpg", "https://a.com/nueva2.jpg"], rest.Select(c => c.Url));
+        Assert.Equal(2, await covers.KeepAllAsync(rest, null));
+        Assert.InRange(net.Asked - before, 2, 3);
+    }
+
+    [Fact]
+    public async Task Sin_red_la_descarga_completa_espera_hasta_que_se_cancela()
+    {
+        using var folder = new TempFolder();
+        var net = new Bad { Down = true };
+        var covers = new CoverCache(new HttpClient(net), Directory.CreateDirectory(folder.File("p")).FullName) { RetryPause = TimeSpan.FromMilliseconds(5) };
+        List<(string? Url, string? Alt)> all = [.. Enumerable.Range(0, 60).Select(i => ((string?)$"https://a.com/{i}.jpg", (string?)null))];
+        using var stop = new CancellationTokenSource();
+        var run = covers.KeepAllAsync(all, null, stop.Token);
+        await Task.Delay(300);
+        Assert.False(run.IsCompleted);
+        await stop.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        net.Down = false;
+        Assert.Equal(60, await covers.KeepAllAsync(all, null));
     }
 
     private sealed class Images : HttpMessageHandler

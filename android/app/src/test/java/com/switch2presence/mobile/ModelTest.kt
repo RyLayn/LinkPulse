@@ -1,5 +1,7 @@
 package com.switch2presence.mobile
 
+import java.time.LocalDate
+import java.time.ZoneId
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -49,7 +51,7 @@ class ModelTest {
     }
 
     @Test fun `el resumen reparte el tiempo por días y por juego`() {
-        val zone = java.time.ZoneOffset.UTC; val today = java.time.LocalDate.of(2026, 12, 24)
+        val zone = java.time.ZoneOffset.UTC; val today = LocalDate.of(2026, 12, 24)
         fun s(game: String, ago: Long, minutes: Long) = today.minusDays(ago).atStartOfDay().plusHours(23).toEpochSecond(zone).let { Session("$game$ago$minutes", g(game), it, it + minutes * 60, minutes * 60) }
         val h = summarize(listOf(s("a", 0, 30), s("a", 0, 15), s("b", 6, 60), s("a", 7, 500), s("b", -1, 5)), today, zone)
         assertEquals(listOf(500L, 0, 0, 0, 0, 0, 45), h.days.map { it / 60 }) // 60 y los 440 minutos que siguieron tras medianoche.
@@ -70,7 +72,7 @@ class ModelTest {
     }
 
     @Test fun `la racha cuenta los días seguidos hasta hoy o ayer`() {
-        val zone = java.time.ZoneOffset.UTC; val today = java.time.LocalDate.of(2026, 12, 26)
+        val zone = java.time.ZoneOffset.UTC; val today = LocalDate.of(2026, 12, 26)
         fun s(ago: Long, hour: Int = 12, hours: Long = 1) = today.minusDays(ago).atTime(hour, 0).toEpochSecond(zone).let { Session("$ago$hour", g("a"), it, it + hours * 3600, hours * 3600) }
         assertEquals(0, streak(emptyList(), today, zone))
         assertEquals(3, streak(listOf(s(0), s(1), s(2), s(4)), today, zone))
@@ -112,7 +114,7 @@ class ModelTest {
     }
 
     @Test fun `una partida que pasa de medianoche se reparte entre los días`() {
-        val zone = java.time.ZoneId.of("America/Lima"); val today = java.time.LocalDate.of(2026, 12, 26)
+        val zone = ZoneId.of("America/Lima"); val today = LocalDate.of(2026, 12, 26)
         val start = today.minusDays(2).atTime(9, 0).atZone(zone).toEpochSecond()
         val g = g("Zelda")
         val d = summarize(listOf(Session("a", g, start, start + 47 * 3600, 47 * 3600L), Session("", g, start, start, 0)), today, zone).days
@@ -162,5 +164,42 @@ class ModelTest {
         assertEquals(emptyList<String>(), used.filter { it !in texts })
         val holes = Regex("""\{\d}""")
         for ((es, en) in texts) assertEquals(es, holes.findAll(es).map { it.value }.sorted().toList(), holes.findAll(en).map { it.value }.sorted().toList())
+    }
+
+    @Test fun los_dias_de_un_juego_suman_lo_mismo_que_su_total() {
+        val zone = ZoneId.of("Europe/Madrid"); val day = LocalDate.of(2026, 3, 10); val g = Game("n:1", "Mario", 2, null)
+        fun s(back: Long, hour: Int, minutes: Long, played: Long): Session { val at = day.minusDays(back).atTime(hour, 0).atZone(zone).toEpochSecond(); return Session("u$back$hour", g, at, at + minutes * 60, played * 60) }
+        val all = listOf(s(0, 23, 120, 61), s(0, 10, 30, 30), s(3, 8, 0, 0), s(9, 20, 3000, 3000))
+        val days = playDays(all, zone)
+        assertEquals(all.sumOf { it.seconds }, days.sumOf { it.seconds })
+        assertEquals(listOf(-1L, 0, 3, 7, 8, 9).map { day.minusDays(it) }, days.map { it.day })
+        assertEquals(2, days[1].sessions); assertEquals(30 * 60 + 61 * 30L, days[1].seconds)
+        assertEquals(day.atTime(10, 0).atZone(zone).toEpochSecond(), days[1].from)
+        assertEquals(0L, days[2].seconds); assertEquals(24 * 3600L, days[4].seconds)
+        assertEquals(1, playDays(listOf(s(0, 22, 120, 120)), zone).size) // Acaba justo a medianoche.
+        // La noche del cambio de hora dura una hora menos.
+        assertEquals(listOf(3600L, 4 * 3600L), playDays(listOf(Session("x", g, LocalDate.of(2026, 3, 28).atTime(23, 0).atZone(zone).toEpochSecond(), 0, 5 * 3600)), zone).map { it.seconds }.reversed())
+        assertTrue(playDays(emptyList(), zone).isEmpty())
+    }
+
+    @Test fun la_descarga_completa_aguanta_cortes_y_no_repite_lo_guardado() = kotlinx.coroutines.runBlocking {
+        val asked = java.util.concurrent.atomic.AtomicInteger(); val seen = java.util.concurrent.ConcurrentHashMap<Int, Int>(); val ok = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+        var waited = false; var last = 0
+        val saved = getAll((0 until 400).toList(), 6, 2, { false }, { d, w -> waited = waited || w; synchronized(seen) { last = maxOf(last, d) } }) { i ->
+            val n = asked.incrementAndGet(); val times = seen.merge(i, 1, Int::plus)!!
+            when {
+                n in 100..160 -> Got.OFFLINE
+                i == 9 -> Got.GONE
+                i == 11 -> Got.AGAIN // Siempre falla: se abandona tras varios intentos.
+                i % 10 == 3 && times == 1 -> Got.AGAIN
+                else -> { ok.merge(i, 1, Int::plus); Got.SAVED }
+            }
+        }
+        assertEquals(398, saved); assertEquals(400, last); assertTrue(waited)
+        assertTrue(ok.values.all { it == 1 })
+        // Sin Wi-Fi no se pide nada hasta que vuelve.
+        val checks = java.util.concurrent.atomic.AtomicInteger(); val before = asked.get()
+        assertEquals(3, getAll(listOf(1, 2, 3), 2, 1, { checks.incrementAndGet() < 5 }, { _, _ -> }) { asked.incrementAndGet(); Got.SAVED })
+        assertEquals(before + 3, asked.get())
     }
 }

@@ -112,6 +112,16 @@ public sealed partial class HistoryRepository(Database db)
     /// <summary>Añade las sesiones del móvil. Las ya recibidas se ignoran.</summary>
     public int ImportRemote(IReadOnlyCollection<RemoteSession> items) => Merge([], items, []);
 
+    /// <summary>Borra todas las sesiones cerradas. La que está en marcha y las fichas se quedan. Los móviles las borran al sincronizar.</summary>
+    /// <returns>Cuántas se borraron.</returns>
+    public int DeleteAll()
+    {
+        int n;
+        using (var c = db.Open()) n = Database.Execute(c, "DELETE FROM sessions WHERE closed=1");
+        Changed?.Invoke();
+        return n;
+    }
+
     public void Delete(long id)
     {
         using var c = db.Open();

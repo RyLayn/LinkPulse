@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -147,8 +148,8 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
 @Composable
 internal fun Cover(game: Game, modifier: Modifier) {
     var alt by remember(game.id) { mutableStateOf(false) }
-    val url = if (alt) game.alt else game.cover ?: game.alt
     val context = LocalContext.current
+    val url: Any? = remember(game.id, game.cover, alt) { (if (alt) null else context.hub.covers.find(game)) ?: if (alt) game.alt else game.cover ?: game.alt }
     val fade = LocalSkin.current.motion
     val request = remember(url, fade) { url?.let { ImageRequest.Builder(context).data(it).crossfade(if (fade) 180 else 0).build() } }
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
@@ -697,14 +698,55 @@ private fun CatalogPanel(hub: Hub) = Column(verticalArrangement = Arrangement.sp
         val note by hub.catalogNote.collectAsStateWithLifecycle()
         Note(tr("{0} juegos. La app busca sola los nuevos en la web de Nintendo, dos veces al día.", count(games?.size ?: 0)))
         note?.let { Note(it, MaterialTheme.colorScheme.onSurface) }
-        LineButton({ hub.checkCatalog(force = true) }, Modifier.fillMaxWidth()) { Text(tr("Buscar juegos nuevos ahora")) }
+        val going by hub.covers.state.collectAsStateWithLifecycle()
+        var choosing by rememberSaveable { mutableStateOf(false) }
+        LineButton({ choosing = true }, Modifier.fillMaxWidth(), enabled = games != null) { Text(tr("Actualizar el catálogo")) }
+        going?.let { s ->
+            Note(coverNote(s), MaterialTheme.colorScheme.onSurface)
+            LinearProgressIndicator({ s.done.toFloat() / s.total }, Modifier.fillMaxWidth(), color = LocalSkin.current.accent, trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {})
+            LineButton({ hub.covers.stop() }, Modifier.fillMaxWidth()) { Text(tr("Detener la descarga")) }
+        }
+        if (choosing) UpdateDialog(hub) { choosing = false }
     }
     Panel(tr("Portadas guardadas")) {
         var size by remember { mutableStateOf<Long?>(null) }
-        LaunchedEffect(Unit) { size = withContext(Dispatchers.IO) { hub.coversSize() } }
-        Note(tr("Las que ves se guardan en este móvil para que carguen antes y se vean sin Internet. Ocupan {0} MB de 400 como máximo.", (size ?: 0) / 1048576))
-        LineButton({ hub.scope.launch { withContext(Dispatchers.IO) { hub.clearCovers() }; size = 0 } }, Modifier.fillMaxWidth(), enabled = (size ?: 0) > 0) { Text(tr("Borrar las portadas guardadas")) }
+        val going by hub.covers.state.collectAsStateWithLifecycle()
+        val all = hub.store.allCovers
+        var sure by remember { mutableStateOf(false) }
+        LaunchedEffect(going == null, (going?.done ?: 0) / 500) { size = withContext(Dispatchers.IO) { hub.coversSize() } }
+        val megas = (size ?: 0) / 1048576
+        Note(if (hub.store.anyCovers) tr("Ocupan {0} MB.", megas) + (if (all) " " + tr("Las de todo el catálogo se guardan para siempre.") else "") else tr("Las que ves se guardan en este móvil para que carguen antes y se vean sin Internet. Ocupan {0} MB de 400 como máximo.", megas))
+        fun clear() { hub.scope.launch { hub.clearCovers(); size = 0 } }
+        if (sure) Confirm(tr("¿Borrar todas las portadas?"), tr("Se quitan las de todo el catálogo. Para verlas sin Internet tendrás que descargarlas otra vez."), tr("Borrar"), { sure = false }) { clear() }
+        LineButton({ if (hub.store.anyCovers) sure = true else clear() }, Modifier.fillMaxWidth(), enabled = (size ?: 0) > 0) { Text(tr("Borrar las portadas guardadas")) }
     }
+}
+
+/** Rápida, como siempre, o completa: con las portadas de todo el catálogo guardadas en el móvil. */
+@Composable
+private fun UpdateDialog(hub: Hub, close: () -> Unit) {
+    var missing by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { missing = hub.covers.missing() }
+    val room = missing?.let { hub.covers.free() - AllCovers.RESERVE > it * AllCovers.KEPT * 1024L } ?: false
+    AlertDialog(close, confirmButton = { TextButton(close) { Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurface) } }, title = { Text(tr("Actualizar el catálogo")) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+            Option(tr("Rápida"), tr("Busca juegos nuevos. Las portadas se cargan por Internet la primera vez que las ves."), true) { close(); hub.checkCatalog(force = true) }
+            val n = missing
+            Option(tr("Completa, con todas las portadas"), when {
+                n == null -> tr("Comprobando…")
+                n < 30 -> tr("Ya tienes todas las portadas guardadas. Descarga solo las de los juegos nuevos.")
+                !room -> tr("No hay espacio: hacen falta unos {0} libres.", size(n * AllCovers.KEPT / 1024 + 300))
+                else -> tr("Guarda para siempre en este móvil las {0} portadas que faltan: cargan antes y se ven sin Internet. Descarga unos {1} y ocupa unos {2}. Tarda varios minutos y puedes seguir usando el móvil.", count(n), size(n * AllCovers.DOWN / 1024), size(n * AllCovers.KEPT / 1024))
+            } + if (n != null && n >= 30 && room && hub.covers.metered) " " + tr("Ahora estás usando datos móviles.") else "", n != null && (n < 30 || room)) { close(); hub.updateAll() }
+        }
+    })
+}
+
+private fun size(megas: Int) = if (megas >= 1000) String.format(Spoken, "%.1f GB", megas / 1024.0) else "${megas.coerceAtLeast(1)} MB"
+
+@Composable
+private fun Option(name: String, text: String, enabled: Boolean, click: () -> Unit) = Surface(click, Modifier.fillMaxWidth(), enabled, RoundedCornerShape(14.dp), Color.Transparent, border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .45f))) {
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(4.dp)) { Text(name, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface); Note(text) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

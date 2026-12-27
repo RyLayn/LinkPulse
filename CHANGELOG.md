@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.13.0
+
+- **A clearer history**, on Windows and Android. See your sessions day by day with the total of each day, or by game: open one to see every day you played it and for how long.
+- **Delete the whole history** in one step. It is also deleted on your paired device. Game cards and the session in progress are kept.
+- **Keep every cover on your device.** When you update the catalog you can now choose Quick, as before, or Complete, which saves the names and covers of the whole catalog for good, so they load faster and work offline: about 1.6 GB on Windows and 550 MB on Android. If the connection drops, it waits and continues on its own, and later updates only download what is missing.
+- The Android history no longer stops at the latest 300 sessions.
+- The console test no longer says a picture uses full levels when the image is not enough to tell.
+
 ## 1.12.3
 
 - Fixed: with the UGREEN 25173, black looked gray in 4K, 1440p at 144 Hz and the compressed modes, because the card reports the wrong black levels there.

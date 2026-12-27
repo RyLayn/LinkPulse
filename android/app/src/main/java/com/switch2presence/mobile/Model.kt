@@ -215,7 +215,28 @@ fun summarize(all: List<Session>, today: LocalDate, zone: ZoneId, fromPc: Boolea
     }
     // De la más reciente a la más antigua: el nombre y la portada son los últimos.
     val top = all.groupBy { it.game.id }.values.map { l -> GameTotal(l.maxBy { it.start }.game, l.size, l.sumOf { it.seconds }) }.sortedByDescending { it.seconds }
-    return HistoryData(all.take(300), days.toList(), top, all.sumOf { it.seconds }, all.size, top.size, fromPc, streak(all, today, zone))
+    return HistoryData(all, days.toList(), top, all.sumOf { it.seconds }, all.size, top.size, fromPc, streak(all, today, zone))
+}
+
+/** Lo jugado en un día: cuánto, en cuántas partidas y entre qué horas (segundos Unix). */
+data class PlayDay(val day: LocalDate, val seconds: Long, val sessions: Int, val from: Long, val to: Long)
+
+/** Agrupa las partidas por días, del más reciente al más antiguo. La que pasa de medianoche se reparte, y la suma es exacta. Igual que en el PC. */
+fun playDays(all: List<Session>, zone: ZoneId): List<PlayDay> {
+    val days = HashMap<LocalDate, PlayDay>()
+    for (s in all) {
+        val end = maxOf(s.end, s.start + s.seconds)
+        var at = s.start; var given = 0L
+        do {
+            val day = Instant.ofEpochSecond(at).atZone(zone).toLocalDate()
+            val cut = minOf(end, day.plusDays(1).atStartOfDay(zone).toEpochSecond())
+            val upTo = if (cut >= end) s.seconds else Math.round(s.seconds * ((cut - s.start).toDouble() / (end - s.start)))
+            val d = days[day]
+            days[day] = if (d == null) PlayDay(day, upTo - given, 1, at, cut) else PlayDay(day, d.seconds + upTo - given, d.sessions + 1, minOf(d.from, at), maxOf(d.to, cut))
+            at = cut; given = upTo
+        } while (at < end)
+    }
+    return days.values.sortedByDescending { it.day }
 }
 
 /** Días seguidos con partida, contando hasta hoy o, si hoy aún no se ha jugado, hasta ayer. */

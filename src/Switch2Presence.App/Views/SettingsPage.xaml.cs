@@ -54,8 +54,8 @@ public partial class SettingsPage : UserControl, IPage
         SizeChanged += (_, _) => Adapt();
         Fill();
         _loading = false;
-        Loaded += (_, _) => Host.Remote.Changed += OnRemote;
-        Unloaded += (_, _) => Host.Remote.Changed -= OnRemote;
+        Loaded += (_, _) => { Host.Remote.Changed += OnRemote; Host.CoversChanged += ShowCovers; ShowCovers(); };
+        Unloaded += (_, _) => { Host.Remote.Changed -= OnRemote; Host.CoversChanged -= ShowCovers; };
         PreviewKeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Enter && e.OriginalSource is TextBox) Commit(); };
     }
 
@@ -415,7 +415,16 @@ public partial class SettingsPage : UserControl, IPage
         CatalogButton.IsEnabled = false;
         try
         {
-            var (added, _) = await Host.UpdateCatalogAsync(new Progress<string>(t => CatalogNote.Text = t));
+            var missing = (await Host.MissingCoversAsync()).Count;
+            var megas = missing * CoverKb / 1024.0;
+            var all = missing < 30 ? // Nintendo ya no tiene la portada de algunos juegos: siempre faltan unas pocas.
+                Tr("Ya tienes todas las portadas guardadas. Descarga solo las de los juegos nuevos.")
+                : Tf($"Descarga también las {missing:N0} portadas que faltan y las guarda para siempre en este equipo: cargan antes y se ven sin Internet. Ocupan unos {Size(megas)} y tardan unos {Math.Max(1, Math.Round(megas / 2 / 60)):0} min, según tu conexión. Puedes seguir usando LinkPulse mientras tanto.");
+            var choice = Ask.Choose(this, Tr("Actualizar el catálogo"), (Tr("Rápida"), Tr("Busca juegos nuevos. Las portadas se cargan por Internet la primera vez que las ves.")), (Tr("Completa, con todas las portadas"), all));
+            if (choice < 0) return;
+            if (choice == 1 && Host.Covers.FreeBytes() - Core.Covers.CoverCache.Reserve < megas * 1048576) { Ask.Tell(this, Tr("No hay espacio suficiente"), Tf($"Hacen falta unos {Size(megas + 500)} libres en el disco.")); return; }
+            var (added, _) = await Host.UpdateCatalogAsync(new Progress<string>(t => CatalogNote.Text = t), all: choice == 1);
+            if (choice == 1) { Host.Settings.Update(x => x.KeepAllCovers = true); KeepCovers(); }
             ShowCatalog();
             CatalogNote.Text = (added == 0 ? Tr("No hay juegos nuevos. ") : added == 1 ? Tr("1 juego nuevo. ") : Tf($"{added} juegos nuevos. ")) + CatalogNote.Text;
         }
@@ -423,10 +432,60 @@ public partial class SettingsPage : UserControl, IPage
         finally { CatalogButton.IsEnabled = true; }
     }
 
+    /// <summary>Lo que ocupa de media una portada del catálogo.</summary>
+    private const int CoverKb = 79;
+    private static string Size(double megas) => megas >= 1000 ? Tf($"{megas / 1024:0.0} GB") : Tf($"{Math.Max(1, megas):0} MB");
+
+    private async void KeepCovers()
+    {
+        var window = Window.GetWindow(this); // Puede terminar con otra página delante.
+        try
+        {
+            var added = await Host.KeepAllCoversAsync();
+            Toast.Show(window, Tr("Portadas guardadas"), added == 0 ? Tr("Ya las tenías todas.") : Tf($"{added:N0} portadas nuevas. Ya se ven sin Internet."));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Warn("Portadas del catálogo a medias: " + ex.Message); Toast.Show(window, Tr("Descarga de portadas a medias"), ex.Message + " " + Tr("Lo descargado se conserva; seguirá sola cuando haya sitio.")); }
+        ShowCache();
+    }
+
+    private async void StopCovers(object s, RoutedEventArgs e) { await Host.StopCoversAsync(); ShowCache(); }
+
+    private int _coverStep = -1;
+    private void ShowCovers()
+    {
+        var p = Host.CoversProgress;
+        var step = p is null ? -1 : p.Done / 500;
+        if (step != _coverStep) { _coverStep = step; ShowCache(); } // Lo que ocupa, de vez en cuando.
+        CoversPanel.Visibility = p is null ? Visibility.Collapsed : Visibility.Visible;
+        if (p is null) return;
+        CoversBar.ScaleX = (double)p.Done / p.Total;
+        var spent = (Environment.TickCount64 - p.Since) / 1000.0;
+        CoversNote.Text = p.Waiting ? Tf($"Guardadas {p.Done:N0} de {p.Total:N0}. Sin conexión: seguirá sola en cuanto vuelva.") : Tf($"Guardando portadas: {p.Done:N0} de {p.Total:N0}.") + (p.Done < 50 || spent < 5 ? "" : " " + Tf($"Quedan unos {Math.Max(1, Math.Round(spent / p.Done * (p.Total - p.Done) / 60)):0} min."));
+    }
+
     private void ShowCatalog() => CatalogNote.Text = Tf($"{Host.Library.Count:N0} juegos guardados en este equipo. Datos y portadas de la web de Nintendo Europa.") +
         (Host.Settings.Current.LastCatalogUpdateUtc is { } t ? Tf($" Actualizado el {t.ToLocalTime():d}.") : "");
 
-    private async void ShowCache() => CacheNote.Text = Tf($"Ocupa {await Task.Run(Host.Covers.SizeBytes) / 1048576.0:0.0} MB.");
-    private async void ClearCache(object s, RoutedEventArgs e) { await Task.Run(Host.Covers.Clear); ShowCache(); }
+    private async void ShowCache()
+    {
+        var size = Size(await Task.Run(Host.Covers.SizeBytes) / 1048576.0);
+        var all = Host.Settings.Current.KeepAllCovers;
+        CacheNote.Text = Tf($"Ocupan {size}.") + (all ? " " + Tr("Las de todo el catálogo se guardan para siempre, sin límite de tamaño.") : "");
+        CacheLimit.Text = Host.Settings.Current.CoverCacheLimitMb.ToString();
+        CacheLimitPanel.Visibility = all ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void ClearCache(object s, RoutedEventArgs e)
+    {
+        if (Host.Settings.Current.KeepAllCovers)
+        {
+            if (!Ask.Confirm(this, Tr("¿Borrar todas las portadas?"), Tr("Se quitan las de todo el catálogo. Para verlas sin Internet tendrás que descargarlas otra vez."), Tr("Borrar"))) return;
+            await Host.StopCoversAsync();
+            Host.Settings.Update(x => x.CoverCacheLimitMb = 500);
+        }
+        await Task.Run(Host.Covers.Clear);
+        ShowCache();
+    }
     private void OpenData(object s, RoutedEventArgs e) => Process.Start(new ProcessStartInfo(Host.Paths.Root) { UseShellExecute = true });
 }

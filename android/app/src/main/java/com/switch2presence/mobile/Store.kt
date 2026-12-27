@@ -104,6 +104,14 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
         if (delete("sessions", "uid=? AND closed=1", arrayOf(uid)) > 0) execSQL("INSERT OR REPLACE INTO gone(uid,sent) VALUES(?,0)", arrayOf(uid))
     }
 
+    /** Borra todas las partidas terminadas. La que está en marcha y las fichas se quedan. */
+    fun deleteSessions() = together {
+        execSQL("INSERT OR REPLACE INTO gone(uid,sent) SELECT uid,0 FROM sessions WHERE closed=1")
+        execSQL("DELETE FROM sessions WHERE closed=1")
+    }
+
+    fun sessionsOf(game: String) = sessions("closed=1 AND game_id=" + android.database.DatabaseUtils.sqlEscapeString(game), Int.MAX_VALUE)
+
     fun markSent(list: List<Session>) = together { list.forEach { execSQL("UPDATE sessions SET sent=1 WHERE uid=?", arrayOf(it.uid)) } }
 
     fun cards(where: String = "state<>0 OR rating<>0 OR note<>''"): List<Card> = readableDatabase.rawQuery("SELECT game,state,rating,note,at FROM cards WHERE $where", null).use { c ->
@@ -160,6 +168,18 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
     var platformText: String
         get() = prefs.getString("texto", null)?.ifBlank { null } ?: tr("Jugando en Nintendo Switch 2")
         set(v) = prefs.edit { putString("texto", v.trim()) }
+    /** Guardar las portadas de todo el catálogo, también las de los juegos que vayan saliendo. */
+    var allCovers: Boolean
+        get() = prefs.getBoolean("todas_portadas", false)
+        set(v) = prefs.edit { putBoolean("todas_portadas", v) }
+    /** Hay alguna de ellas guardada. Se consulta con cada portada que se dibuja. */
+    var anyCovers: Boolean
+        get() = prefs.getBoolean("alguna_portada", false)
+        set(v) = prefs.edit { putBoolean("alguna_portada", v) }
+    /** El historial se abre por juegos en vez de por partidas. */
+    var historyByGame: Boolean
+        get() = prefs.getBoolean("historial_juegos", false)
+        set(v) = prefs.edit { putBoolean("historial_juegos", v) }
     var recent: List<String>
         get() = prefs.getString("recientes", null)?.split('\n') ?: emptyList()
         set(v) = prefs.edit { putString("recientes", v.take(60).joinToString("\n")) }

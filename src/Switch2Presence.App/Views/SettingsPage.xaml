@@ -153,13 +153,23 @@
             <TextBlock x:Name="CatalogNote" Style="{StaticResource Note}" Margin="0,6,0,0"/>
             <CheckBox x:Name="AutoCatalog" Content="Buscar juegos nuevos automáticamente, dos veces al día" Margin="0,10,0,0" Checked="OnChange" Unchecked="OnChange"/>
             <Button x:Name="CatalogButton" Style="{StaticResource Btn}" Content="Actualizar ahora" Click="UpdateCatalog" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+            <StackPanel x:Name="CoversPanel" Visibility="Collapsed" Margin="0,14,0,0">
+              <TextBlock x:Name="CoversNote" Style="{StaticResource Note}"/>
+              <Grid Height="6" Margin="0,8,0,0">
+                <Border Style="{x:Null}" CornerRadius="3" Background="{DynamicResource Raised}"/>
+                <Border Style="{x:Null}" CornerRadius="3" Background="{DynamicResource Accent}" RenderTransformOrigin="0,0.5"><Border.RenderTransform><ScaleTransform x:Name="CoversBar" ScaleX="0"/></Border.RenderTransform></Border>
+              </Grid>
+              <Button Style="{StaticResource Btn}" Content="Detener la descarga" Click="StopCovers" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+            </StackPanel>
           </StackPanel></Border>
           <Border><StackPanel>
             <TextBlock Style="{StaticResource H2}" Text="Portadas guardadas" Margin="0,0,0,4"/>
             <TextBlock x:Name="CacheNote" Style="{StaticResource Note}" Margin="0,6,0,0"/>
-            <Label Content="_Tamaño máximo en MB (50 a 20000)" Target="{Binding ElementName=CacheLimit}"/>
-            <TextBox x:Name="CacheLimit" AutomationProperties.Name="Tamaño máximo en MB (50 a 20000)" Width="110" HorizontalAlignment="Left" LostFocus="OnChange"/>
-            <Button Style="{StaticResource Btn}" Content="Vaciar caché" Click="ClearCache" HorizontalAlignment="Left" Margin="0,12,0,0"/>
+            <StackPanel x:Name="CacheLimitPanel">
+              <Label Content="_Tamaño máximo en MB (50 a 20000)" Target="{Binding ElementName=CacheLimit}"/>
+              <TextBox x:Name="CacheLimit" AutomationProperties.Name="Tamaño máximo en MB (50 a 20000)" Width="110" HorizontalAlignment="Left" LostFocus="OnChange"/>
+            </StackPanel>
+            <Button Style="{StaticResource Btn}" Content="Borrar las portadas guardadas" Click="ClearCache" HorizontalAlignment="Left" Margin="0,12,0,0"/>
           </StackPanel></Border>
         </StackPanel>
         <StackPanel x:Name="SecAbout">

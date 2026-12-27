@@ -90,17 +90,77 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     /// <summary>Descarga el catálogo completo y lo fusiona con la biblioteca.</summary>
-    public async Task<(int Added, int Total)> UpdateCatalogAsync(IProgress<string>? progress, CancellationToken ct = default)
+    public async Task<(int Added, int Total)> UpdateCatalogAsync(IProgress<string>? progress, CancellationToken ct = default, bool all = false)
     {
         // Lo normal es pedir solo lo cambiado (unas decenas de fichas). Una vez al mes se revisa el catálogo entero.
         var (now, known) = (DateTime.UtcNow, Library.CatalogDate());
-        var full = now - (Settings.Current.LastFullCatalogUtc ?? known) > TimeSpan.FromDays(30);
+        var full = all || now - (Settings.Current.LastFullCatalogUtc ?? known) > TimeSpan.FromDays(30);
         var entries = await Catalog.DownloadAsync(progress, full ? null : known.AddDays(-2), ct);
         if (full && entries.Count < 1000) throw new InvalidOperationException(Tr("Nintendo devolvió un catálogo incompleto; se conserva el actual."));
         var result = await Task.Run(() => Library.Import(entries, DateTime.UtcNow.ToString("yyyy-MM-dd")), ct);
         Settings.Update(s => { s.LastCatalogUpdateUtc = now; if (full) s.LastFullCatalogUtc = now; });
         Log.Info($"Catálogo actualizado ({(full ? "completo" : "novedades")}): {result.Total} fichas, {result.Added} juegos nuevos");
         return result;
+    }
+
+    /// <summary>Marcha de la descarga de todas las portadas; null si no hay ninguna.</summary>
+    public CoverDownload? CoversProgress { get; private set; }
+    public event Action? CoversChanged;
+    private Task<int>? _keeping;
+    private CancellationTokenSource? _keepStop;
+
+    public Task<IReadOnlyList<(string? Url, string? Alt)>> MissingCoversAsync()
+    {
+        var all = Library.Query(null, LibraryFilter.All, LibrarySort.TitleAscending);
+        return Task.Run(() => Covers.Missing(all.Select(g => (g.CoverUrl, g.AltCoverUrl))));
+    }
+
+    /// <summary>Guarda las portadas que falten de todo el catálogo. Sigue aunque se cambie de página, y nunca hay dos a la vez.</summary>
+    public Task<int> KeepAllCoversAsync() => _keeping is { IsCompleted: false } ? _keeping : _keeping = RunKeepAllAsync();
+
+    private async Task<int> RunKeepAllAsync()
+    {
+        using var stop = _keepStop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        var (active, shown, stopped) = (true, Environment.TickCount64, 0L);
+        try
+        {
+            var missing = await MissingCoversAsync();
+            stop.Token.ThrowIfCancellationRequested();
+            if (missing.Count == 0) return 0;
+            CoversProgress = new(0, missing.Count, shown);
+            CoversChanged?.Invoke();
+            var progress = new Progress<(int Done, bool Waiting)>(p =>
+            {
+                if (!active || CoversProgress is not { } now || now.Waiting == p.Waiting && Environment.TickCount64 - shown < 250) return;
+                shown = Environment.TickCount64;
+                var tick = Environment.TickCount64;
+                if (p.Waiting && !now.Waiting) stopped = tick;
+                if (now.Waiting && !p.Waiting) now = now with { Since = now.Since + tick - stopped }; // El rato parada no cuenta para calcular lo que queda.
+                CoversProgress = now with { Done = Math.Max(now.Done, p.Done), Waiting = p.Waiting };
+                CoversChanged?.Invoke();
+            });
+            var added = await Task.Run(() => Covers.KeepAllAsync(missing, progress, stop.Token));
+            Log.Info($"Portadas del catálogo: {added} de {missing.Count} guardadas");
+            return added;
+        }
+        finally { (active, _keepStop, CoversProgress) = (false, null, null); CoversChanged?.Invoke(); }
+    }
+
+    private async Task ResumeCoversAsync()
+    {
+        try { await KeepAllCoversAsync(); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Log.Warn("Portadas del catálogo a medias: " + ex.Message); }
+    }
+
+    /// <summary>Deja de guardar el catálogo entero. Lo ya descargado se queda: el límite sube lo necesario para no borrarlo.</summary>
+    public async Task StopCoversAsync()
+    {
+        Settings.Update(s => s.KeepAllCovers = false);
+        _keepStop?.Cancel();
+        try { if (_keeping is { } running) await running; } catch (Exception ex) when (ex is OperationCanceledException or IOException) { }
+        var size = (int)(await Task.Run(Covers.SizeBytes) / 1048576) + 100;
+        Settings.Update(s => s.CoverCacheLimitMb = Math.Max(s.CoverCacheLimitMb, size));
     }
 
     public async Task CheckUpdateAsync()
@@ -174,7 +234,7 @@ public sealed class AppHost : IAsyncDisposable
             if (UpdateProgress is null && Path.Combine(Paths.Root, "actualizacion") is var used && Directory.Exists(used)) try { Directory.Delete(used, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             while (true) // La aplicación puede pasar semanas en la bandeja.
             {
-                try { await Task.Run(() => Covers.Trim(Settings.Current.CoverCacheLimitMb, Mine().Concat(Shelves()).SelectMany(c => new[] { c.Item1, c.Item2 }))); }
+                try { if (!Settings.Current.KeepAllCovers && CoversProgress is null) await Task.Run(() => Covers.Trim(Settings.Current.CoverCacheLimitMb, Mine().Concat(Shelves()).SelectMany(c => new[] { c.Item1, c.Item2 }))); }
                 catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Caché de portadas: " + ex.Message); }
                 try
                 {
@@ -188,6 +248,8 @@ public sealed class AppHost : IAsyncDisposable
                 catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Versión nueva sin comprobar: " + ex.Message); }
                 try { if (await Task.Run(() => Covers.KeepAsync(Mine().Concat(Shelves()).ToList(), _stop.Token)) is > 0 and var saved) Log.Info($"{saved} portadas guardadas para verlas sin conexión"); }
                 catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("Portadas sin guardar: " + ex.Message); }
+                // Las de los juegos nuevos, o lo que quedó a medias al cerrar la aplicación.
+                if (Settings.Current.KeepAllCovers) _ = ResumeCoversAsync(); // Sin esperarla: puede tardar, y lo demás debe seguir.
                 await Task.Delay(TimeSpan.FromHours(1), _stop.Token);
             }
         }
@@ -219,3 +281,6 @@ public sealed class AppHost : IAsyncDisposable
         Log.Info("Cierre correcto");
     }
 }
+
+/// <param name="Since">Cuándo empezó, en milisegundos de <see cref="Environment.TickCount64"/>.</param>
+public sealed record CoverDownload(int Done, int Total, long Since, bool Waiting = false);
