@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         // Discord pudo instalarse con la partida ya empezada.
         if (DiscordDirect.state.value == DiscordDirect.State.IDLE) hub.publish()
         hub.pc.show()
+        hub.refreshDay()
         hub.checkCatalog()
         hub.resumeCovers()
         hub.checkUpdate()

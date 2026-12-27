@@ -60,7 +60,7 @@ public sealed class AppHost : IAsyncDisposable
         History = new HistoryRepository(db);
         if (History.RecoverUnclosed() is > 0 and var n) Log.Warn($"{n} sesión(es) recuperadas de un cierre inesperado");
         _loading = Task.Run(() => Library.Load(AppPaths.SeedCatalog));
-        Covers = new CoverCache(_http, Paths.Covers);
+        Covers = new CoverCache(_http, Paths.Covers) { Online = HasInternet };
         Catalog = new NintendoCatalog(_http);
         Account = new DiscordAccount(_http, Paths.DiscordAccount);
         Discord = new DiscordPresenceService(Settings, account: Account, social: SocialClient.Included ? id => new SocialClient(id) : null);
@@ -97,7 +97,7 @@ public sealed class AppHost : IAsyncDisposable
         var full = all || now - (Settings.Current.LastFullCatalogUtc ?? known) > TimeSpan.FromDays(30);
         var entries = await Catalog.DownloadAsync(progress, full ? null : known.AddDays(-2), ct);
         if (full && entries.Count < 1000) throw new InvalidOperationException(Tr("Nintendo devolvió un catálogo incompleto; se conserva el actual."));
-        var result = await Task.Run(() => Library.Import(entries, DateTime.UtcNow.ToString("yyyy-MM-dd")), ct);
+        var result = await Task.Run(() => Library.Import(entries, DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), ct);
         Settings.Update(s => { s.LastCatalogUpdateUtc = now; if (full) s.LastFullCatalogUtc = now; });
         Log.Info($"Catálogo actualizado ({(full ? "completo" : "novedades")}): {result.Total} fichas, {result.Added} juegos nuevos");
         return result;
@@ -116,9 +116,18 @@ public sealed class AppHost : IAsyncDisposable
     }
 
     /// <summary>Guarda las portadas que falten de todo el catálogo. Sigue aunque se cambie de página, y nunca hay dos a la vez.</summary>
-    public Task<int> KeepAllCoversAsync() => _keeping is { IsCompleted: false } ? _keeping : _keeping = RunKeepAllAsync();
+    public Task<int> KeepAllCoversAsync() => _keeping is { IsCompleted: false } && (_keepMore = true) ? _keeping : _keeping = RunKeepAllAsync();
+    /// <summary>Se pidió otra vez con una en marcha: al acabar se mira si el catálogo trajo juegos nuevos.</summary>
+    private bool _keepMore;
 
     private async Task<int> RunKeepAllAsync()
+    {
+        var added = 0;
+        do { _keepMore = false; added += await KeepMissingAsync(); } while (_keepMore && Settings.Current.KeepAllCovers);
+        return added;
+    }
+
+    private async Task<int> KeepMissingAsync()
     {
         using var stop = _keepStop = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         var (active, shown, stopped) = (true, Environment.TickCount64, 0L);
@@ -146,6 +155,12 @@ public sealed class AppHost : IAsyncDisposable
         finally { (active, _keepStop, CoversProgress) = (false, null, null); CoversChanged?.Invoke(); }
     }
 
+    private static bool HasInternet()
+    {
+        try { return Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile()?.GetNetworkConnectivityLevel() == Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess; }
+        catch (System.Runtime.InteropServices.COMException) { return false; }
+    }
+
     private async Task ResumeCoversAsync()
     {
         try { await KeepAllCoversAsync(); }
@@ -156,11 +171,10 @@ public sealed class AppHost : IAsyncDisposable
     /// <summary>Deja de guardar el catálogo entero. Lo ya descargado se queda: el límite sube lo necesario para no borrarlo.</summary>
     public async Task StopCoversAsync()
     {
-        Settings.Update(s => s.KeepAllCovers = false);
+        var size = (int)(await Task.Run(Covers.SizeBytes) / 1048576) + 200;
+        Settings.Update(s => (s.KeepAllCovers, s.CoverCacheLimitMb) = (false, Math.Max(s.CoverCacheLimitMb, size))); // A la vez: entre medias no debe borrarse nada.
         _keepStop?.Cancel();
         try { if (_keeping is { } running) await running; } catch (Exception ex) when (ex is OperationCanceledException or IOException) { }
-        var size = (int)(await Task.Run(Covers.SizeBytes) / 1048576) + 100;
-        Settings.Update(s => s.CoverCacheLimitMb = Math.Max(s.CoverCacheLimitMb, size));
     }
 
     public async Task CheckUpdateAsync()

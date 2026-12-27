@@ -107,10 +107,10 @@ public partial class ConsolePage : UserControl, IPage
         Video.Resized += () => Host.Viewer.Redraw();
         SizeChanged += (_, _) => Adapt();
         // Un desplegable siempre muestra lo que hay conectado en ese momento.
-        OutputBox.DropDownOpened += (_, _) => FillAudio();
-        InputBox.DropDownOpened += (_, _) => FillAudio();
+        OutputBox.DropDownOpened += (_, _) => _ = Run(FillAudioAsync);
+        InputBox.DropDownOpened += (_, _) => _ = Run(FillAudioAsync);
         DeviceBox.DropDownOpened += (_, _) => _ = Run(FillDevicesAsync);
-        Loaded += (_, _) => { FillAudio(); Refresh(); _ = Run(FillDevicesAsync); };
+        Loaded += (_, _) => { _ = Run(FillAudioAsync); Refresh(); _ = Run(FillDevicesAsync); };
     }
 
     private static AppHost Host => App.Host;
@@ -267,15 +267,18 @@ public partial class ConsolePage : UserControl, IPage
 
     // Sonido
 
-    private void FillAudio()
+    private async Task FillAudioAsync()
     {
+        IReadOnlyList<AudioDevice> outputs = [], inputs = [];
+        // Preguntar a Windows puede tardar, sobre todo con Bluetooth.
+        try { (outputs, inputs) = await Task.Run(() => (AudioDevices.Outputs(), AudioDevices.Inputs())); }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { Core.Infrastructure.Log.Warn("Equipos de audio: " + ex.Message); }
         _filling = true;
         try
         {
-            Fill(OutputBox, new("", Tr("Automática (la que use Windows)")), AudioDevices.Outputs(), Settings.ViewerOutput);
-            Fill(InputBox, new("", Tr("Automática (la de tu capturadora)")), AudioDevices.Inputs(), Settings.ViewerInput);
+            Fill(OutputBox, new("", Tr("Automática (la que use Windows)")), outputs, Settings.ViewerOutput);
+            Fill(InputBox, new("", Tr("Automática (la de tu capturadora)")), inputs, Settings.ViewerInput);
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException) { Core.Infrastructure.Log.Warn("Equipos de audio: " + ex.Message); }
         finally { _filling = false; }
 
         static void Fill(ComboBox box, Choice first, IReadOnlyList<AudioDevice> devices, string current)
@@ -416,13 +419,18 @@ public partial class ConsolePage : UserControl, IPage
                 var path = NextFile(".png");
                 var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
                 png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(shot.Width, shot.Height, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, shot.Pixels, shot.Width * 4)));
-                using var to = System.IO.File.Create(path);
-                png.Save(to);
+                var part = path + ".part"; // Con el disco lleno no debe quedar una foto a medias.
+                try
+                {
+                    using (var to = System.IO.File.Create(part)) png.Save(to);
+                    System.IO.File.Move(part, path);
+                }
+                finally { System.IO.File.Delete(part); }
                 return path;
             });
             Toast.Show(Near, Tr("Foto guardada"), Where(file), null, 2.5);
         }
-        catch (Exception ex) { Core.Infrastructure.Log.Warn("Foto: " + ex.Message); Toast.Show(Near, Tr("No se pudo hacer la foto"), ex.Message); }
+        catch (Exception ex) { Core.Infrastructure.Log.Warn("Foto: " + ex.Message); Toast.Show(Near, Tr("No se pudo hacer la foto"), ex is TimeoutException or OperationCanceledException ? Tr("No llega imagen de la consola.") : ex.Message); }
         finally { _saving = false; Tick(); }
     }
 
@@ -453,8 +461,15 @@ public partial class ConsolePage : UserControl, IPage
 
     private void OpenCaptures(object s, RoutedEventArgs e)
     {
-        System.IO.Directory.CreateDirectory(Host.CapturesFolder);
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Host.CapturesFolder) { UseShellExecute = true });
+        try
+        {
+            System.IO.Directory.CreateDirectory(Host.CapturesFolder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Host.CapturesFolder) { UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            Toast.Show(Near, Tr("No se puede abrir la carpeta"), Tf($"Comprueba que esté disponible: {Host.CapturesFolder}"));
+        }
     }
 
     // Mini ventana
@@ -512,7 +527,7 @@ public partial class ConsolePage : UserControl, IPage
         _mini = null;
         _miniWatch.Stop();
         mini.Closing -= OnMiniClosing;
-        Host.Settings.Update(x => x.MiniWindow = new(mini.Left, mini.Top, mini.Width, mini.Height));
+        Host.Settings.Update(x => x.MiniWindow = MiniWindow.Spot(mini));
         mini.Release();
         Stage.Children.Add(Video);
         try { mini.Close(); } catch (InvalidOperationException) { } // Ya se estaba cerrando.

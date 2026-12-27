@@ -1,68 +1,120 @@
 <p align="center"><img src="assets/banner.jpg" alt="LinkPulse" width="100%"></p>
 
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
+
 # LinkPulse
 
-**Nintendo Switch and Switch 2 presence for Discord.** Pick the game you're playing and it appears on your Discord profile with its cover art and play time.
+**Nintendo Switch and Switch 2 presence for Discord.** Pick the game you're playing and it appears on your Discord profile with its cover art and play time. For Windows and Android, free and open source.
 
-[Download](../../releases) · [Guía de uso (español)](docs/GUIA.md) · [Compilar y publicar (español)](docs/DESARROLLO.md) · [License](LICENSE)
+[Download](../../releases/latest) · [What's new](CHANGELOG.md) · [User guide (Spanish)](docs/GUIA.md) · [License](LICENSE)
 
-> The app is in English and Spanish; it follows your system's language. The documentation is in Spanish.
+- [What it includes](#what-it-includes)
+- [How it works](#how-it-works)
+- [Install and get started](#install-and-get-started)
+- [If your game doesn't show up](#if-your-game-doesnt-show-up)
+- [Privacy](#privacy)
+- [For developers](#for-developers)
 
-## What it does
+## What it includes
 
-- **Shows your game on Discord** through Rich Presence: title, cover art, console and elapsed time. If you like, also docked or handheld mode, number of players, a short message and your friend code.
-- **Library of more than 20,000 Switch and Switch 2 games**, with instant search and favorites. New releases show up on their own: both apps check Nintendo's website twice a day. You can add your own.
-- **History, your way.** See your sessions day by day, or by game: open one to see every day you played it and for how long, plus a chart of the last seven days. You can delete a session or the whole history. A session you forget to stop ends on its own.
-- **Windows and Android, in sync.** Use the phone as a remote for the PC, or on its own with the PC turned off. When they connect, both keep the same history, favorites and game cards.
-- **Game cards** with their status (backlog, playing, finished or dropped), your rating and your private notes.
-- **A home page of your own**: your game, your week and streak, your backlog, and what is new and coming soon on Switch 2.
-- **The whole catalog offline, if you want.** Update it the quick way, or download every name and cover to keep them on your device: about 1.6 GB on Windows and 550 MB on Android. It picks up where it left off, and later updates only download what is missing.
-- **Quick Settings button on Android** to stop your game or go back to the last one without opening the app.
-- **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own. Animations can be turned off.
-- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, up to 4K at 60 Hz or 1440p at 120 Hz if your card and computer allow it, with picture controls and your choice of speakers. Go full screen, take photos, save the last seconds as a clip, or keep the console in a mini window on top of everything else.
-- **Optional HDMI capture card support.** It can tell docked from handheld, notice that the console was turned off and end the activity for you.
+### On your Discord profile
+
+- Game title, cover art, console and elapsed time, through Discord's official Rich Presence.
+- If you like: docked or handheld mode, number of players, a short message, your Nintendo friend code and a small image on the cover.
+- Works with your Discord account connected, without having the Discord app open, or with the Discord app and no account connected.
+- Pause, resume or switch games at any time. A session you forget to stop ends on its own after the hours you choose.
+
+### Games
+
+- **More than 20,000 Switch and Switch 2 games**, with instant search, filters and favorites.
+- **New releases on their own**: both apps check Nintendo's website twice a day, without updating LinkPulse. There are sections for what is new and what is coming soon.
+- **Add your own games** if one is missing.
+- **Game cards**: backlog, playing, finished or dropped, your rating from one to five stars and private notes.
+- **The whole catalog offline, if you want**: update it the quick way, or download every cover to keep it on your device, about 1.6 GB on Windows and 550 MB on Android. If the connection drops it continues on its own, and later updates only download what is missing.
+
+### Your history
+
+- **Day by day**, with the total of each day, or **by game**: open one to see every day you played it and for how long.
+- Your last seven days in a chart, total time, streak and longest session.
+- Delete one session or the whole history.
+
+### Windows and Android together
+
+- Use the phone as a remote for the PC, or on its own with the PC turned off. Pairing takes one QR code.
+- When they connect, both keep the same history, favorites and game cards.
+- Move the session in progress from one to the other without losing its time.
+- On Android, a notification with pause and stop, and a Quick Settings button to stop your game or go back to the last one without opening the app.
+- On Windows, a tray icon with your latest games, keyboard shortcuts and start with Windows.
+
+### Your console on the PC, without OBS (experimental, Windows)
+
+- See and hear your console from an HDMI capture card inside LinkPulse, up to 4K at 60 Hz or 1440p at 120 Hz if your card, computer and display allow it.
+- Picture presets and controls, color options, HDR10, and your choice of speakers and sound delay.
+- Full screen, or a mini window on top of everything else.
+- Photos, and clips of the last 15 to 120 seconds, saved in a folder for each game.
+
+### Optional capture card support
+
+- Tells docked from handheld, and can end the activity when the console is turned off.
+- You don't need a capture card for anything else in LinkPulse.
+
+### Your style
+
+- Light, dark or black theme, 17 color schemes, a color taken from the cover of the game you are playing, or your own.
+- Plain, gradient or cover background, three cover sizes, and animations you can turn off.
+- English and Spanish, following your system's language.
+
+### Updates and backups
+
+- LinkPulse tells you when there is a new version. On Windows, it can download, check and install it for you.
+- On Windows, save a backup of your history, game cards, settings, favorites and games to move them to another PC.
 
 ## How it works
 
 You choose the game. LinkPulse does not connect to your console, read your Nintendo account or detect which game is running: Nintendo offers no public way to do that.
 
-- **Works without the Discord app** if you connect your account, on Discord's official sign-in page.
-- It never sees your Nintendo or Discord password.
+- It never asks for your Nintendo password, and never sees your Discord password: you sign in on Discord's official page.
 - It does not use self-bots or modify the console.
 - With a capture card, it only checks whether there is a signal. The image is never analyzed. Photos and clips are saved only when you ask.
-- Your library, history and settings stay on your devices.
 
-## Install
+## Install and get started
 
-| | Requirements | File in [Releases](../../releases) |
+| | Requirements | File in [Releases](../../releases/latest) |
 |---|---|---|
 | **Windows** | Windows 11 | `LinkPulse-Setup-X.Y.Z.exe` |
 | **Android** | Android 8 or later | `LinkPulse-Android-X.Y.Z.apk` |
 
-The files are not commercially signed, so Windows SmartScreen and Android may show a warning when you install them. To update on Windows, press **Update** when LinkPulse tells you there is a new version: it downloads the installer from this page, checks it and installs it. On Android, or by hand, install the new version over the old one. Your data is kept.
+1. Install it. The files are not commercially signed, so Windows SmartScreen and Android may show a warning.
+2. Press **Connect to Discord** and sign in, or just open the Discord app if you'd rather not connect your account.
+3. Pick a game. That's it.
 
-Press **Connect to Discord** and sign in, or just open the Discord app if you'd rather not connect your account. Then pick a game and you're done.
+**To pair your phone:** on the PC, open **Settings > Phone**, allow control from paired phones and press the pairing button. On the phone, open **Settings > Your PC** and scan the code. Both must be on the same Wi-Fi network.
 
-If your game doesn't show up, turn on **Share my activity** in Discord's settings. On Android without a connected account, also stop the game in LinkPulse, force-stop Discord, open it again and pick the game once more.
+**To update:** on Windows, press **Update** when LinkPulse tells you. On Android, or by hand, install the new version over the old one. Your data is kept.
 
-## Project status
+## If your game doesn't show up
 
-LinkPulse is under active development. Every version is listed in the [changelog](CHANGELOG.md), and both apps have automated tests. The Console page is experimental.
-
-## Built with
-
-C# and .NET 10 (WPF), SQLite, Kotlin and Jetpack Compose. See the [technical notes](docs/TECNICO.md) (Spanish). To publish on Discord from your own build you need your own [Discord application ID](docs/DESARROLLO.md#aplicación-de-discord): it is not in this repository.
-
-Developed by [RyLayn](https://github.com/RyLayn).
+- Turn on **Share my activity** in Discord's settings.
+- On Android without a connected account, stop the game in LinkPulse, force-stop Discord, open it again and pick the game once more.
+- If it stops when the screen is off, remove the battery restriction for LinkPulse in Android's settings.
 
 ## Privacy
 
-LinkPulse has no servers, accounts of its own, ads or analytics. See the [privacy policy](PRIVACY.md) ([español](PRIVACY.md#español)). Discord requires its integrations to be used only by people aged 13 or over.
+LinkPulse has no servers, accounts of its own, ads or analytics. Your library, history and settings stay on your devices. See the [privacy policy](PRIVACY.md). Discord requires its integrations to be used only by people aged 13 or over.
 
-## License
+## For developers
+
+Built with C# and .NET 10 (WPF), SQLite, Kotlin and Jetpack Compose. Both apps have automated tests.
+
+- [Build and publish](docs/DESARROLLO.md) and [technical notes](docs/TECNICO.md), in Spanish.
+- To publish on Discord from your own build you need your own [Discord application ID](docs/DESARROLLO.md#aplicación-de-discord): it is not in this repository.
+
+LinkPulse is under active development; every version is listed in the [changelog](CHANGELOG.md).
+
+## License and disclaimer
 
 The source code is available under the [MIT License](LICENSE). It does not cover game names, cover art, Nintendo or Discord trademarks, or the Discord Social SDK, which is not included in this repository and has its own terms. Third-party components are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
-## Disclaimer
-
 LinkPulse is a personal, unofficial project. It is not affiliated with, endorsed by or sponsored by Nintendo or Discord. Nintendo Switch is a trademark of Nintendo. Game names and cover art belong to their respective owners; this repository stores links to the covers, not the images.
+
+Developed by [RyLayn](https://github.com/RyLayn).

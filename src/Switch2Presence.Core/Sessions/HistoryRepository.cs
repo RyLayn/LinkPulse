@@ -29,7 +29,7 @@ public sealed partial class HistoryRepository(Database db)
     public void Save(long id, DateTimeOffset end, TimeSpan duration, bool closed)
     {
         using var c = db.Open();
-        Database.Execute(c, "UPDATE sessions SET ended_utc=MAX(started_utc,$e), seconds=$s, closed=$c WHERE id=$id",
+        Database.Execute(c, "UPDATE sessions SET ended_utc=MAX(started_utc,$e), seconds=$s, closed=$c WHERE id=$id AND closed=0",
             ("$e", end.ToUnixTimeSeconds()), ("$s", (long)duration.TotalSeconds), ("$c", closed ? 1 : 0), ("$id", id));
     }
 

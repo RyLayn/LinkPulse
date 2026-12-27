@@ -753,6 +753,26 @@ public class ViewerTests
     }
 
     [Fact]
+    public async Task Un_fallo_pasajero_al_abrir_se_reintenta_solo_y_uno_de_permiso_no()
+    {
+        using var t = new TempFolder();
+        var tries = 0;
+        await WithViewer(t, (n, _, _) => { tries = n; return n <= 2 ? throw new COMException("todavía no", unchecked((int)0x80004005)) : VideoStream.OpenFile(Movie(t)); }, async (v, _) =>
+        {
+            Assert.Equal(ViewerState.Failed, v.State);
+            for (var i = 0; i < 900 && !v.Receiving; i++) await Task.Delay(20);
+            Assert.True(v.Receiving, $"{tries} intentos");
+        });
+        var denied = 0;
+        await WithViewer(t, (n, _, _) => { denied = n; throw new UnauthorizedAccessException(); }, async (v, _) =>
+        {
+            var first = denied;
+            await Task.Delay(4500);
+            Assert.Equal((ViewerState.Failed, first), (v.State, denied));
+        });
+    }
+
+    [Fact]
     public async Task Encender_la_consola_despues_de_abrir_no_deja_fuera_a_la_grafica()
     {
         using var t = new TempFolder();

@@ -71,7 +71,7 @@ fun LinkPulseTheme(hub: Hub, content: @Composable () -> Unit) {
     var tint by remember { mutableStateOf<CoverTint?>(null) }
     val game = now?.game
     LaunchedEffect(game?.id) {
-        tint = if (game == null) null else listOfNotNull(game.cover, game.alt).firstNotNullOfOrNull { url ->
+        tint = if (game == null) null else listOfNotNull(withContext(Dispatchers.IO) { hub.covers.find(game) }, game.cover, game.alt).firstNotNullOfOrNull { url ->
             val request = ImageRequest.Builder(context).data(url).size(32).allowHardware(false).build()
             SingletonImageLoader.get(context).execute(request).image?.let { image -> withContext(Dispatchers.Default) { read(image.toBitmap()) } }
         }

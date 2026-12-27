@@ -108,6 +108,14 @@ public static class Motion
         t.BeginAnimation(ScaleTransform.ScaleYProperty, Late(0, 1, 320, delay));
     }
 
+    /// <summary>Una barra de progreso avanza sin saltos.</summary>
+    public static void Fill(ScaleTransform bar, double to)
+    {
+        if (Enabled && to > bar.ScaleX) { bar.BeginAnimation(ScaleTransform.ScaleXProperty, To(to, 300, Out)); return; }
+        bar.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        bar.ScaleX = to;
+    }
+
     public static void SlideTo(FrameworkElement f, double y)
     {
         var t = Transform<TranslateTransform>(f);

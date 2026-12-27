@@ -58,6 +58,15 @@ public sealed partial class MiniWindow : Window
     /// <summary>Se ve cuando no hay imagen.</summary>
     public void Say(string text) => _message.Text = text;
 
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(nint window, out Box box);
+
+    /// <summary>Sitio de una ventana en unidades del monitor principal, las mismas con las que se coloca. Left y Top usan las del monitor donde está, que puede tener otra escala.</summary>
+    internal static Area Spot(Window w)
+    {
+        var scale = System.Windows.Forms.Screen.PrimaryScreen!.Bounds.Width / SystemParameters.PrimaryScreenWidth;
+        return GetWindowRect(new WindowInteropHelper(w).Handle, out var r) ? new(r.Left / scale, r.Top / scale, w.ActualWidth, w.ActualHeight) : new(w.Left, w.Top, w.ActualWidth, w.ActualHeight);
+    }
+
     public void Place(Area? saved)
     {
         var primary = System.Windows.Forms.Screen.PrimaryScreen!;

@@ -198,7 +198,8 @@ internal sealed class VideoStream : IDisposable
                 if (_reader is null) return 0;
                 if (status < 0 || (flags & (Mf.FlagError | Mf.FlagEndOfStream)) != 0)
                 {
-                    Failure = status < 0 ? status : unchecked((int)0xC00D3E84); // MF_E_END_OF_STREAM
+                    // Una capturadora no tiene final: si lo anuncia es que se desconectó (MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED). En un archivo sí es el final (MF_E_END_OF_STREAM).
+                    Failure = status < 0 ? status : unchecked((int)(!Paced && (flags & Mf.FlagEndOfStream) != 0 ? 0xC00D3EA2 : 0xC00D3E84));
                     _reader = null;
                     arrived.Set();
                     return 0;

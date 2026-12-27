@@ -52,7 +52,7 @@ fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
     var byGame by rememberSaveable { mutableStateOf(hub.store.historyByGame) }
     var spread by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val days = remember { mutableStateMapOf<String, List<PlayDay>>() }
-    var clearing by remember { mutableStateOf(false) }
+    var clearing by rememberSaveable { mutableStateOf(false) }
     var open by remember { mutableStateOf<Session?>(null) }
     val r = record ?: return
     // También al llegar partidas nuevas: lo que está a la vista se pone al día.

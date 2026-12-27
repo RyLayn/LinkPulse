@@ -106,6 +106,7 @@
  "No se pudo consultar GitHub. Comprueba tu conexión.": "GitHub could not be reached. Check your connection.",
  "El PC no responde.": "The PC is not responding.",
  "No se pudo completar.": "Could not be completed.",
+ "No se pudo descargar ninguna portada. Prueba más tarde.": "No covers could be downloaded. Try again later.",
  "Vinculado con {0}": "Paired with {0}",
  "No se pudo vincular.": "Could not pair.",
  "Tiempo: {0}": "Time: {0}",
@@ -333,5 +334,7 @@
  "Las que ves se guardan en este móvil para que carguen antes y se vean sin Internet. Ocupan {0} MB de 400 como máximo.": "The ones you see are stored on this phone so they load faster and work offline. They use {0} MB of a 400 MB limit.",
  "Borrar las portadas guardadas": "Delete the saved covers",
  "Límite de horas y botón rápido": "Hour limit and quick button",
- "Catálogo, novedades y portadas": "Catalog, new games and covers"
+ "Catálogo, novedades y portadas": "Catalog, new games and covers",
+ "Petición no válida.": "Invalid request.",
+ "Operación desconocida.": "Unknown operation."
 }

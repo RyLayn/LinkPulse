@@ -3,6 +3,13 @@
 ## 1.13.1
 
 - Removed the Android home screen widget. The Quick Settings button and the notification still let you pause or stop your game.
+- **More reliable cover downloads**, on Windows and Android. Stopping and starting again right away works, covers on servers that no longer exist cannot hold up the rest, slow connections are not cut off, and choosing Complete is remembered even if the catalog update fails or you close the app.
+- Changing another setting or restoring a backup can no longer lower the cover limit and delete covers you had just downloaded.
+- **The console viewer retries on its own** after a temporary error, and the mini window and full screen stay open while it does. Clips now use the sound delay you chose, and are recorded with the processor if the graphics card cannot do it.
+- The window and the mini window return to the right place with two monitors at different scales, and a window as tall as the screen no longer stops LinkPulse from opening.
+- The Android history and "Today" are up to date when you come back to the app the next day.
+- Smoother details: progress bars, dialogs and notices are animated, and screen readers announce more.
+- The README is now also available in Spanish.
 
 ## 1.13.0
 

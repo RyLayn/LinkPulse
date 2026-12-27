@@ -123,7 +123,7 @@ public sealed class RemoteServer : IAsyncDisposable
     /// <summary>Crea el enlace del código QR. Contiene un secreto de un solo uso que caduca a los 5 minutos.</summary>
     public string CreatePairingLink()
     {
-        if (!IsRunning) throw new InvalidOperationException(Error ?? "El control desde el móvil está desactivado.");
+        if (!IsRunning) throw new InvalidOperationException(Error ?? Lang.Tr("El control desde el móvil está desactivado."));
         lock (_gate) (_code, _codeUntil) = (RemoteIdentity.Base64Url(RandomNumberGenerator.GetBytes(16)), _time.GetUtcNow() + CodeLife);
         return $"s2dp://vincular?v=1&h={string.Join(',', LocalAddresses())}&p={Port}&f={_identity!.Fingerprint}&c={_code}&n={Uri.EscapeDataString(Environment.MachineName)}";
     }
@@ -206,7 +206,7 @@ public sealed class RemoteServer : IAsyncDisposable
                 if (await client.ReadAsync(idle.Token) is not { } message) return;
                 JsonObject answer;
                 try { answer = Handle(message); }
-                catch (Exception ex) when (ex is InvalidOperationException or FormatException or JsonException or ArgumentException or OverflowException)
+                catch (Exception ex) when (ex is InvalidOperationException or FormatException or JsonException or ArgumentException or OverflowException or System.Data.Common.DbException)
                 {
                     answer = new JsonObject { ["error"] = "Petición no válida." };
                     Log.Warn("Petición del móvil no válida: " + ex.Message);

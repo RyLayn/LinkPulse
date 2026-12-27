@@ -201,5 +201,8 @@ class ModelTest {
         val checks = java.util.concurrent.atomic.AtomicInteger(); val before = asked.get()
         assertEquals(3, getAll(listOf(1, 2, 3), 2, 1, { checks.incrementAndGet() < 5 }, { _, _ -> }) { asked.incrementAndGet(); Got.SAVED })
         assertEquals(before + 3, asked.get())
+        // Con Internet pero con un servidor bloqueado, guarda las demás y termina en vez de insistir para siempre.
+        val part = kotlinx.coroutines.withTimeout(20_000) { getAll((0 until 100).toList(), 6, 2, { false }, { _, _ -> }, { true }) { if (it % 3 == 0) Got.OFFLINE else Got.SAVED } }
+        assertEquals(66, part)
     }
 }

@@ -12,12 +12,15 @@ public static class WindowFit
         if (saved is { Width: > 0, Height: > 0 } s && screens.MaxBy(a => Overlap(a, s)) is var best && Overlap(best, s) > 0)
         {
             var (w, h) = (Math.Min(s.Width, best.Width), Math.Min(s.Height, best.Height));
-            return new(Math.Clamp(s.X, best.X, best.X + best.Width - w), Math.Clamp(s.Y, best.Y, best.Y + best.Height - h), w, h);
+            return new(Inside(s.X, best.X, best.X + best.Width - w), Inside(s.Y, best.Y, best.Y + best.Height - h), w, h);
         }
         var main = screens[0];
         var (fw, fh) = (Math.Min(width, main.Width * 0.94), Math.Min(height, main.Height * 0.94));
         return new(main.X + (main.Width - fw) / 2, main.Y + (main.Height - fh) / 2, fw, fh);
     }
+
+    /// <summary>Con escalas como 125 % el redondeo puede dejar el máximo una pizca por debajo del mínimo, y Math.Clamp no lo admite.</summary>
+    private static double Inside(double value, double min, double max) => Math.Max(min, Math.Min(value, max));
 
     private static double Overlap(Area a, Area b) =>
         Math.Max(0, Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X)) * Math.Max(0, Math.Min(a.Y + a.Height, b.Y + b.Height) - Math.Max(a.Y, b.Y));

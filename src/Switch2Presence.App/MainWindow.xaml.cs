@@ -100,13 +100,14 @@ public partial class MainWindow : Window
     {
         var b = RestoreBounds;
         if (b.IsEmpty) return;
-        App.Host.Settings.Update(s => (s.Window, s.WindowMaximized) = (new Area(b.X, b.Y, b.Width, b.Height), WindowState == WindowState.Maximized));
+        var spot = WindowState == WindowState.Normal ? MiniWindow.Spot(this) : new Area(b.X, b.Y, b.Width, b.Height);
+        App.Host.Settings.Update(s => (s.Window, s.WindowMaximized) = (spot, WindowState == WindowState.Maximized));
     }
 
     /// <summary>Al cambiar de resolución o quitar un monitor, la ventana no debe quedar fuera ni ser mayor que la pantalla.</summary>
     private void OnDisplay(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
     {
-        if (WindowState == WindowState.Normal && _before is null) Place(new Area(Left, Top, ActualWidth, ActualHeight));
+        if (WindowState == WindowState.Normal && _before is null) Place(MiniWindow.Spot(this));
     });
 
     /// <summary>En ventanas estrechas la barra lateral se queda en los iconos.</summary>

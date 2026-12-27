@@ -14,6 +14,7 @@ public partial class CalibrationDialog : Window
     public CalibrationDialog()
     {
         InitializeComponent();
+        Loaded += (_, _) => Motion.Enter((FrameworkElement)Content, 8);
         Localize.Apply(this);
         this.FitToScreen();
         Closed += (_, _) => _closed.Cancel();

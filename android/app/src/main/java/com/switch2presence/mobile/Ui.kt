@@ -2,6 +2,7 @@ package com.switch2presence.mobile
 
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -45,6 +46,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -146,15 +148,17 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
 }
 
 @Composable
-internal fun Cover(game: Game, modifier: Modifier) {
-    var alt by remember(game.id) { mutableStateOf(false) }
+internal fun Cover(game: Game, modifier: Modifier, large: Boolean = false) {
+    var failed by remember(game.id, game.cover) { mutableIntStateOf(0) }
     val context = LocalContext.current
-    val url: Any? = remember(game.id, game.cover, alt) { (if (alt) null else context.hub.covers.find(game)) ?: if (alt) game.alt else game.cover ?: game.alt }
+    // La guardada con todo el catálogo está reducida: en grande se prefiere la original si se puede cargar.
+    val all = remember(game.id, game.cover) { context.hub.covers.find(game).let { f -> if (large) listOfNotNull(game.cover, f, game.alt) else listOfNotNull(f, game.cover, game.alt) } }
+    val url: Any? = all.getOrNull(failed)
     val fade = LocalSkin.current.motion
     val request = remember(url, fade) { url?.let { ImageRequest.Builder(context).data(it).crossfade(if (fade) 180 else 0).build() } }
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
         if (url == null) Icon(painterResource(R.drawable.ic_games), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        else AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { if (!alt && game.alt != null) alt = true })
+        else AsyncImage(request, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, onError = { if (failed < all.lastIndex) failed++ })
     }
 }
 
@@ -172,7 +176,7 @@ internal val Spoken: Locale get() = Locale.getDefault().takeIf { it.language == 
 internal fun count(n: Int) = String.format(Spoken, "%,d", n)
 
 @Composable
-internal fun Title(text: String) = Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+internal fun Title(text: String) = Text(text, Modifier.semantics { heading() }, fontSize = 24.sp, fontWeight = FontWeight.Bold)
 
 @Composable
 internal fun Note(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) = Text(text, modifier, color = color, fontSize = 14.sp, lineHeight = 20.sp)
@@ -316,7 +320,7 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
             p.detail?.let { DetailButton(it, busy, hub::setDetail) }
             actions()
         } else Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally) {
-            Cover(p.game, Modifier.size((room.height * 0.27f).coerceIn(130.dp, 300.dp)))
+            Cover(p.game, Modifier.size((room.height * 0.27f).coerceIn(130.dp, 300.dp)), large = true)
             name(TextAlign.Center); Elapsed(p); state(); card()
             p.detail?.let { DetailButton(it, busy, hub::setDetail) }
             actions()
@@ -404,11 +408,12 @@ private fun Author() {
 @Composable
 private fun Strip(title: String, games: List<Game>, size: Dp, play: (Game) -> Unit, modifier: Modifier = Modifier, dates: Boolean = false, action: String = tr("Ver la ficha")) {
     if (games.isEmpty()) return
+    val motion = LocalSkin.current.motion
     Column(modifier, Arrangement.spacedBy(10.dp)) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(games, key = { it.id }) { g ->
-                Column(Modifier.animateItem().width(size).press(action) { play(g) }, Arrangement.spacedBy(6.dp)) {
+                Column((if (motion) Modifier.animateItem() else Modifier).width(size).press(action) { play(g) }, Arrangement.spacedBy(6.dp)) {
                     Cover(g, Modifier.size(size))
                     Text(g.title, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     if (dates) g.released?.let { Text(day(it), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 16.sp) }
@@ -425,7 +430,7 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<Game?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    var adding by rememberSaveable { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<Game>?>(null) }
     val grid = rememberLazyGridState()
     val today = LocalDate.now()
@@ -501,7 +506,7 @@ internal fun GameSheet(hub: Hub, g: Game, favorite: Boolean, play: (Game) -> Uni
 
 @Composable
 internal fun Confirm(title: String, text: String, action: String, close: () -> Unit, accept: () -> Unit) = AlertDialog(close,
-    confirmButton = { TextButton({ close(); accept() }) { Text(action, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(close) { Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurface) } }, title = { Text(title) }, text = { Text(text) })
+    confirmButton = { TextButton({ close(); accept() }) { Text(action, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(close) { Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurface) } }, title = { Text(title) }, text = { Text(text, Modifier.verticalScroll(rememberScrollState())) })
 
 @Composable
 private fun AddDialog(hub: Hub, initial: String, close: () -> Unit) {
@@ -695,12 +700,22 @@ private fun CatalogPanel(hub: Hub) = Column(verticalArrangement = Arrangement.sp
         val going by hub.covers.state.collectAsStateWithLifecycle()
         var choosing by rememberSaveable { mutableStateOf(false) }
         LineButton({ choosing = true }, Modifier.fillMaxWidth(), enabled = games != null) { Text(tr("Actualizar el catálogo")) }
-        going?.let { s ->
-            Note(coverNote(s), MaterialTheme.colorScheme.onSurface)
-            LinearProgressIndicator({ s.done.toFloat() / s.total }, Modifier.fillMaxWidth(), color = LocalSkin.current.accent, trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {})
-            LineButton({ hub.covers.stop() }, Modifier.fillMaxWidth()) { Text(tr("Detener la descarga")) }
+        val motion = LocalSkin.current.motion
+        var last by remember { mutableStateOf(going) }
+        going?.let { last = it }
+        AnimatedVisibility(going != null, enter = if (motion) expandVertically(tween(240)) + fadeIn(tween(240)) else EnterTransition.None, exit = if (motion) shrinkVertically(tween(200)) + fadeOut(tween(120)) else ExitTransition.None) {
+            last?.let { s ->
+                val part by animateFloatAsState(s.done.toFloat() / s.total, if (motion) tween(300) else snap(), label = "portadas")
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Note(coverNote(s), MaterialTheme.colorScheme.onSurface)
+                    LinearProgressIndicator({ part }, Modifier.fillMaxWidth(), color = LocalSkin.current.accent, trackColor = MaterialTheme.colorScheme.surfaceVariant, drawStopIndicator = {})
+                    LineButton({ hub.covers.stop() }, Modifier.fillMaxWidth()) { Text(tr("Detener la descarga")) }
+                }
+            }
         }
-        if (choosing) UpdateDialog(hub) { choosing = false }
+        // Sin permiso la descarga funciona igual, pero no se ve cómo va fuera de la app.
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        if (choosing) UpdateDialog(hub, { if (android.os.Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) }) { choosing = false }
     }
     Panel(tr("Portadas guardadas")) {
         var size by remember { mutableStateOf<Long?>(null) }
@@ -718,7 +733,7 @@ private fun CatalogPanel(hub: Hub) = Column(verticalArrangement = Arrangement.sp
 
 /** Rápida, como siempre, o completa: con las portadas de todo el catálogo guardadas en el móvil. */
 @Composable
-private fun UpdateDialog(hub: Hub, close: () -> Unit) {
+private fun UpdateDialog(hub: Hub, askNotifications: () -> Unit, close: () -> Unit) {
     var missing by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) { missing = hub.covers.missing() }
     val room = missing?.let { hub.covers.free() - AllCovers.RESERVE > it * AllCovers.KEPT * 1024L } ?: false
@@ -731,7 +746,7 @@ private fun UpdateDialog(hub: Hub, close: () -> Unit) {
                 n < 30 -> tr("Ya tienes todas las portadas guardadas. Descarga solo las de los juegos nuevos.")
                 !room -> tr("No hay espacio: hacen falta unos {0} libres.", size(n * AllCovers.KEPT / 1024 + 300))
                 else -> tr("Guarda para siempre en este móvil las {0} portadas que faltan: cargan antes y se ven sin Internet. Descarga unos {1} y ocupa unos {2}. Tarda varios minutos y puedes seguir usando el móvil.", count(n), size(n * AllCovers.DOWN / 1024), size(n * AllCovers.KEPT / 1024))
-            } + if (n != null && n >= 30 && room && hub.covers.metered) " " + tr("Ahora estás usando datos móviles.") else "", n != null && (n < 30 || room)) { close(); hub.updateAll() }
+            } + if (n != null && n >= 30 && room && hub.covers.metered) " " + tr("Ahora estás usando datos móviles.") else "", n != null && (n < 30 || room)) { close(); if ((n ?: 0) >= 30) askNotifications(); hub.updateAll() }
         }
     })
 }

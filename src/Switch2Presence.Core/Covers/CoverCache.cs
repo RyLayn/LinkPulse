@@ -37,7 +37,8 @@ public sealed class CoverCache(HttpClient http, string folder)
         if (ValidateUrl(url) is { Ok: false } invalid) return invalid;
         try
         {
-            var bytes = await ReadAsync(url, ct);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var bytes = await ReadAsync(url, limit);
             await StoreAsync(FileFor(url), bytes);
             _failed.TryRemove(url, out _);
             return new CoverCheck(true);
@@ -125,6 +126,8 @@ public sealed class CoverCache(HttpClient http, string folder)
     /// <summary>Las que aún no están guardadas, sin repetir.</summary>
     public IReadOnlyList<(string? Url, string? Alt)> Missing(IEnumerable<(string? Url, string? Alt)> covers)
     {
+        // Restos de una descarga cortada al apagar el equipo.
+        foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*.tmp")) if (f.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1)) TryDelete(f.FullName);
         var saved = Directory.EnumerateFiles(folder, "*.img").Select(Path.GetFileName).ToHashSet();
         bool Has(string? url) => url is not null && saved.Contains(Path.GetFileName(FileFor(url)));
         return [.. covers.Where(c => (c.Url ?? c.Alt) is not null && !Has(c.Url) && !Has(c.Alt)).DistinctBy(c => c.Url ?? c.Alt)];
@@ -132,32 +135,39 @@ public sealed class CoverCache(HttpClient http, string folder)
 
     /// <summary>Espacio libre que se deja siempre en el disco.</summary>
     public const long Reserve = 500L * 1024 * 1024;
-    public long FreeBytes() => new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace;
+    public long FreeBytes()
+    {
+        try { return new DriveInfo(Path.GetFullPath(folder)).AvailableFreeSpace; }
+        catch (ArgumentException) { return long.MaxValue; } // En una carpeta de red no se puede saber.
+    }
 
     /// <summary>Primera espera cuando falla la conexión; crece hasta seis veces más.</summary>
     public TimeSpan RetryPause { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>Si hay Internet según Windows. Sirve para no esperar sin fin a un servidor que ya no existe.</summary>
+    public Func<bool> Online { get; init; } = () => false;
     private volatile bool _quiet;
 
     /// <summary>
     /// Descarga todas las de la lista. Deja huecos libres para lo que se esté viendo. Si se va la conexión, espera y sigue donde iba:
-    /// solo termina antes si se cancela o no queda sitio en el disco. Lo ya guardado se queda siempre.
+    /// solo termina antes si se cancela, no queda sitio en el disco o, con Internet, el servidor lleva varios intentos sin contestar. Lo ya guardado se queda siempre.
     /// </summary>
     /// <param name="progress">Cuántas están resueltas y si está esperando a que vuelva la conexión.</param>
     /// <returns>Cuántas se han guardado. Las demás ya no existen en el servidor.</returns>
-    /// <exception cref="IOException">No queda sitio.</exception>
+    /// <exception cref="IOException">No queda sitio, o el servidor no contesta y faltan muchas.</exception>
     public async Task<int> KeepAllAsync(IReadOnlyList<(string? Url, string? Alt)> covers, IProgress<(int Done, bool Waiting)>? progress, CancellationToken ct = default)
     {
-        var (done, added, turns) = (0, 0, 0);
+        var (done, added, turns, barren) = (0, 0, 0, 0);
         var full = false;
         var settled = new bool[covers.Count];
         var tries = new int[covers.Count];
+        var since = new int[covers.Count]; // Cuántas se habían guardado cuando falló por primera vez.
         List<int> pending = [.. Enumerable.Range(0, covers.Count)];
         _quiet = true; // Sin red, cada intento fallido llenaría el registro.
         try
         {
             for (var pause = RetryPause; pending.Count > 0;)
             {
-                var (before, failed) = (added, 0);
+                var (before, failed, heard) = (added, 0, false);
                 using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 try
                 {
@@ -165,8 +175,10 @@ public sealed class CoverCache(HttpClient http, string folder)
                     {
                         if (Interlocked.Increment(ref turns) % 100 == 1 && FreeBytes() < Reserve) { full = true; await stop.CancelAsync(); return; }
                         var (saved, again, answered) = await TryAsync(covers[n], token);
+                        if (answered) heard = true;
+                        if (!saved && tries[n] == 0) since[n] = Volatile.Read(ref added);
                         if (saved) { Interlocked.Increment(ref added); Interlocked.Exchange(ref failed, 0); }
-                        else if (again && !(++tries[n] >= 5 && (answered || pending.Count < 5)))
+                        else if (again && !(++tries[n] >= 5 && (answered || Volatile.Read(ref added) > since[n]))) // Las demás sí llegan: el problema es de esa.
                         {
                             if (Interlocked.Increment(ref failed) >= 12) await stop.CancelAsync(); // No hay red: no tiene sentido probar con las demás.
                             return;
@@ -177,10 +189,15 @@ public sealed class CoverCache(HttpClient http, string folder)
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
                 if (full) throw new IOException(Tr("Queda poco espacio en el disco."));
-                pending = pending.FindAll(n => !settled[n]);
+                pending = [.. pending.Where(n => !settled[n]).OrderBy(n => tries[n])]; // Antes las que aún no se han probado: unas pocas rotas no deben cerrar el paso.
                 if (pending.Count == 0) break;
-                if (added > before) pause = RetryPause;
-                progress?.Report((done, true));
+                if (added > before) (pause, barren) = (RetryPause, 0);
+                else if (++barren >= 8 && Online())
+                {
+                    if (pending.Count >= 30) throw new IOException(Tr("El servidor de las portadas no contesta."));
+                    break; // Unas pocas de servidores que ya no existen.
+                }
+                progress?.Report((done, added == before && !heard));
                 await Task.Delay(pause, ct);
                 pause = TimeSpan.FromTicks(Math.Min(pause.Ticks * 2, RetryPause.Ticks * 6));
             }
@@ -242,11 +259,11 @@ public sealed class CoverCache(HttpClient http, string folder)
 
     private async Task<string?> DownloadAsync(string url, string file)
     {
-        await EnterAsync();
+        await EnterAsync().ConfigureAwait(false); // Nada de esto necesita el hilo de la interfaz.
         try
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-            await StoreAsync(file, await ReadAsync(url, timeout.Token));
+            using var timeout = new CancellationTokenSource();
+            await StoreAsync(file, await ReadAsync(url, timeout).ConfigureAwait(false)).ConfigureAwait(false);
             _failed.TryRemove(url, out _);
             return file;
         }
@@ -263,17 +280,21 @@ public sealed class CoverCache(HttpClient http, string folder)
         }
     }
 
-    private async Task<byte[]> ReadAsync(string url, CancellationToken ct)
+    /// <summary>El límite es el tiempo sin recibir nada: con una conexión lenta la imagen acaba llegando.</summary>
+    private async Task<byte[]> ReadAsync(string url, CancellationTokenSource limit)
     {
-        using var r = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        var (ct, idle) = (limit.Token, TimeSpan.FromSeconds(25));
+        limit.CancelAfter(idle);
+        using var r = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         r.EnsureSuccessStatusCode();
         if (r.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException(Tr("La imagen supera los 10 MB."));
-        await using var stream = await r.Content.ReadAsStreamAsync(ct);
+        using var stream = await r.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var memory = new MemoryStream();
         var buffer = new byte[81920];
         int n;
-        while ((n = await stream.ReadAsync(buffer, ct)) > 0)
+        while ((n = await stream.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
         {
+            limit.CancelAfter(idle);
             memory.Write(buffer, 0, n);
             if (memory.Length > MaxBytes) throw new InvalidDataException(Tr("La imagen supera los 10 MB."));
         }
@@ -284,8 +305,12 @@ public sealed class CoverCache(HttpClient http, string folder)
     private static async Task StoreAsync(string file, byte[] bytes)
     {
         var temp = $"{file}.{Guid.NewGuid():N}.tmp";
-        await File.WriteAllBytesAsync(temp, bytes);
-        File.Move(temp, file, overwrite: true);
+        try
+        {
+            await File.WriteAllBytesAsync(temp, bytes).ConfigureAwait(false);
+            File.Move(temp, file, overwrite: true);
+        }
+        catch { TryDelete(temp); throw; }
     }
 
     private string FileFor(string url) => Path.Combine(folder, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(url)))[..40] + ".img");

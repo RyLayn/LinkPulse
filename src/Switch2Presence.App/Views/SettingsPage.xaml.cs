@@ -267,6 +267,10 @@ public partial class SettingsPage : UserControl, IPage
     /// <summary>Guarda lo que se esté escribiendo: al cerrar la ventana, el cuadro no llega a perder el foco.</summary>
     public void Commit() => OnChange(this, new RoutedEventArgs());
 
+    /// <summary>El límite solo se guarda si se escribió: también lo cambia la descarga de portadas, y guardar el de antes las borraría.</summary>
+    private bool _limitEdited;
+    private void LimitEdited(object s, TextChangedEventArgs e) { if (CacheLimit.IsKeyboardFocused) _limitEdited = true; }
+
     private void OnChange(object sender, RoutedEventArgs e)
     {
         if (_loading || _discard) return;
@@ -303,8 +307,9 @@ public partial class SettingsPage : UserControl, IPage
             s.AutoUpdateCatalog = AutoCatalog.IsChecked == true;
             s.CheckUpdates = AutoUpdate.IsChecked == true;
             s.Animations = Animate.IsChecked == true;
-            s.CoverCacheLimitMb = Number(CacheLimit, 50, 20000, s.CoverCacheLimitMb);
+            if (_limitEdited) s.CoverCacheLimitMb = Number(CacheLimit, 50, 20000, s.CoverCacheLimitMb);
         });
+        _limitEdited = false;
         Refresh();
     }
 
@@ -353,7 +358,7 @@ public partial class SettingsPage : UserControl, IPage
         var command = $"/c netsh advfirewall firewall delete rule name=\"{OldRule}\" & netsh advfirewall firewall delete rule name=\"{Rule}\" & netsh advfirewall firewall add rule name=\"{Rule}\" dir=in action=allow program=\"{Environment.ProcessPath}\" remoteip=localsubnet profile=any enable=yes";
         try
         {
-            using var p = Process.Start(new ProcessStartInfo("cmd.exe", command) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden })!;
+            using var p = Process.Start(new ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe"), command) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden })!;
             await p.WaitForExitAsync();
             _firewall = p.ExitCode == 0 ? (Tr("Permitido en el cortafuegos para tu red local."), "Good") : (Tr("Windows no pudo crear la regla del cortafuegos."), "Bad");
             ShowRemote();
@@ -423,8 +428,10 @@ public partial class SettingsPage : UserControl, IPage
             var choice = Ask.Choose(this, Tr("Actualizar el catálogo"), (Tr("Rápida"), Tr("Busca juegos nuevos. Las portadas se cargan por Internet la primera vez que las ves.")), (Tr("Completa, con todas las portadas"), all));
             if (choice < 0) return;
             if (choice == 1 && Host.Covers.FreeBytes() - Core.Covers.CoverCache.Reserve < megas * 1048576) { Ask.Tell(this, Tr("No hay espacio suficiente"), Tf($"Hacen falta unos {Size(megas + 500)} libres en el disco.")); return; }
-            var (added, _) = await Host.UpdateCatalogAsync(new Progress<string>(t => CatalogNote.Text = t), all: choice == 1);
-            if (choice == 1) { Host.Settings.Update(x => x.KeepAllCovers = true); KeepCovers(); }
+            if (choice == 1) Host.Settings.Update(x => x.KeepAllCovers = true); // Desde ya: si se cierra LinkPulse a medias, seguirá al abrirlo.
+            int added;
+            try { (added, _) = await Host.UpdateCatalogAsync(new Progress<string>(t => CatalogNote.Text = t), all: choice == 1); }
+            finally { if (choice == 1) KeepCovers(); } // Aunque el catálogo falle, las portadas de los juegos que ya hay sí se guardan.
             ShowCatalog();
             CatalogNote.Text = (added == 0 ? Tr("No hay juegos nuevos. ") : added == 1 ? Tr("1 juego nuevo. ") : Tf($"{added} juegos nuevos. ")) + CatalogNote.Text;
         }
@@ -436,8 +443,11 @@ public partial class SettingsPage : UserControl, IPage
     private const int CoverKb = 79;
     private static string Size(double megas) => megas >= 1000 ? Tf($"{megas / 1024:0.0} GB") : Tf($"{Math.Max(1, megas):0} MB");
 
+    private static bool _telling; // Un solo aviso aunque se pida dos veces.
     private async void KeepCovers()
     {
+        if (_telling) { _ = Host.KeepAllCoversAsync(); return; }
+        _telling = true;
         var window = Window.GetWindow(this); // Puede terminar con otra página delante.
         try
         {
@@ -445,7 +455,8 @@ public partial class SettingsPage : UserControl, IPage
             Toast.Show(window, Tr("Portadas guardadas"), added == 0 ? Tr("Ya las tenías todas.") : Tf($"{added:N0} portadas nuevas. Ya se ven sin Internet."));
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { Log.Warn("Portadas del catálogo a medias: " + ex.Message); Toast.Show(window, Tr("Descarga de portadas a medias"), ex.Message + " " + Tr("Lo descargado se conserva; seguirá sola cuando haya sitio.")); }
+        catch (Exception ex) { Log.Warn("Portadas del catálogo a medias: " + ex.Message); Toast.Show(window, Tr("Descarga de portadas a medias"), ex.Message + " " + Tr("Lo descargado se conserva; seguirá sola más tarde.")); }
+        finally { _telling = false; }
         ShowCache();
     }
 
@@ -457,9 +468,11 @@ public partial class SettingsPage : UserControl, IPage
         var p = Host.CoversProgress;
         var step = p is null ? -1 : p.Done / 500;
         if (step != _coverStep) { _coverStep = step; ShowCache(); } // Lo que ocupa, de vez en cuando.
+        var hidden = CoversPanel.Visibility != Visibility.Visible;
         CoversPanel.Visibility = p is null ? Visibility.Collapsed : Visibility.Visible;
         if (p is null) return;
-        CoversBar.ScaleX = (double)p.Done / p.Total;
+        if (hidden) Motion.Enter(CoversPanel, 8);
+        Motion.Fill(CoversBar, (double)p.Done / p.Total);
         var spent = (Environment.TickCount64 - p.Since) / 1000.0;
         CoversNote.Text = p.Waiting ? Tf($"Guardadas {p.Done:N0} de {p.Total:N0}. Sin conexión: seguirá sola en cuanto vuelva.") : Tf($"Guardando portadas: {p.Done:N0} de {p.Total:N0}.") + (p.Done < 50 || spent < 5 ? "" : " " + Tf($"Quedan unos {Math.Max(1, Math.Round(spent / p.Done * (p.Total - p.Done) / 60)):0} min."));
     }
@@ -472,7 +485,7 @@ public partial class SettingsPage : UserControl, IPage
         var size = Size(await Task.Run(Host.Covers.SizeBytes) / 1048576.0);
         var all = Host.Settings.Current.KeepAllCovers;
         CacheNote.Text = Tf($"Ocupan {size}.") + (all ? " " + Tr("Las de todo el catálogo se guardan para siempre, sin límite de tamaño.") : "");
-        CacheLimit.Text = Host.Settings.Current.CoverCacheLimitMb.ToString();
+        if (!_limitEdited) CacheLimit.Text = Host.Settings.Current.CoverCacheLimitMb.ToString();
         CacheLimitPanel.Visibility = all ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -481,8 +494,9 @@ public partial class SettingsPage : UserControl, IPage
         if (Host.Settings.Current.KeepAllCovers)
         {
             if (!Ask.Confirm(this, Tr("¿Borrar todas las portadas?"), Tr("Se quitan las de todo el catálogo. Para verlas sin Internet tendrás que descargarlas otra vez."), Tr("Borrar"))) return;
+            var limit = Host.Settings.Current.CoverCacheLimitMb;
             await Host.StopCoversAsync();
-            Host.Settings.Update(x => x.CoverCacheLimitMb = 500);
+            Host.Settings.Update(x => x.CoverCacheLimitMb = limit);
         }
         await Task.Run(Host.Covers.Clear);
         ShowCache();

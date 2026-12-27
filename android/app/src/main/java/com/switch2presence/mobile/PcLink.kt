@@ -150,7 +150,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         try {
             l.send(JSONObject().put("op", op).put("n", n).apply(extra))
             val o = withTimeout(8000) { answer.await() }
-            o.text("error")?.let { throw IOException(it) }
+            o.text("error")?.let { throw IOException(tr(it)) } // El PC los manda siempre en español.
             o.optJSONObject("state")?.let(::apply)
             return o
         } finally { l.pending.remove(n) }

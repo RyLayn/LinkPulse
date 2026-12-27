@@ -57,11 +57,11 @@ internal sealed unsafe partial class AudioLink : IDisposable
     private AudioBuffer? _buffer;
 
     public volatile float Volume;
-    /// <summary>Recibe también el sonido, sin volumen ni retraso, para los clips.</summary>
+    /// <summary>Recibe también el sonido, sin volumen, para los clips. El retraso elegido lo aplican al guardar.</summary>
     public volatile ClipRecorder? Clips;
-    /// <summary>Salida en uso; con «predeterminada» puede cambiar en Windows y hay que volver a abrir.</summary>
     /// <summary>Milisegundos que se retrasa el sonido a propósito.</summary>
     public volatile int DelayMs;
+    /// <summary>Salida en uso; con «predeterminada» puede cambiar en Windows y hay que volver a abrir.</summary>
     public volatile string? OutputId;
     public volatile string? OutputName;
     public volatile bool Bluetooth, Running;

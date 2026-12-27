@@ -89,6 +89,9 @@ public sealed class TrayIcon : IDisposable
         _host.Capture.CardChanged -= OnCardChanged;
         _host.Activity.AutoStopped -= OnAutoStopped;
         _icon.Visible = false;
+        var (menu, image) = (_icon.ContextMenuStrip, _icon.Icon);
         _icon.Dispose();
+        menu?.Dispose();
+        image?.Dispose();
     }
 }

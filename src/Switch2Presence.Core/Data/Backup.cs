@@ -29,7 +29,7 @@ public static class Backup
     [
         nameof(AppSettings.RemoteDevices), nameof(AppSettings.RemoteEnabled), nameof(AppSettings.RemotePort), nameof(AppSettings.CaptureDevicePath), nameof(AppSettings.ViewerInput), nameof(AppSettings.ViewerOutput),
         nameof(AppSettings.ViewerFormat), nameof(AppSettings.Window), nameof(AppSettings.WindowMaximized), nameof(AppSettings.MiniWindow), nameof(AppSettings.CapturesFolder), nameof(AppSettings.LastUpdateCheckUtc), nameof(AppSettings.LatestVersion), nameof(AppSettings.DismissedVersion),
-        nameof(AppSettings.LastCatalogUpdateUtc), nameof(AppSettings.LastFullCatalogUtc), nameof(AppSettings.KeepAllCovers)
+        nameof(AppSettings.LastCatalogUpdateUtc), nameof(AppSettings.LastFullCatalogUtc), nameof(AppSettings.KeepAllCovers), nameof(AppSettings.CoverCacheLimitMb)
     ];
 
     public static void Export(Database db, AppSettings settings, string file)

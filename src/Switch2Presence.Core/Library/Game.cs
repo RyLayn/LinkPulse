@@ -24,7 +24,7 @@ public sealed class Game
     /// <summary>Título sin acentos ni símbolos, para buscar y ordenar.</summary>
     public string SearchKey { get; private set; } = "";
     /// <summary>Consola o, si aún no ha salido, su fecha.</summary>
-    public string Caption => Released is { } r && string.CompareOrdinal(r, DateTime.Today.ToString("yyyy-MM-dd")) > 0 && DateTime.TryParse(r, out var d) ? Tf($"Sale el {d.ToString("d MMM yyyy", Infrastructure.Lang.Culture)}") : PlatformName;
+    public string Caption => Released is { } r && string.CompareOrdinal(r, DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)) > 0 && DateTime.TryParse(r, System.Globalization.CultureInfo.InvariantCulture, out var d) ? Tf($"Sale el {d.ToString("d MMM yyyy", Infrastructure.Lang.Culture)}") : PlatformName;
     public string PlatformName => Platform == GamePlatform.Switch2 ? "Nintendo Switch 2" : "Nintendo Switch";
 }
 

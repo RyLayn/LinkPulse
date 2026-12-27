@@ -119,7 +119,7 @@ public sealed class GameLibrary(Database db)
     /// <summary>De la fecha más antigua a la más reciente. Las fechas ISO se ordenan como texto.</summary>
     private static IEnumerable<Game> ByRelease(Game[] all, DateTime from, DateTime to)
     {
-        var (first, last) = (from.ToString("yyyy-MM-dd"), to.ToString("yyyy-MM-dd"));
+        var (first, last) = (from.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), to.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         return all.Where(g => g.Released is { } r && string.CompareOrdinal(r, first) >= 0 && string.CompareOrdinal(r, last) <= 0).OrderBy(g => g.Released, StringComparer.Ordinal);
     }
 
@@ -267,7 +267,7 @@ public sealed class GameLibrary(Database db)
         using (var cmd = Database.Command(c, "SELECT value FROM meta WHERE key='catalog_version'"))
         {
             var current = cmd.ExecuteScalar() as string;
-            var seedDate = File.GetLastWriteTimeUtc(file).ToString("yyyy-MM-dd");
+            var seedDate = File.GetLastWriteTimeUtc(file).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
             // Las versiones son fechas ISO: el orden alfabético es el cronológico.
             if (current is not null && string.CompareOrdinal(current, seedDate) >= 0) return;
         }

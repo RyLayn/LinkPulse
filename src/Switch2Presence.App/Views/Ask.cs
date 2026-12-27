@@ -6,6 +6,9 @@ namespace Switch2Presence.App.Views;
 /// <summary>Avisos y preguntas con el aspecto de la aplicación, en lugar de los de Windows, que ignoran el tema.</summary>
 public static class Ask
 {
+    /// <summary>La ventana de la que sale la pregunta, si sigue abierta: pudo cerrarse a la bandeja mientras tanto.</summary>
+    private static Window? Over(DependencyObject from) => Window.GetWindow(from) is { } w && PresentationSource.FromVisual(w) is not null ? w : null;
+
     /// <returns>True solo si se pulsa la acción: cerrar la ventana o Escape cuentan como cancelar.</returns>
     public static bool Confirm(DependencyObject from, string title, string text, string action) => Show(from, title, text, action, cancel: true);
     public static void Tell(DependencyObject from, string title, string text) => Show(from, title, text, Tr("Entendido"), cancel: false);
@@ -21,7 +24,7 @@ public static class Ask
         var window = new Window
         {
             Title = "LinkPulse", Content = panel, Width = 460, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
-            Owner = Window.GetWindow(from), WindowStartupLocation = WindowStartupLocation.CenterOwner
+            Owner = Over(from), WindowStartupLocation = Over(from) is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner
         };
         for (var i = 0; i < options.Length; i++)
         {
@@ -63,7 +66,7 @@ public static class Ask
         var window = new Window
         {
             Title = "LinkPulse", Content = panel, Width = 440, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, ShowInTaskbar = false,
-            Owner = Window.GetWindow(from), WindowStartupLocation = WindowStartupLocation.CenterOwner
+            Owner = Over(from), WindowStartupLocation = Over(from) is null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner
         };
         window.SetResourceReference(Window.BackgroundProperty, "Bg");
         window.SetResourceReference(Window.ForegroundProperty, "Text");

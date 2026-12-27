@@ -22,7 +22,7 @@
       <Grid x:Name="Stage">
         <ScrollViewer x:Name="Empty" VerticalScrollBarVisibility="Auto"><StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Margin="24">
           <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="40" Foreground="#B8B8C0" HorizontalAlignment="Center"/>
-          <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
+          <TextBlock x:Name="EmptyTitle" AutomationProperties.LiveSetting="Polite" FontSize="18" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
           <TextBlock x:Name="EmptyNote" FontSize="14" Foreground="#B8B8C0" TextAlignment="Center" TextWrapping="Wrap"/>
           <Button x:Name="OpenButton" Style="{StaticResource BtnPrimary}" Content="Ver la consola" HorizontalAlignment="Center" Margin="0,18,0,0" Padding="22,11" Click="OnOpen"/>
         </StackPanel></ScrollViewer>
@@ -51,7 +51,7 @@
         </DockPanel>
         <Slider x:Name="Delay" Maximum="300" SmallChange="5" LargeChange="20" TickFrequency="5" IsSnapToTickEnabled="True" ValueChanged="OnDelay" PreviewMouseDoubleClick="OnDelayReset" AutomationProperties.Name="Retrasar el sonido, en milisegundos" ToolTip="Doble clic para volver a cero"/>
         <TextBlock Style="{StaticResource Note}" Text="Déjalo en 0 salvo que el sonido se adelante a la imagen."/>
-        <TextBlock x:Name="AudioNote" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+        <TextBlock x:Name="AudioNote" AutomationProperties.LiveSetting="Polite" Style="{StaticResource Note}" Margin="0,8,0,0"/>
         <TextBlock Style="{StaticResource H2}" Text="Imagen" Margin="0,20,0,10"/>
         <WrapPanel x:Name="Presets"/>
         <StackPanel x:Name="Sliders"/>

@@ -246,6 +246,27 @@ public class HistorySyncTests
         Assert.Equal(60, await covers.KeepAllAsync(all, null));
     }
 
+    /// <summary>Lo que hay en «muerto.com» nunca contesta; lo demás llega bien.</summary>
+    private sealed class Dead : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.Host == "muerto.com") throw new HttpRequestException("sin servidor");
+            return Task.FromResult(new HttpResponseMessage { Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, .. new byte[64]]) });
+        }
+    }
+
+    [Fact]
+    public async Task Un_servidor_que_ya_no_existe_no_deja_la_descarga_sin_terminar()
+    {
+        using var folder = new TempFolder();
+        var covers = new CoverCache(new HttpClient(new Dead()), Directory.CreateDirectory(folder.File("p")).FullName) { RetryPause = TimeSpan.FromMilliseconds(5), Online = () => true };
+        List<(string? Url, string? Alt)> all = [.. Enumerable.Range(0, 25).Select(i => ((string?)$"https://muerto.com/{i}.jpg", (string?)null)), .. Enumerable.Range(0, 100).Select(i => ((string?)$"https://a.com/{i}.jpg", (string?)null))];
+        Assert.Equal(100, await covers.KeepAllAsync(all, null).WaitAsync(TimeSpan.FromSeconds(20))); // Las rotas van delante y no cierran el paso.
+        Assert.Equal(0, await covers.KeepAllAsync(covers.Missing(all), null).WaitAsync(TimeSpan.FromSeconds(20)));
+        await Assert.ThrowsAsync<IOException>(() => covers.KeepAllAsync([.. Enumerable.Range(0, 60).Select(i => ((string?)$"https://muerto.com/x{i}.jpg", (string?)null))], null).WaitAsync(TimeSpan.FromSeconds(20)));
+    }
+
     private sealed class Images : HttpMessageHandler
     {
         public int Asked;

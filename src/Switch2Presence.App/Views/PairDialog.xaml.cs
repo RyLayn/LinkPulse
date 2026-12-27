@@ -14,6 +14,7 @@ public partial class PairDialog : Window
     public PairDialog()
     {
         InitializeComponent();
+        Loaded += (_, _) => Motion.Enter((FrameworkElement)Content, 8);
         Localize.Apply(this);
         Qr.Width = Qr.Height = Math.Clamp(SystemParameters.WorkArea.Height - 330, 190, 280);
         this.FitToScreen();

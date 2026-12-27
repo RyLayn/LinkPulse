@@ -25,6 +25,6 @@ public static class CapturePath
         name = string.Join(' ', name.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         if (name.Length > 80) name = name[..80];
         name = name.TrimEnd('.', ' ');
-        return name.Length == 0 ? Tr("Sin juego") : Reserved.Contains(name.Split('.')[0]) ? name + " (juego)" : name;
+        return name.Length == 0 ? Tr("Sin juego") : Reserved.Contains(name.Split('.')[0]) ? name + Tr(" (juego)") : name;
     }
 }

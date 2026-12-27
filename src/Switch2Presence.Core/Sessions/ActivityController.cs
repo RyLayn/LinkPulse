@@ -78,7 +78,9 @@ public sealed class ActivityController : IDisposable
         _stoppedBySignal = false;
         _clock.Restart(carried);
         (_touched, _carried) = (carried, carried);
-        _session = _history.Begin(game, _time.GetUtcNow());
+        // Sin sitio en el disco se pierde el historial de esta partida, no la actividad de Discord.
+        try { _session = _history.Begin(game, _time.GetUtcNow()); }
+        catch (Exception ex) { Log.Error("No se pudo empezar la sesión en el historial", ex); }
         Status = ActivityStatus.Playing;
         _autosave.Change(TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         Publish();
@@ -293,7 +295,17 @@ public sealed class ActivityController : IDisposable
 
     private void SaveProgress()
     {
-        try { lock (_gate) if (_session is { } id) _history.Save(id, _time.GetUtcNow(), Own, closed: false); }
+        try
+        {
+            long id;
+            TimeSpan own;
+            lock (_gate)
+            {
+                if (_session is not { } open) return;
+                (id, own) = (open, Own);
+            }
+            _history.Save(id, _time.GetUtcNow(), own, closed: false); // Fuera del candado: si la base está ocupada, la ventana no debe esperar.
+        }
         catch (Exception ex) { Log.Error("No se pudo guardar el progreso de la sesión", ex); }
     }
 

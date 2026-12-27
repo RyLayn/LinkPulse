@@ -44,7 +44,7 @@ public partial class AccountCard : UserControl
             if (!await App.Host.Account.SignOutAsync())
                 Ask.Tell(this, Tr("Cuenta desconectada"), Tr("El permiso ya no está en este PC, pero Discord no confirmó que lo haya anulado. Puedes quitarlo tú en Discord: Ajustes de usuario > Aplicaciones autorizadas."));
         }
-        catch (System.IO.IOException ex) { Ask.Tell(this, Tr("No se pudo borrar el permiso"), ex.Message); }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { Ask.Tell(this, Tr("No se pudo borrar el permiso"), ex.Message); }
         finally { Leave.IsEnabled = true; Refresh(); }
     }
 }

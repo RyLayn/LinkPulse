@@ -167,7 +167,7 @@
             <TextBlock x:Name="CacheNote" Style="{StaticResource Note}" Margin="0,6,0,0"/>
             <StackPanel x:Name="CacheLimitPanel">
               <Label Content="_Tamaño máximo en MB (50 a 20000)" Target="{Binding ElementName=CacheLimit}"/>
-              <TextBox x:Name="CacheLimit" AutomationProperties.Name="Tamaño máximo en MB (50 a 20000)" Width="110" HorizontalAlignment="Left" LostFocus="OnChange"/>
+              <TextBox x:Name="CacheLimit" AutomationProperties.Name="Tamaño máximo en MB (50 a 20000)" TextChanged="LimitEdited" Width="110" HorizontalAlignment="Left" LostFocus="OnChange"/>
             </StackPanel>
             <Button Style="{StaticResource Btn}" Content="Borrar las portadas guardadas" Click="ClearCache" HorizontalAlignment="Left" Margin="0,12,0,0"/>
           </StackPanel></Border>

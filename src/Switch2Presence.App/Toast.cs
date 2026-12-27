@@ -26,6 +26,7 @@ public static partial class Toast
         panel.Children.Add(Line(title, "H2"));
         var note = Line(text, "Note");
         note.Margin = new Thickness(0, 4, 0, 0);
+        System.Windows.Automation.AutomationProperties.SetLiveSetting(note, System.Windows.Automation.AutomationLiveSetting.Polite);
         panel.Children.Add(note);
         var border = new Border { Child = panel, BorderThickness = new Thickness(1) };
         border.SetResourceReference(Border.BackgroundProperty, "Raised");
@@ -54,6 +55,7 @@ public static partial class Toast
         window.Closed += (_, _) => { timer.Stop(); if (_note == window) _note = null; if (_question == window) _question = null; };
         if (action is null) _note = window; else _question = window;
         window.Show();
+        Motion.Enter(panel, 10);
         timer.Start();
     }
 

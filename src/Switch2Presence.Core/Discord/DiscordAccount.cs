@@ -214,6 +214,6 @@ public sealed class DiscordAccount
             var j = JsonNode.Parse(Encoding.UTF8.GetString(ProtectedData.Unprotect(File.ReadAllBytes(_file), null, DataProtectionScope.CurrentUser)))!;
             return new((string)j["app"]!, (string)j["access"]!, (string)j["refresh"]!, DateTimeOffset.FromUnixTimeSeconds((long)j["expires"]!), (string?)j["name"], (string?)j["avatar"]);
         }
-        catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException or ArgumentNullException or NullReferenceException) { Log.Error("Cuenta de Discord ilegible; habrá que volver a conectarla", ex); return null; }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or InvalidOperationException or ArgumentNullException or NullReferenceException or IOException or UnauthorizedAccessException) { Log.Error("Cuenta de Discord ilegible; habrá que volver a conectarla", ex); return null; }
     }
 }

@@ -37,6 +37,8 @@ internal sealed class ClipRecorder : IDisposable
     public int Height { get; }
     public int MaxFps { get; }
     public volatile int Seconds;
+    /// <summary>Lo que se retrasa el sonido a propósito: el clip debe quedar como se oye.</summary>
+    public volatile int SoundDelayMs;
     public volatile Exception? Error;
     /// <summary>Fotogramas que no dio tiempo a comprimir.</summary>
     public int Dropped;
@@ -114,6 +116,7 @@ internal sealed class ClipRecorder : IDisposable
     private void Run()
     {
         Segment? now = null;
+        var last = 0L;
         ComPtr? writer = null;
         uint stream = 0;
         // Abrir el compresor tarda unas décimas: el siguiente se prepara aparte, antes de que haga falta.
@@ -129,7 +132,7 @@ internal sealed class ClipRecorder : IDisposable
             if (writer is null || now is null) return;
             Mf.Finish(writer);
             writer.Dispose();
-            (now.End, writer) = (end, null);
+            (now.End, last, writer) = (end, end, null);
             lock (_gate)
             {
                 _segments.Add(now);
@@ -152,9 +155,9 @@ internal sealed class ClipRecorder : IDisposable
                 }
                 Interlocked.Decrement(ref _frames);
                 // Sin imagen un buen rato, por ejemplo tras suspender el PC, lo de antes ya no son «los últimos segundos».
-                if (now is not null && item.Time - now.End > 5 * Tick)
+                if ((now?.End ?? last) is > 0 and var seen && item.Time - seen > 5 * Tick)
                 {
-                    Close(now.End + Tick / MaxFps);
+                    if (now is not null) Close(now.End + Tick / MaxFps);
                     lock (_gate) { foreach (var s in _segments) s.Memory.Dispose(); _segments.Clear(); }
                 }
                 if (now is not null && next is null && item.Time - now.Start >= _segmentSeconds * Tick / 2) next = Task.Run(Prepare);
@@ -217,7 +220,8 @@ internal sealed class ClipRecorder : IDisposable
             {
                 if (segments.Count == 0) throw new InvalidOperationException(Tr("Todavía no hay nada que guardar. Espera unos segundos."));
                 (long Start, short[] Data)[] sound;
-                lock (_gate) sound = [.. _sound];
+                var late = SoundDelayMs * Tick / 1000;
+                lock (_gate) sound = [.. _sound.Select(s => (s.Start + late, s.Data))];
                 return await Task.Run(() => Write(file, segments, sound)).ConfigureAwait(false);
             }
             finally { foreach (var s in segments) s.Memory.Dispose(); }
@@ -229,6 +233,9 @@ internal sealed class ClipRecorder : IDisposable
     {
         var (start, end) = (segments[0].Start, segments[^1].End);
         var part = file + ".part";
+        // Uno a medias solo queda si se apagó el equipo mientras se escribía.
+        try { foreach (var old in Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "*.mp4.part")) if (File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddHours(-1)) File.Delete(old); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         var pcm = Join(sound, start, end);
         try
         {

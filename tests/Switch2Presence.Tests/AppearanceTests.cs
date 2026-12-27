@@ -20,6 +20,13 @@ public class AppearanceTests
         Assert.Equal(saved, WindowFit.Place(saved, [laptop, second], 1180, 780));
         Inside(WindowFit.Place(saved, [laptop], 1180, 780), laptop); // Se quitó el segundo monitor.
         Inside(WindowFit.Place(new(-300, 500, 1200, 700), [laptop], 1180, 780), laptop);
+        // A toda la altura, con la barra de tareas arriba y escalas con decimales: el redondeo no debe impedir abrir la aplicación.
+        foreach (var scale in new[] { 1.25, 1.5, 1.75, 2.25 })
+            for (var top = 0; top <= 120; top += 8)
+            {
+                var area = new Area(3840 / scale, top / scale, 1920 / scale, (1440 - top) / scale);
+                Inside(WindowFit.Place(area, [area], 1180, 780), area);
+            }
     }
 
     [Fact]

@@ -28,7 +28,9 @@ public sealed class ConsoleViewer : IAsyncDisposable
     private VideoWindow? _video;
     private AudioLink? _audio;
     private ClipRecorder? _clips;
-    private bool _clipsFailed;
+    private bool _clipsFailed, _clipsSoftware;
+    /// <summary>Reintentos seguidos tras un error sin causa conocida.</summary>
+    private int _errors;
     private long _lastShown, _lastTime, _audioRetry, _reopenAt, _openedAt;
     private double _fps;
     /// <summary>La tarjeta gráfica no pudo con el vídeo de esta capturadora: se usa el procesador hasta cerrar LinkPulse.</summary>
@@ -85,7 +87,9 @@ public sealed class ConsoleViewer : IAsyncDisposable
     public string? OutputName => _audio?.OutputName;
     public bool OutputIsBluetooth => _audio?.Bluetooth == true;
     /// <summary>Se bajó la calidad porque el equipo no podía con la máxima.</summary>
-    public bool Reduced => _limit < double.MaxValue && ViewerFormats.Automatic(_settings.Current.ViewerFormat);
+    public bool Reduced => _limit < double.MaxValue && Automatic;
+    /// <summary>El formato se elige solo, porque así se pidió o porque esta capturadora no ofrece el que está guardado.</summary>
+    private bool Automatic => ViewerFormats.Automatic(_settings.Current.ViewerFormat) || Formats.Count > 0 && Formats.All(f => ViewerFormats.Key(f) != _settings.Current.ViewerFormat);
     /// <summary>Hay imagen de la capturadora ahora mismo.</summary>
     public bool Receiving => _stream is { } s && s.Received > 0 && Stopwatch.GetElapsedTime(s.LastArrival) < TimeSpan.FromSeconds(2);
     /// <summary>Puede llegar desde cualquier hilo.</summary>
@@ -120,7 +124,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
     }
 
     /// <summary>Lo pide el usuario: lo que falló pudo ser pasajero, también la tarjeta gráfica.</summary>
-    private void Forgive() => (_software, _guess, _retried) = (false, false, false);
+    private void Forgive() => (_software, _guess, _retried, _clipsFailed, _clipsSoftware, _errors) = (false, false, false, false, false, 0);
 
     /// <summary>Se eligió otra entrada o salida de sonido.</summary>
     public async Task RestartAudioAsync()
@@ -137,6 +141,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
         var s = _settings.Current;
         _video?.Set(s.ViewerPicture, s.ViewerRange, s.ViewerMatrix);
         if (_audio is { } a) (a.Volume, a.DelayMs) = (Gain(s), s.ViewerAudioDelay);
+        if (_clips is { } c) c.SoundDelayMs = s.ViewerAudioDelay;
     }
 
     // Fotos y clips
@@ -157,7 +162,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
     public async Task ApplyClipsAsync()
     {
         await _gate.WaitAsync();
-        try { _clipsFailed = false; await Task.Run(StartClips); }
+        try { (_clipsFailed, _clipsSoftware) = (false, false); await Task.Run(StartClips); }
         finally { _gate.Release(); }
         Changed?.Invoke();
     }
@@ -169,7 +174,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
         if (on && _clips is { Error: null } same) { same.Seconds = _settings.Current.ClipSeconds; Share(); return; }
         StopClips();
         if (!on) return;
-        try { _clips = new ClipRecorder((_stream!.Info.CropWidth, _stream.Info.CropHeight), _settings.Current.ClipSeconds); Share(); }
+        try { _clips = new ClipRecorder((_stream!.Info.CropWidth, _stream.Info.CropHeight), _settings.Current.ClipSeconds, _clipsSoftware ? false : null) { SoundDelayMs = _settings.Current.ViewerAudioDelay }; Share(); }
         catch (Exception ex) { _clipsFailed = true; Log.Warn("Clips: " + ex.Message); }
     }
 
@@ -255,7 +260,9 @@ public sealed class ConsoleViewer : IAsyncDisposable
             Set(ViewerState.Failed, Tr("La capturadora no responde. Cierra OBS o cualquier programa que la use y se abrirá sola. Si sigue igual, desconéctala y vuelve a conectarla."));
             return;
         }
-        _reopenAt = outcome is ProbeOutcome.Missing or ProbeOutcome.InUse ? Environment.TickCount64 + 3000 : 0;
+        // Sin causa conocida puede ser pasajero, por ejemplo justo al volver a enchufarla: se insiste unas pocas veces, cada vez con más espera.
+        var again = outcome == ProbeOutcome.Error && hr != unchecked((int)0x80070005) && ex is not NotSupportedException && _errors < 5;
+        _reopenAt = outcome is ProbeOutcome.Missing or ProbeOutcome.InUse ? Environment.TickCount64 + 3000 : again ? Environment.TickCount64 + (3000 << _errors++) : 0;
         Set(ViewerState.Failed, outcome switch
         {
             ProbeOutcome.InUse => Tr("Otro programa está usando la capturadora. Cierra OBS o el que la tenga abierta y se abrirá sola."),
@@ -315,7 +322,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
             var (shown, now) = (stream.Received, Stopwatch.GetTimestamp());
             _fps = (shown - _lastShown) / Stopwatch.GetElapsedTime(_lastTime, now).TotalSeconds;
             (_lastShown, _lastTime) = (shown, now);
-            if (Receiving) _stallTried = false;
+            if (Receiving) (_stallTried, _errors) = (false, 0);
             if (Receiving && _guess)
             {
                 Log.Info("Ya llega imagen; se vuelve a probar la tarjeta gráfica.");
@@ -351,7 +358,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 Fail(hr, null);
                 if (stream.Failure == 0) Set(ViewerState.Failed, Tf($"Windows no pudo dibujar la imagen (0x{hr:X8}). Pulsa «Reintentar» y, si sigue igual, actualiza el controlador de tu tarjeta gráfica."));
                 // Un reinicio del controlador gráfico se resuelve abriendo de nuevo, pero sin insistir si vuelve a fallar.
-                if (error is not null && Environment.TickCount64 - _openedAt > 10000) _reopenAt = Environment.TickCount64;
+                if (error is not null && stream.Failure == 0) _reopenAt = Environment.TickCount64 - _openedAt > 10000 ? Environment.TickCount64 : 0;
                 return;
             }
             if (Overloaded(stream, video) && Format is { } heavy)
@@ -365,7 +372,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 return;
             }
             await CheckAudioAsync();
-            if (_clips?.Error is { } failed) { Log.Warn("Clips detenidos: " + failed.Message); _clipsFailed = true; await Task.Run(StopClips); }
+            if (_clips?.Error is { } failed) { Log.Warn("Clips detenidos: " + failed.Message); (_clipsFailed, _clipsSoftware) = (_clipsSoftware, true); await Task.Run(StartClips); } // Primero se prueba sin la tarjeta gráfica.
             Changed?.Invoke();
         }
         catch (Exception ex) { Log.Error("Visor", ex); }
@@ -374,7 +381,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
 
     private bool Overloaded(VideoStream stream, VideoWindow video)
     {
-        if (!_load.Step(stream.Skipped, video.Shown, stream.Timed ? video.Delay.Median : 0) || !ViewerFormats.Automatic(_settings.Current.ViewerFormat) || Format is not { } now) return false;
+        if (!_load.Step(stream.Skipped, video.Shown, stream.Timed ? video.Delay.Median : 0) || !Automatic || Format is not { } now) return false;
         return Formats.Any(f => f.Name != "P010" && f.Fps >= 49 && ViewerFormats.Load(f) < ViewerFormats.Load(now) * 0.99);
     }
 
@@ -405,7 +412,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
         var (audio, video, stream) = (_audio, _video, _stream);
         var clips = _clips;
         (_audio, _video, _stream, _fps, AudioProblem, _clips) = (null, null, null, 0, null, null);
-        if (State == ViewerState.Open) State = ViewerState.Closed;
+        if (State == ViewerState.Open) State = keepHold ? ViewerState.Opening : ViewerState.Closed;
         await Task.Run(() => { audio?.Dispose(); video?.Dispose(); stream?.Dispose(); clips?.Dispose(); });
         if (!keepHold) Free();
     }

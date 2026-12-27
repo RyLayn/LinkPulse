@@ -28,7 +28,7 @@ public sealed record HistoryRow(long Id, string GameId, GamePlatform Platform, s
     public double Angle => IsOpen ? 180 : 0;
     public string Tip => !Opens ? Tr("Abrir la ficha del juego") : IsOpen ? Tr("Ocultar los días") : Tr("Ver los días");
     /// <summary>Lo que lee un lector de pantalla.</summary>
-    public string Spoken => string.Join(", ", new[] { Title, Detail, Duration, Opens ? Tip : "" }.Where(t => t.Length > 0));
+    public string Spoken => string.Join(", ", new[] { Title, Detail, Badge, Duration, Opens ? Tip : "" }.Where(t => t.Length > 0));
     public Visibility BadgeVisibility => Seen(Badge.Length > 0);
     public Visibility OpensVisibility => Seen(Opens);
     public Visibility DeleteVisibility => Seen(Id != 0);

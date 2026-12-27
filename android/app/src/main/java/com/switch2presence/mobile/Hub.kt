@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -130,21 +131,28 @@ class Hub(private val context: Context) {
 
     fun resumeCovers() { if (store.allCovers) covers.start() }
 
-    /** Las partidas de aquí se ven ya; las del PC, al llegar. */
-    suspend fun loadRecord() {
+    private val reading = Mutex()
+    private var recordDay: LocalDate? = null
+
+    /** La semana y la racha dependen del día: con la app en memoria desde ayer hay que contarlas otra vez. */
+    fun refreshDay() { if (record.value != null && recordDay != LocalDate.now()) scope.launch { loadRecord() } }
+
+    /** Las partidas de aquí se ven ya; las del PC, al llegar. De una en una: una lectura vieja no debe pisar a otra más nueva. */
+    suspend fun loadRecord() = reading.withLock {
+        recordDay = LocalDate.now()
         val old = pc.connection.value == PcConnection.CONNECTED && pc.historyRevision.value == -1L
         if (record.value == null || !old) record.value = withContext(Dispatchers.IO) { summarize(store.sessions(limit = 20_000), LocalDate.now(), ZoneId.systemDefault()) }
         if (old) runCatching { pc.history() }.onSuccess { record.value = it }
     }
 
-    fun forget(s: Session) = act {
+    fun forget(s: Session) = act(wait = true) {
         s.pcId?.let { pc.forget(it) }
         if (s.uid.isNotEmpty()) withContext(Dispatchers.IO) { store.deleteSession(s.uid) }
         loadRecord()
         scope.launch { syncHistory() }
     }
 
-    fun forgetAll() = act {
+    fun forgetAll() = act(wait = true) {
         withContext(Dispatchers.IO) { store.deleteSessions() }
         loadRecord()
         message.value = tr("Historial borrado")
@@ -265,8 +273,9 @@ class Hub(private val context: Context) {
         publish()
     }
 
-    private fun act(block: suspend () -> Unit) {
-        if (busy.value) return
+    /** [wait]: si hay otra orden en curso, espera su turno en vez de perderse. */
+    private fun act(wait: Boolean = false, block: suspend () -> Unit) {
+        if (busy.value) { if (wait) scope.launch { busy.first { !it }; act(true, block) }; return }
         busy.value = true
         scope.launch {
             try { block() }
