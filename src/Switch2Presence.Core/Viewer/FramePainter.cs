@@ -115,8 +115,8 @@ internal sealed unsafe partial class FramePainter : IDisposable
     public FramePainter(ID3D11Device device, ID3D11DeviceContext context)
     {
         (_device, _context) = (device, context);
-        _vs = device.CreateVertexShader(Compile("vs", "vs_4_0"));
-        _ps = device.CreatePixelShader(Compile("ps", "ps_4_0"));
+        _vs = device.CreateVertexShader(Compile(Shader, "vs", "vs_4_0"));
+        _ps = device.CreatePixelShader(Compile(Shader, "ps", "ps_4_0"));
         _constants = device.CreateBuffer(new BufferDescription((uint)sizeof(Constants), BindFlags.ConstantBuffer));
         _sampler = device.CreateSamplerState(new SamplerDescription(Filter.MinMagMipLinear, TextureAddressMode.Clamp, TextureAddressMode.Clamp, TextureAddressMode.Clamp));
     }
@@ -124,9 +124,9 @@ internal sealed unsafe partial class FramePainter : IDisposable
     public bool HasFrame => _a is not null;
     public (int Width, int Height) FrameSize => (_info.CropWidth, _info.CropHeight);
 
-    private static byte[] Compile(string entry, string target)
+    internal static byte[] Compile(string shader, string entry, string target)
     {
-        var source = System.Text.Encoding.ASCII.GetBytes(Shader);
+        var source = System.Text.Encoding.ASCII.GetBytes(shader);
         var hr = D3DCompile(source, source.Length, null, 0, 0, entry, target, 0x8000 /* optimizar */, 0, out var code, out var errors);
         using var e = new Capture.ComPtr(errors);
         using var c = new Capture.ComPtr(code);
@@ -242,7 +242,7 @@ internal sealed unsafe partial class FramePainter : IDisposable
         _context.PSSetConstantBuffer(0, _constants);
         _context.PSSetSampler(0, _sampler);
         _context.PSSetShaderResource(0, _viewA!);
-        if (_viewB is not null) _context.PSSetShaderResource(1, _viewB);
+        _context.PSSetShaderResource(1, _viewB!);
         _context.Draw(3, 0);
         static float Curve(int v) => MathF.Pow(2, v / 100f); // De la mitad al doble.
     }

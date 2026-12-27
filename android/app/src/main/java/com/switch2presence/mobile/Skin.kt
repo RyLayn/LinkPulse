@@ -6,9 +6,15 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-enum class Tone(val label: String) { SYSTEM("Sistema"), LIGHT("Claro"), DARK("Oscuro"), BLACK("Negro") }
-enum class Backdrop(val label: String) { PLAIN("Liso"), GRADIENT("Degradado"), COVER("Portada del juego") }
-enum class CoverScale(val label: String, val dp: Int) { SMALL("Pequeñas", 84), MEDIUM("Medianas", 104), LARGE("Grandes", 150) }
+enum class Tone(private val es: String) { SYSTEM("Sistema"), LIGHT("Claro"), DARK("Oscuro"), BLACK("Negro");
+    val label get() = tr(es)
+}
+enum class Backdrop(private val es: String) { PLAIN("Liso"), GRADIENT("Degradado"), COVER("Portada del juego");
+    val label get() = tr(es)
+}
+enum class CoverScale(private val es: String, val dp: Int) { SMALL("Pequeñas", 84), MEDIUM("Medianas", 104), LARGE("Grandes", 150);
+    val label get() = tr(es)
+}
 
 /** Color RGB como 0xRRGGBB. Sin tipos de Android para poder probarlo en el PC. */
 @JvmInline value class Rgb(val v: Int) {
@@ -44,7 +50,8 @@ enum class CoverScale(val label: String, val dp: Int) { SMALL("Pequeñas", 84), 
 }
 
 /** Color principal y secundario de un tema. Misma lista que en el PC (Palette.cs); los nombres son propios, sin marcas. */
-data class Swatch(val id: String, val name: String, val fromGames: Boolean, val main: Rgb, val second: Rgb) {
+data class Swatch(val id: String, private val es: String, val fromGames: Boolean, val main: Rgb, val second: Rgb) {
+    val name get() = tr(es)
     companion object {
         const val OF_GAME = "juego"
         const val CUSTOM = "propio"

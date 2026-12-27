@@ -8,7 +8,7 @@ public static class Ask
 {
     /// <returns>True solo si se pulsa la acción: cerrar la ventana o Escape cuentan como cancelar.</returns>
     public static bool Confirm(DependencyObject from, string title, string text, string action) => Show(from, title, text, action, cancel: true);
-    public static void Tell(DependencyObject from, string title, string text) => Show(from, title, text, "Entendido", cancel: false);
+    public static void Tell(DependencyObject from, string title, string text) => Show(from, title, text, Tr("Entendido"), cancel: false);
 
     private static bool Show(DependencyObject from, string title, string text, string action, bool cancel)
     {
@@ -18,7 +18,7 @@ public static class Ask
         body.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         var ok = new Button { Content = action, Style = (Style)Application.Current.FindResource("BtnPrimary"), IsDefault = !cancel, IsCancel = !cancel };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var no = new Button { Content = "Cancelar", Style = (Style)Application.Current.FindResource("Btn"), IsCancel = true, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
+        var no = new Button { Content = Tr("Cancelar"), Style = (Style)Application.Current.FindResource("Btn"), IsCancel = true, IsDefault = true, Margin = new Thickness(0, 0, 8, 0) };
         if (cancel) buttons.Children.Add(no);
         buttons.Children.Add(ok);
         var panel = new StackPanel { Margin = new Thickness(24, 20, 24, 24) };

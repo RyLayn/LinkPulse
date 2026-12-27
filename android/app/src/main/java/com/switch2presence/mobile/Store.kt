@@ -99,7 +99,7 @@ class Store(private val context: Context) : SQLiteOpenHelper(context, "datos.db"
         get() = runCatching { Target.valueOf(prefs.getString("destino", null)!!) }.getOrDefault(Target.AUTO)
         set(v) = prefs.edit { putString("destino", v.name) }
     var platformText: String
-        get() = prefs.getString("texto", null)?.ifBlank { null } ?: "Jugando en Nintendo Switch 2"
+        get() = prefs.getString("texto", null)?.ifBlank { null } ?: tr("Jugando en Nintendo Switch 2")
         set(v) = prefs.edit { putString("texto", v.trim()) }
     var recent: List<String>
         get() = prefs.getString("recientes", null)?.split('\n') ?: emptyList()

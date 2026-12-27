@@ -25,7 +25,7 @@ public sealed class NintendoCatalog(HttpClient http)
             var response = doc.RootElement.GetProperty("response");
             foreach (var d in response.GetProperty("docs").EnumerateArray()) if (Parse(d) is { } e) result.Add(e);
             var total = response.GetProperty("numFound").GetInt32();
-            progress?.Report(since is null ? $"Descargando catálogo: {Math.Min(start + PageSize, total)} de {total}" : "Buscando novedades…");
+            progress?.Report(since is null ? Tf($"Descargando catálogo: {Math.Min(start + PageSize, total)} de {total}") : Tr("Buscando novedades…"));
             if (start + PageSize >= total) return result;
         }
     }
@@ -50,7 +50,7 @@ public sealed class NintendoCatalog(HttpClient http)
             await using var stream = await http.GetStreamAsync(url, limit.Token);
             return await JsonDocument.ParseAsync(stream, cancellationToken: limit.Token);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("Nintendo tardó demasiado en responder."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(Tr("Nintendo tardó demasiado en responder.")); }
     }
 
     private static CatalogEntry? Parse(JsonElement d)

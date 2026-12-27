@@ -28,7 +28,7 @@ class PlayTile : TileService() {
         val tile = qsTile ?: return
         val playing = p?.status == Status.PLAYING
         tile.state = if (playing) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        val text = when { playing -> p!!.game.title; p != null -> "En pausa"; else -> hub.store.last?.title ?: "Elegir juego" }
+        val text = when { playing -> p!!.game.title; p != null -> tr("En pausa"); else -> hub.store.last?.title ?: tr("Elegir juego") }
         if (Build.VERSION.SDK_INT >= 29) { tile.label = getString(R.string.app_name); tile.subtitle = text } else tile.label = text
         tile.updateTile()
     }

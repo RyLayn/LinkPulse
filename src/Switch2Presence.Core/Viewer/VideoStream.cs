@@ -45,7 +45,7 @@ internal sealed class VideoStream : IDisposable
             var native = "";
             if (device)
             {
-                Format = ViewerFormats.Choose(Formats, wanted, limit, hardware ? double.MaxValue : ViewerFormats.SoftwareLimit) ?? throw new NotSupportedException("La capturadora no ofrece ningún formato de vídeo compatible.");
+                Format = ViewerFormats.Choose(Formats, wanted, limit, hardware ? double.MaxValue : ViewerFormats.SoftwareLimit) ?? throw new NotSupportedException(Tr("La capturadora no ofrece ningún formato de vídeo compatible."));
                 Mf.SelectFormat(reader, Format.Index);
                 native = Format.Name;
             }
@@ -117,7 +117,7 @@ internal sealed class VideoStream : IDisposable
 
     private static FrameInfo Read((string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) t, string native)
     {
-        var layout = ViewerFormats.Layout(t.Subtype) ?? throw new NotSupportedException($"Formato de vídeo no compatible: {t.Subtype}.");
+        var layout = ViewerFormats.Layout(t.Subtype) ?? throw new NotSupportedException(Tf($"Formato de vídeo no compatible: {t.Subtype}."));
         // Si el dispositivo no lo indica: MJPEG usa el rango completo y la matriz BT.601; el HD sin comprimir, el limitado y BT.709.
         var jpeg = native == "MJPEG";
         var full = t.Range switch { 1 => true, 2 => false, _ => jpeg };

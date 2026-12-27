@@ -11,10 +11,11 @@ public partial class GameEditDialog : Window
     public GameEditDialog(Game? game, string suggestedName = "")
     {
         InitializeComponent();
+        Localize.Apply(this);
         this.FitToScreen();
         Closed += (_, _) => _closed.Cancel();
         _game = game;
-        Title = game is null ? "Añadir juego" : "Editar juego";
+        Title = game is null ? Tr("Añadir juego") : Tr("Editar juego");
         NameBox.Text = game?.Title ?? suggestedName;
         PlatformBox.SelectedIndex = game?.Platform == GamePlatform.Switch ? 1 : 0;
         CoverBox.Text = game?.CoverUrl ?? "";
@@ -28,20 +29,20 @@ public partial class GameEditDialog : Window
     private async Task<bool> CheckCoverAsync()
     {
         var url = CoverBox.Text.Trim();
-        if (url.Length == 0) { Preview.Url = null; Note("Sin portada, Discord mostrará solo el nombre.", "Warn"); return true; }
-        Note("Comprobando la imagen…", "Muted");
+        if (url.Length == 0) { Preview.Url = null; Note(Tr("Sin portada, Discord mostrará solo el nombre."), "Warn"); return true; }
+        Note(Tr("Comprobando la imagen…"), "Muted");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_closed.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(20));
         var result = await App.Host.Covers.CheckOnlineAsync(url, timeout.Token);
         if (_closed.IsCancellationRequested) return false; // Se canceló durante la espera: no se guarda nada.
         Preview.Url = result.Ok ? url : null;
-        Note(result.Ok ? "La imagen está disponible." : "No se puede usar esta imagen: " + result.Problem, result.Ok ? "Good" : "Bad");
+        Note(result.Ok ? Tr("La imagen está disponible.") : Tr("No se puede usar esta imagen: ") + result.Problem, result.Ok ? "Good" : "Bad");
         return result.Ok;
     }
 
     private async void Save(object s, RoutedEventArgs e)
     {
-        if (string.IsNullOrWhiteSpace(NameBox.Text)) { Note("Escribe el nombre del juego.", "Bad"); NameBox.Focus(); return; }
+        if (string.IsNullOrWhiteSpace(NameBox.Text)) { Note(Tr("Escribe el nombre del juego."), "Bad"); NameBox.Focus(); return; }
         SaveButton.IsEnabled = false;
         try
         {

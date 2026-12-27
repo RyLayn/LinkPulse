@@ -24,6 +24,7 @@ public partial class LoginWindow : Window
     public LoginWindow()
     {
         InitializeComponent();
+        Localize.Apply(this);
         Height = Math.Min(Height, SystemParameters.WorkArea.Height - 20);
         Loaded += (_, _) => Animate();
         Closed += (_, _) => { _closed.Cancel(); _ = CleanAsync(); };
@@ -49,7 +50,7 @@ public partial class LoginWindow : Window
             _attempt = LoginAttempt.Create(App.Host.Settings.Current.ActiveApplicationId);
             _view = new WebView2 { DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x31, 0x33, 0x38), CreationProperties = new() { UserDataFolder = App.Host.Paths.LoginBrowser, IsInPrivateModeEnabled = true, Language = "es" } };
             Holder.Children.Add(_view);
-            Address.Text = "Abriendo discord.com…";
+            Address.Text = Tr("Abriendo discord.com…");
             Show(Web);
             Motion.Slide(Bar, true, ActualWidth);
             await _view.EnsureCoreWebView2Async();
@@ -64,15 +65,15 @@ public partial class LoginWindow : Window
             core.LaunchingExternalUriScheme += (_, a) => a.Cancel = true; // No abre la app de Discord.
             core.PermissionRequested += (_, a) => a.State = CoreWebView2PermissionState.Deny;
             core.DownloadStarting += (_, a) => a.Cancel = true;
-            core.ProcessFailed += (_, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Fail("El navegador interno se cerró. Vuelve a intentarlo."); };
+            core.ProcessFailed += (_, a) => { if (a.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) Fail(Tr("El navegador interno se cerró. Vuelve a intentarlo.")); };
             core.Navigate(_attempt.Url.AbsoluteUri);
         }
-        catch (WebView2RuntimeNotFoundException) { Fail("Falta Microsoft Edge WebView2, que viene con Windows 11. Instálalo desde la web de Microsoft y vuelve a intentarlo."); }
+        catch (WebView2RuntimeNotFoundException) { Fail(Tr("Falta Microsoft Edge WebView2, que viene con Windows 11. Instálalo desde la web de Microsoft y vuelve a intentarlo.")); }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             if (_closed.IsCancellationRequested) return;
             Log.Error("Navegador interno", ex);
-            Fail("No se pudo abrir el navegador interno. Cierra LinkPulse, ábrelo y prueba otra vez.");
+            Fail(Tr("No se pudo abrir el navegador interno. Cierra LinkPulse, ábrelo y prueba otra vez."));
         }
     }
 
@@ -88,7 +89,7 @@ public partial class LoginWindow : Window
     {
         Motion.Slide(Bar, false, ActualWidth);
         if (!e.IsSuccess && _view is not null && e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.Unknown))
-            Fail("No se pudo abrir la página de Discord. Comprueba tu conexión a Internet.");
+            Fail(Tr("No se pudo abrir la página de Discord. Comprueba tu conexión a Internet."));
     }
 
     private async Task CompleteAsync(Uri redirect)
@@ -97,14 +98,14 @@ public partial class LoginWindow : Window
         _attempt = null; // Cada inicio sirve una sola vez.
         try
         {
-            if (attempt.ReadCode(redirect) is not { } code) { Fail("No diste el permiso, así que no se ha guardado nada.", "Conexión cancelada"); return; }
-            Address.Text = "Guardando el permiso…";
+            if (attempt.ReadCode(redirect) is not { } code) { Fail(Tr("No diste el permiso, así que no se ha guardado nada."), Tr("Conexión cancelada")); return; }
+            Address.Text = Tr("Guardando el permiso…");
             await App.Host.Account.SignInAsync(attempt, code, _closed.Token);
             RemoveBrowser();
             _ok = true;
-            ResultTitle.Text = App.Host.Account.Name is { } name ? $"¡Listo, {name}!" : "¡Cuenta conectada!";
-            ResultText.Text = "Elige un juego y aparecerá en tu perfil, aunque Discord esté cerrado.";
-            (ResultButton.Content, ResultClose.Visibility) = ("Empezar", Visibility.Collapsed);
+            ResultTitle.Text = App.Host.Account.Name is { } name ? Tf($"¡Listo, {name}!") : Tr("¡Cuenta conectada!");
+            ResultText.Text = Tr("Elige un juego y aparecerá en tu perfil, aunque Discord esté cerrado.");
+            (ResultButton.Content, ResultClose.Visibility) = (Tr("Empezar"), Visibility.Collapsed);
             Paint(true);
         }
         catch (OperationCanceledException) { }
@@ -115,8 +116,8 @@ public partial class LoginWindow : Window
     {
         RemoveBrowser();
         _ok = false;
-        (ResultTitle.Text, ResultText.Text) = (title, text);
-        (ResultButton.Content, ResultClose.Visibility) = ("Volver a intentarlo", Visibility.Visible);
+        (ResultTitle.Text, ResultText.Text) = (Tr(title), text);
+        (ResultButton.Content, ResultClose.Visibility) = (Tr("Volver a intentarlo"), Visibility.Visible);
         Paint(false);
     }
 

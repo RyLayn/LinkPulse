@@ -31,7 +31,7 @@ class PresenceService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "Partida en curso", NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, tr("Partida en curso"), NotificationManager.IMPORTANCE_LOW))
         when (intent?.action) {
             PAUSE -> hub.pauseLocal()
             RESUME -> { hub.resumeLocal(); hub.releasePc() }
@@ -64,9 +64,9 @@ class PresenceService : Service() {
     private fun minute() {
         val p = hub.minute() ?: return
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(NOTICES, "Avisos", NotificationManager.IMPORTANCE_DEFAULT))
-        val text = "${p.game.title} llevaba ${duration(p.elapsed / 1000)}. Si sigues jugando, ábrelo otra vez. Puedes cambiar el límite en Ajustes."
-        manager.notify(2, NotificationCompat.Builder(this, NOTICES).setSmallIcon(R.drawable.ic_mark).setColor(0xFFE60012.toInt()).setAutoCancel(true).setContentTitle("Partida detenida").setContentText(text)
+        manager.createNotificationChannel(NotificationChannel(NOTICES, tr("Avisos"), NotificationManager.IMPORTANCE_DEFAULT))
+        val text = tr("{0} llevaba {1}. Si sigues jugando, ábrelo otra vez. Puedes cambiar el límite en Ajustes.", p.game.title, duration(p.elapsed / 1000))
+        manager.notify(2, NotificationCompat.Builder(this, NOTICES).setSmallIcon(R.drawable.ic_mark).setColor(0xFFE60012.toInt()).setAutoCancel(true).setContentTitle(tr("Partida detenida")).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
     }
 
@@ -83,12 +83,12 @@ class PresenceService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val b = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_mark).setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setColor(0xFFE60012.toInt()).setCategory(NotificationCompat.CATEGORY_STATUS).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-        if (p == null) return b.setContentTitle("Partida detenida").build()
+        if (p == null) return b.setContentTitle(tr("Partida detenida")).build()
         val playing = p.status == Status.PLAYING
-        return b.setContentTitle(p.game.title).setContentText(if (playing) phoneStatus(DiscordDirect.state.value) else "En pausa, ${clock(p.elapsed)}")
+        return b.setContentTitle(p.game.title).setContentText(if (playing) phoneStatus(DiscordDirect.state.value) else tr("En pausa, {0}", clock(p.elapsed)))
             .setWhen(p.since).setShowWhen(playing).setUsesChronometer(playing)
-            .addAction(0, if (playing) "Pausar" else "Reanudar", action(if (playing) PAUSE else RESUME))
-            .addAction(0, "Detener", action(STOP)).build()
+            .addAction(0, if (playing) tr("Pausar") else tr("Reanudar"), action(if (playing) PAUSE else RESUME))
+            .addAction(0, tr("Detener"), action(STOP)).build()
     }
 
     private fun action(name: String) = PendingIntent.getService(this, 0, Intent(this, PresenceService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
@@ -105,10 +105,10 @@ class PresenceService : Service() {
 }
 
 fun phoneStatus(s: DiscordDirect.State) = when (s) {
-    DiscordDirect.State.NO_SDK -> "Solo se cuenta el tiempo: falta el componente de Discord"
-    DiscordDirect.State.NO_DISCORD -> "Conecta tu cuenta de Discord para mostrarlo"
-    DiscordDirect.State.IDLE -> "Sin publicar"
-    DiscordDirect.State.SENDING -> "Enviando a Discord…"
-    DiscordDirect.State.PUBLISHED -> if (DiscordDirect.usesAccount) "Enviado a Discord con tu cuenta" else "Enviado a Discord"
-    DiscordDirect.State.FAILED -> if (DiscordDirect.usesAccount) "Sin conexión con Discord; se reintenta solo" else "Discord no responde. Conecta tu cuenta en Ajustes o abre Discord"
+    DiscordDirect.State.NO_SDK -> tr("Solo se cuenta el tiempo: falta el componente de Discord")
+    DiscordDirect.State.NO_DISCORD -> tr("Conecta tu cuenta de Discord para mostrarlo")
+    DiscordDirect.State.IDLE -> tr("Sin publicar")
+    DiscordDirect.State.SENDING -> tr("Enviando a Discord…")
+    DiscordDirect.State.PUBLISHED -> if (DiscordDirect.usesAccount) tr("Enviado a Discord con tu cuenta") else tr("Enviado a Discord")
+    DiscordDirect.State.FAILED -> if (DiscordDirect.usesAccount) tr("Sin conexión con Discord; se reintenta solo") else tr("Discord no responde. Conecta tu cuenta en Ajustes o abre Discord")
 }

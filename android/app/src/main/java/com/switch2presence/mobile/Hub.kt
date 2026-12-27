@@ -25,6 +25,7 @@ import java.util.UUID
 
 class App : Application() {
     val hub by lazy { Hub(this) }
+    override fun onCreate() { super.onCreate(); Lang.load(this) }
 }
 
 val Context.hub get() = (applicationContext as App).hub
@@ -109,7 +110,7 @@ class Hub(private val context: Context) {
         val now = System.currentTimeMillis()
         if (checking || games.value == null || (!force && now - store.catalogChecked in 0..12 * 3_600_000L)) return
         checking = true
-        catalogNote.value = "Buscando juegos nuevos…"
+        catalogNote.value = tr("Buscando juegos nuevos…")
         scope.launch {
             val before = games.value.orEmpty()
             runCatching {
@@ -119,8 +120,8 @@ class Hub(private val context: Context) {
                 if (received > 0) games.value = withContext(Dispatchers.Default) { merge(games.value.orEmpty(), store.updates.games()) }
             }.onSuccess {
                 val added = games.value.orEmpty().size - before.size
-                catalogNote.value = if (added == 1) "Se ha añadido 1 juego nuevo." else if (added > 1) "Se han añadido $added juegos nuevos." else "Tu lista está al día."
-            }.onFailure { catalogNote.value = if (force) "No se pudo consultar la web de Nintendo. Comprueba tu conexión." else null }
+                catalogNote.value = if (added == 1) tr("Se ha añadido 1 juego nuevo.") else if (added > 1) tr("Se han añadido {0} juegos nuevos.", added) else tr("Tu lista está al día.")
+            }.onFailure { catalogNote.value = if (force) tr("No se pudo consultar la web de Nintendo. Comprueba tu conexión.") else null }
             checking = false
         }
     }
@@ -142,14 +143,14 @@ class Hub(private val context: Context) {
     fun checkUpdate(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && (!store.checkUpdates || now - store.updateChecked in 0..24 * 3_600_000L)) return
-        if (force) updateNote.value = "Comprobando…"
+        if (force) updateNote.value = tr("Comprobando…")
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { latestVersion() } }.onSuccess {
                 store.latest = it
                 store.updateChecked = now
                 newVersion.value = it.takeIf { v -> isNewer(v, BuildConfig.VERSION_NAME) }
-                if (force) updateNote.value = if (newVersion.value == null) "Tienes la última versión." else null
-            }.onFailure { if (force) updateNote.value = "No se pudo consultar GitHub. Comprueba tu conexión." }
+                if (force) updateNote.value = if (newVersion.value == null) tr("Tienes la última versión.") else null
+            }.onFailure { if (force) updateNote.value = tr("No se pudo consultar GitHub. Comprueba tu conexión.") }
         }
     }
 
@@ -216,8 +217,8 @@ class Hub(private val context: Context) {
         busy.value = true
         scope.launch {
             try { block() }
-            catch (e: kotlinx.coroutines.TimeoutCancellationException) { message.value = "El PC no responde." }
-            catch (e: java.io.IOException) { message.value = e.message ?: "No se pudo completar." }
+            catch (e: kotlinx.coroutines.TimeoutCancellationException) { message.value = tr("El PC no responde.") }
+            catch (e: java.io.IOException) { message.value = e.message ?: tr("No se pudo completar.") }
             finally { busy.value = false }
         }
     }
@@ -329,7 +330,7 @@ class Hub(private val context: Context) {
     fun pair() {
         val p = pairing.value?.takeIf { !it.working } ?: return
         pairing.value = p.copy(working = true)
-        scope.launch { pc.pair(p.link).onSuccess { message.value = "Vinculado con $it"; pairing.value = null }.onFailure { pairing.value = p.copy(error = it.message ?: "No se pudo vincular.") } }
+        scope.launch { pc.pair(p.link).onSuccess { message.value = tr("Vinculado con {0}", it); pairing.value = null }.onFailure { pairing.value = p.copy(error = it.message ?: tr("No se pudo vincular.")) } }
     }
 
     fun toggleFavorite(game: Game) {

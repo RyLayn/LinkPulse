@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Localize.Apply(this);
         var h = App.Host;
         Place(h.Settings.Current.Window);
         if (h.Settings.Current.WindowMaximized) WindowState = WindowState.Maximized;
@@ -67,7 +68,7 @@ public partial class MainWindow : Window
     /// <summary>Ctrl+1 a Ctrl+5 cambian de página y Ctrl+F busca un juego.</summary>
     private void OnKey(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.KeyboardDevice.Modifiers == System.Windows.Input.ModifierKeys.None && Page.Content is ConsolePage console) { e.Handled = console.Key(e.Key); return; }
+        if (e.KeyboardDevice.Modifiers == System.Windows.Input.ModifierKeys.None && Page.Content is ConsolePage console) { if (!e.IsRepeat) e.Handled = console.Key(e.Key); return; }
         if (e.KeyboardDevice.Modifiers != System.Windows.Input.ModifierKeys.Control) return;
         var page = e.Key switch
         {
@@ -168,7 +169,7 @@ public partial class MainWindow : Window
     {
         var a = App.Host.Activity;
         NowPanel.Visibility = a.Game is null || a.Status == ActivityStatus.Stopped || NowPanel.Tag is true ? Visibility.Collapsed : Visibility.Visible;
-        NowState.Text = a.Status == ActivityStatus.Paused ? "En pausa" : "Jugando ahora";
+        NowState.Text = a.Status == ActivityStatus.Paused ? Tr("En pausa") : Tr("Jugando ahora");
         NowPanel.ToolTip = _rail ? $"{NowState.Text}: {a.Game?.Title}" : null;
     }
 

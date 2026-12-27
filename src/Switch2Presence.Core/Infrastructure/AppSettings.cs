@@ -29,7 +29,11 @@ public sealed class AppSettings
     public string DiscordApplicationId { get; set; } = "";
     [JsonIgnore] public string ActiveApplicationId => string.IsNullOrWhiteSpace(DiscordApplicationId) ? LinkPulseApplicationId : DiscordApplicationId;
     public TitleMode TitleMode { get; set; } = TitleMode.Automatic;
-    public string PlatformText { get; set; } = "Jugando en Nintendo Switch 2";
+    public const string DefaultPlatformText = "Jugando en Nintendo Switch 2";
+    public string PlatformText { get; set; } = DefaultPlatformText;
+    /// <summary>Lo que se publica: el texto de serie, en el idioma de la aplicación.</summary>
+    [JsonIgnore] public string ShownPlatformText => Tr(PlatformText);
+    public AppLanguage Language { get; set; }
     /// <summary>URL https o clave de un recurso subido al portal de Discord. Vacío = sin imagen pequeña.</summary>
     public string SmallImage { get; set; } = "";
 
@@ -54,6 +58,15 @@ public sealed class AppSettings
     public Picture ViewerPicture { get; set; } = new();
     public ColorRange ViewerRange { get; set; }
     public ColorMatrix ViewerMatrix { get; set; }
+    /// <summary>Tener siempre a mano los últimos segundos, en memoria, para poder guardarlos. Desactivado hasta que lo pidas.</summary>
+    public bool ClipsEnabled { get; set; }
+    public int ClipSeconds { get; set; } = 30;
+    /// <summary>Vacío = LinkPulse, dentro de Vídeos.</summary>
+    public string CapturesFolder { get; set; } = "";
+    /// <summary>Leer el nombre del juego en el menú HOME para proponer publicarlo. Desactivado hasta que lo pidas.</summary>
+    public bool SuggestGame { get; set; }
+    /// <summary>Último sitio de la mini ventana.</summary>
+    public Area? MiniWindow { get; set; }
 
     /// <summary>Control desde el móvil por la red local. Desactivado hasta que lo pidas.</summary>
     public bool RemoteEnabled { get; set; }
@@ -114,6 +127,12 @@ public sealed class SettingsStore
     {
         _file = file;
         Current = Load();
+        Clean(Current);
+    }
+
+    /// <summary>Deja en su sitio lo que venga fuera de rango, de un archivo editado a mano o de una copia.</summary>
+    internal static void Clean(AppSettings Current)
+    {
         Current.ProbeIntervalSeconds = Math.Clamp(Current.ProbeIntervalSeconds, 5, 600);
         Current.SignalLostDelaySeconds = Math.Clamp(Current.SignalLostDelaySeconds, 5, 3600);
         Current.CoverCacheLimitMb = Math.Clamp(Current.CoverCacheLimitMb, 50, 20000);
@@ -126,6 +145,11 @@ public sealed class SettingsStore
         Current.ViewerFormat = (Current.ViewerFormat ?? "").Replace(',', '.'); // Hasta la 1.10.8 dependía del formato regional.
         Current.ViewerPicture = (Current.ViewerPicture ?? new()).Clean();
         Current.CustomHue = Math.Clamp(Current.CustomHue, 0, 359);
+        Current.ClipSeconds = Math.Clamp(Current.ClipSeconds, 15, 120);
+        (Current.ViewerInput, Current.ViewerOutput, Current.SmallImage, Current.ThemeColor, Current.CapturesFolder) = (Current.ViewerInput ?? "", Current.ViewerOutput ?? "", Current.SmallImage ?? "", Current.ThemeColor ?? "rojo", Current.CapturesFolder ?? "");
+        (Current.SignalProfiles, Current.RemoteDevices) = (Current.SignalProfiles ?? [], Current.RemoteDevices ?? []);
+        // El texto de serie sigue al idioma; el que haya escrito el usuario no se toca.
+        if (string.IsNullOrWhiteSpace(Current.PlatformText)) Current.PlatformText = AppSettings.DefaultPlatformText;
     }
 
     public void Update(Action<AppSettings> change)

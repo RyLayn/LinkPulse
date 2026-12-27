@@ -64,7 +64,7 @@ class CatalogUpdates(private val file: File) {
         if (received > 0) {
             val temp = File(file.path + ".tmp")
             temp.bufferedWriter().use { w -> lines.values.forEach { w.write(it); w.write("\n") } }
-            if (!temp.renameTo(file)) throw IOException("No se pudo guardar el catálogo")
+            if (!temp.renameTo(file)) throw IOException(tr("No se pudo guardar el catálogo"))
         }
         return received
     }
@@ -77,7 +77,7 @@ class CatalogUpdates(private val file: File) {
         try {
             c.connectTimeout = 10_000
             c.readTimeout = 30_000
-            if (c.responseCode != 200) throw IOException("Nintendo respondió ${c.responseCode}")
+            if (c.responseCode != 200) throw IOException(tr("Nintendo respondió {0}", c.responseCode))
             return JSONObject(c.inputStream.bufferedReader().readText()).getJSONObject("response")
         } finally { c.disconnect() }
     }
@@ -93,9 +93,9 @@ fun latestVersion(): String {
         c.connectTimeout = 10_000
         c.readTimeout = 15_000
         c.setRequestProperty("User-Agent", "LinkPulse")
-        if (c.responseCode != 200) throw IOException("GitHub respondió ${c.responseCode}")
+        if (c.responseCode != 200) throw IOException(tr("GitHub respondió {0}", c.responseCode))
         val tag = JSONObject(c.inputStream.bufferedReader().readText()).optString("tag_name").trim().removePrefix("v")
-        if (!Regex("\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}").matches(tag)) throw IOException("GitHub no indicó la versión")
+        if (!Regex("\\d{1,6}\\.\\d{1,6}\\.\\d{1,6}").matches(tag)) throw IOException(tr("GitHub no indicó la versión"))
         return tag
     } finally { c.disconnect() }
 }

@@ -23,6 +23,7 @@ public partial class HomePage : UserControl, IPage
     public HomePage()
     {
         InitializeComponent();
+        Localize.Apply(this);
         SizeChanged += (_, _) => Adapt();
         foreach (var mode in Enum.GetValues<ConsoleMode>())
         {
@@ -31,7 +32,7 @@ public partial class HomePage : UserControl, IPage
             chip.Checked += (_, _) => { if (!_filling) SetDetail(d => d with { Mode = mode }); };
             Modes.Children.Add(chip);
         }
-        foreach (var n in Enumerable.Range(1, 8)) Players.Items.Add(n == 1 ? "Solo yo" : $"{n} jugadores");
+        foreach (var n in Enumerable.Range(1, 8)) Players.Items.Add(n == 1 ? Tr("Solo yo") : Tf($"{n} jugadores"));
         Loaded += (_, _) => App.Host.History.Changed += OnHistory;
         Unloaded += (_, _) => App.Host.History.Changed -= OnHistory;
     }
@@ -82,39 +83,40 @@ public partial class HomePage : UserControl, IPage
 
         SetupBanner.Visibility = Show(h.Discord.State == DiscordState.InvalidApplicationId);
         UpdateBanner.Visibility = Show(h.Settings.Current.CheckUpdates && h.NewVersion is { } v && v != h.Settings.Current.DismissedVersion);
-        UpdateTitle.Text = $"LinkPulse {h.NewVersion} ya está disponible";
+        UpdateTitle.Text = Tf($"LinkPulse {h.NewVersion} ya está disponible");
+        (UpdateNow.Content, UpdateNow.IsEnabled) = h.UpdateProgress is { } done ? (Tf($"Descargando {done:P0}"), false) : (AppHost.CanUpdate ? Tr("Actualizar") : Tr("Descargar"), true);
         BannerButton.Visibility = Show(h.Settings.Current.DiscordApplicationId.Length > 0); // Solo ayuda a quien puso su propia aplicación.
         // Solo cuando hace falta: Discord cerrado y sin cuenta, o con el permiso caducado.
         Account.Visibility = Show(AccountCard.Available && !h.Discord.UsesAccount && (h.Discord.State is DiscordState.DiscordNotRunning or DiscordState.NotResponding || h.Account.State == AccountState.Expired));
         Account.Refresh();
-        StateLabel.Text = game is null ? "Ningún juego seleccionado" : a.Status switch { ActivityStatus.Playing => "Jugando ahora", ActivityStatus.Paused => "En pausa", _ => "Actividad detenida" };
-        GameTitle.Text = game?.Title ?? "Elige un juego de la biblioteca";
+        StateLabel.Text = game is null ? Tr("Ningún juego seleccionado") : a.Status switch { ActivityStatus.Playing => Tr("Jugando ahora"), ActivityStatus.Paused => Tr("En pausa"), _ => Tr("Actividad detenida") };
+        GameTitle.Text = game?.Title ?? Tr("Elige un juego de la biblioteca");
         // Solo al cambiar de juego: esta página se actualiza a menudo, también sin ningún juego elegido.
         var id = game?.Id ?? "";
         if (_shownId is not null && _shownId != id && game is not null) { Motion.Settle(Cover); Motion.Settle(GameTitle); }
         _shownId = id;
-        (Cover.Url, Cover.AltUrl, Cover.Title) = (a.PublishedCover ?? game?.CoverUrl, game?.AltCoverUrl, game?.Title ?? "Elige un juego");
+        (Cover.Url, Cover.AltUrl, Cover.Title) = (a.PublishedCover ?? game?.CoverUrl, game?.AltCoverUrl, game?.Title ?? Tr("Elige un juego"));
         Clock.Visibility = Show(!stopped);
         StopButton.Visibility = PauseButton.Visibility = Show(!stopped);
-        PauseButton.Content = playing ? "Pausar" : "Reanudar";
+        PauseButton.Content = playing ? Tr("Pausar") : Tr("Reanudar");
         RepublishButton.Visibility = Show(stopped && game is not null);
-        ChooseButton.Content = game is null ? "Abrir biblioteca" : "Elegir otro juego";
+        ChooseButton.Content = game is null ? Tr("Abrir biblioteca") : Tr("Elegir otro juego");
         LoadDescription(game);
         if (_playedKey != (game?.Id, a.Status))
         {
             _playedKey = (game?.Id, a.Status);
             var (sessions, total) = game is null ? default : h.History.TotalFor(game.Id);
             Played.Visibility = Show(sessions > 0);
-            Played.Text = $"{(stopped ? "Has jugado" : "Antes habías jugado")} {PlayClock.Words(total)} en {(sessions == 1 ? "1 sesión" : $"{sessions} sesiones")}.";
+            Played.Text = Tf($"{(stopped ? Tr("Has jugado") : Tr("Antes habías jugado"))} {PlayClock.Words(total)} en {(sessions == 1 ? Tr("1 sesión") : Tf($"{sessions} sesiones"))}.");
         }
 
         ModePanel.Visibility = ExtraPanel.Visibility = Show(game is not null);
         FillDetail(a.Detail);
         ModeNote.Text = a.Detail.Mode switch
         {
-            ConsoleMode.Auto => a.Docked ? "Ahora: dock, según la capturadora." : "Ahora: portátil. Cambia a dock en cuanto la capturadora reciba la consola.",
-            ConsoleMode.Hidden => "Tu perfil no dirá cómo juegas.",
-            _ => "Elegido por ti."
+            ConsoleMode.Auto => a.Docked ? Tr("Ahora: dock, según la capturadora.") : Tr("Ahora: portátil. Cambia a dock en cuanto la capturadora reciba la consola."),
+            ConsoleMode.Hidden => Tr("Tu perfil no dirá cómo juegas."),
+            _ => Tr("Elegido por ti.")
         };
 
         var status = (StatusText.Discord(h.Discord), StatusText.Mode(h.Capture), StatusText.Signal(h.Capture));
@@ -123,8 +125,8 @@ public partial class HomePage : UserControl, IPage
             _status = status;
             StatusGrid.Children.Clear();
             StatusGrid.Children.Add(StatusView("Discord", status.Item1));
-            StatusGrid.Children.Add(StatusView("Modo", status.Item2));
-            StatusGrid.Children.Add(StatusView("Señal HDMI", status.Item3));
+            StatusGrid.Children.Add(StatusView(Tr("Modo"), status.Item2));
+            StatusGrid.Children.Add(StatusView(Tr("Señal HDMI"), status.Item3));
         }
 
         RefreshPreview();
@@ -160,20 +162,20 @@ public partial class HomePage : UserControl, IPage
         var game = h.Activity.Game;
         var asName = h.Discord.LastResult?.GameAsName ?? h.Settings.Current.TitleMode == TitleMode.Automatic;
         (PreviewCover.Url, PreviewCover.AltUrl, PreviewCover.Title) = (h.Activity.PublishedCover, null, "");
-        PreviewTitle.Text = game is null ? "Sin juego" : asName ? game.Title : h.Discord.LastResult?.ReturnedName ?? "Nintendo Switch";
-        PreviewLine1.Text = asName ? h.Settings.Current.PlatformText : game?.Title;
+        PreviewTitle.Text = game is null ? Tr("Sin juego") : asName ? game.Title : h.Discord.LastResult?.ReturnedName ?? "Nintendo Switch";
+        PreviewLine1.Text = asName ? h.Settings.Current.ShownPlatformText : game?.Title;
         // Sin el juego como título, Discord recibe el texto y el detalle en una sola línea.
-        PreviewLine2.Text = asName ? "" : h.Activity.DetailText is { } d ? $"{h.Settings.Current.PlatformText}, {char.ToLower(d[0])}{d[1..]}" : h.Settings.Current.PlatformText;
+        PreviewLine2.Text = asName ? "" : h.Activity.DetailText is { } d ? $"{h.Settings.Current.ShownPlatformText}, {char.ToLower(d[0])}{d[1..]}" : h.Settings.Current.ShownPlatformText;
         PreviewLine1.Visibility = Show(game is not null);
         PreviewLine2.Visibility = Show(!asName && game is not null);
         PreviewLine3.Text = h.Activity.DetailText;
         PreviewLine3.Visibility = Show(asName && game is not null && h.Activity.DetailText is not null);
-        PreviewNote.Text = h.Activity.Status != ActivityStatus.Playing ? "Ahora mismo no se muestra nada en tu perfil."
-            : h.Discord.Published is null ? h.Discord.State == DiscordState.DiscordNotRunning ? "Pendiente: abre Discord o conecta tu cuenta." : h.Discord.State == DiscordState.NotResponding ? "Pendiente: reinicia Discord o conecta tu cuenta." : "Pendiente: se publicará cuando Discord esté conectado."
-            : h.Discord.LastResult is { CoverRegistered: true } ? "Publicado. Discord ha registrado la portada."
-            : h.Activity.PublishedCover is null ? "Publicado sin portada. Edita el juego para añadir una URL de imagen."
-            : h.Discord.UsesAccount ? "Publicado con tu cuenta."
-            : "Publicado. Discord no ha confirmado la portada; compruébala en tu perfil.";
+        PreviewNote.Text = h.Activity.Status != ActivityStatus.Playing ? Tr("Ahora mismo no se muestra nada en tu perfil.")
+            : h.Discord.Published is null ? h.Discord.State == DiscordState.DiscordNotRunning ? Tr("Pendiente: abre Discord o conecta tu cuenta.") : h.Discord.State == DiscordState.NotResponding ? Tr("Pendiente: reinicia Discord o conecta tu cuenta.") : Tr("Pendiente: se publicará cuando Discord esté conectado.")
+            : h.Discord.LastResult is { CoverRegistered: true } ? Tr("Publicado. Discord ha registrado la portada.")
+            : h.Activity.PublishedCover is null ? Tr("Publicado sin portada. Edita el juego para añadir una URL de imagen.")
+            : h.Discord.UsesAccount ? Tr("Publicado con tu cuenta.")
+            : Tr("Publicado. Discord no ha confirmado la portada; compruébala en tu perfil.");
     }
 
     /// <summary>El móvil también puede cambiarlos. Lo que se está escribiendo no se pisa.</summary>
@@ -234,7 +236,7 @@ public partial class HomePage : UserControl, IPage
     private void Stop(object s, RoutedEventArgs e) => App.Host.Activity.Stop();
     private void Republish(object s, RoutedEventArgs e) => App.Host.Activity.Resume();
     private void PauseOrResume(object s, RoutedEventArgs e) { if (App.Host.Activity.Status == ActivityStatus.Playing) App.Host.Activity.Pause(); else App.Host.Activity.Resume(); }
-    private void OpenUpdate(object s, RoutedEventArgs e) => MainWindow.OpenReleases();
+    private void OpenUpdate(object s, RoutedEventArgs e) => Updater.Run(this);
     private void DismissUpdate(object s, RoutedEventArgs e) => App.Host.DismissUpdate();
     private void OpenLibrary(object s, RoutedEventArgs e) => Main.OpenLibrary();
     private void OpenSettings(object s, RoutedEventArgs e) => Main.OpenSettings();

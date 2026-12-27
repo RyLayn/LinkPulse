@@ -26,7 +26,7 @@ DisableReadyPage=yes
 DisableWelcomePage=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.17763
+MinVersion=10.0.19041
 WizardStyle=modern dynamic
 SetupIconFile=..\src\Switch2Presence.App\Assets\app.ico
 WizardSmallImageFile=icono.png
@@ -43,6 +43,7 @@ SetupLogging=yes
 
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 es.WizardSelectTasks=Opciones
@@ -51,15 +52,29 @@ es.SelectTasksLabel2=Elige lo que quieras y pulsa Siguiente para instalar.
 es.WizardReady=Actualizar a la versión {#Version}
 es.ReadyLabel1=Se actualizará {#Nombre}. Tus juegos, historial y ajustes se conservan.
 es.ReadyLabel2b=Si la aplicación está abierta, se cerrará guardando la sesión. Pulsa Instalar para continuar.
+en.WizardSelectTasks=Options
+en.SelectTasksDesc=You can change whether it starts with Windows later, in Settings.
+en.SelectTasksLabel2=Choose what you want and click Next to install.
+en.WizardReady=Update to version {#Version}
+en.ReadyLabel1={#Nombre} will be updated. Your games, history and settings are kept.
+en.ReadyLabel2b=If the app is open, it will be closed after saving the session. Click Install to continue.
 
 [CustomMessages]
 es.Cerrando=Cerrando la versión abierta y guardando la sesión...
+en.Cerrando=Closing the open version and saving the session...
+en.BorrarDatos=Do you also want to delete your library, history, settings and covers?%n%nIf you choose No, they are kept in case you install the app again.
+es.Inicio=Iniciar con Windows, minimizada en la bandeja
+en.Inicio=Start with Windows, minimized to the tray
+es.Escritorio=Crear un acceso directo en el escritorio
+en.Escritorio=Create a desktop shortcut
+es.Abrir=Abrir {#Nombre}
+en.Abrir=Open {#Nombre}
 es.BorrarDatos=¿Quieres borrar también tu biblioteca, historial, ajustes y portadas?%n%nSi eliges No, los conservarás por si vuelves a instalar la aplicación.
 
 [Tasks]
 ; Solo en la primera instalación. Al actualizar se respeta lo que tengas en Configuración.
-Name: "inicio"; Description: "Iniciar con Windows, minimizada en la bandeja"; Check: EsPrimeraVez
-Name: "escritorio"; Description: "Crear un acceso directo en el escritorio"; Flags: unchecked; Check: EsPrimeraVez
+Name: "inicio"; Description: "{cm:Inicio}"; Check: EsPrimeraVez
+Name: "escritorio"; Description: "{cm:Escritorio}"; Flags: unchecked; Check: EsPrimeraVez
 
 [InstallDelete]
 ; Restos de versiones anteriores, para no mezclar bibliotecas.
@@ -82,9 +97,10 @@ Root: HKCU; Subkey: "{#ClaveRun}"; ValueType: string; ValueName: "{#ValorRun}"; 
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\Switch2DiscordPresence"; Flags: dontcreatekey deletekey
 
 [Run]
-Filename: "{app}\{#Exe}"; Description: "Abrir {#Nombre}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Exe}"; Description: "{cm:Abrir}"; Flags: nowait postinstall skipifsilent
 ; En una actualización silenciosa, vuelve a la bandeja si estaba abierta.
 Filename: "{app}\{#Exe}"; Parameters: "--minimized"; Flags: nowait; Check: ReabrirEnSilencio
+Filename: "{app}\{#Exe}"; Flags: nowait; Check: ReabrirVentana
 
 [Code]
 var
@@ -108,7 +124,13 @@ end;
 
 function ReabrirEnSilencio: Boolean;
 begin
-  Result := WizardSilent and EstabaAbierta;
+  Result := WizardSilent and EstabaAbierta and (ExpandConstant('{param:ABRIR|0}') <> '1');
+end;
+
+{ Actualización pedida desde la propia aplicación: vuelve con su ventana, aunque ya se hubiera cerrado. }
+function ReabrirVentana: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:ABRIR|0}') = '1');
 end;
 
 { Pide a la aplicación que se cierre guardando la sesión. La primera versión no entendía esa orden: se cierra a la fuerza. }

@@ -89,7 +89,7 @@ internal static unsafe partial class Mf
         for (var i = 0; i < count; i++)
         {
             using var activate = new ComPtr(items[i]);
-            if (GetString(activate, SymbolicLink) is { } path) list.Add((GetString(activate, FriendlyName) ?? "Dispositivo de vídeo", path));
+            if (GetString(activate, SymbolicLink) is { } path) list.Add((GetString(activate, FriendlyName) ?? Tr("Dispositivo de vídeo"), path));
         }
         Marshal.FreeCoTaskMem((nint)items);
         return list;

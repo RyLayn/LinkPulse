@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.11.0
+
+- **Photos and clips.** On the Console page, press F to save a photo. Turn on clips and press C to save the last 15 to 120 seconds as a video with sound. Everything is sorted into a folder per game.
+- **Mini window.** Press V to keep the console in a small window on top of everything else. It remembers its place and size.
+- **LinkPulse can ask when you open a game.** With the Console page open, it can read the game's name on the HOME menu, on your PC, and ask whether to publish it. It is off by default and never switches games by itself.
+- **One-click updates.** The Update button downloads the new version from GitHub, checks it and installs it. Nothing is installed unless you ask.
+- **English and Spanish**, on Windows and Android. It follows your system's language; on Windows you can also choose it in Settings > Appearance.
+- **Backups.** Save your history, settings, favorites and custom games to a file and restore them on another PC. Restoring adds to what you have, without deleting or repeating anything.
+- Fixed: closing LinkPulse now always saves your session, even if another part of the app fails while closing.
+
 ## 1.10.10
 
 - **The title bar now follows your theme.** It takes the color you chose and blends into the window, on every page and in every dialog.

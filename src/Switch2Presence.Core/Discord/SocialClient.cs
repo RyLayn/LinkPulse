@@ -191,7 +191,7 @@ public sealed unsafe partial class SocialClient : ISocialClient
             {
                 Text t;
                 Discord_ClientResult_Error(result, &t);
-                error = Take(t) is { Length: > 0 } text ? text : "Error desconocido";
+                error = Take(t) is { Length: > 0 } text ? text : Tr("Error desconocido");
                 code = Discord_ClientResult_Status(result);
             }
             Discord_ClientResult_Drop(result);

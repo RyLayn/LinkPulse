@@ -28,12 +28,13 @@ public partial class LibraryPage : UserControl, IPage
     public LibraryPage()
     {
         InitializeComponent();
+        Localize.Apply(this);
         foreach (var (text, filter) in FilterItems)
         {
-            var chip = new RadioButton { Content = text, Style = (Style)FindResource("Chip"), GroupName = "filtro", IsChecked = filter == LibraryFilter.All };
+            var chip = new RadioButton { Content = Tr(text), Style = (Style)FindResource("Chip"), GroupName = "filtro", IsChecked = filter == LibraryFilter.All };
             chip.Checked += (_, _) => { _filter = filter; FilterBox.SelectedIndex = Filters.Children.IndexOf(chip); Sort.IsEnabled = filter is not (LibraryFilter.Recent or LibraryFilter.MostUsed or LibraryFilter.NewReleases or LibraryFilter.Upcoming); Reload(scrollToTop: true); }; // Esos cuatro ya tienen su propio orden.
             Filters.Children.Add(chip);
-            FilterBox.Items.Add(new ComboBoxItem { Content = text });
+            FilterBox.Items.Add(new ComboBoxItem { Content = Tr(text) });
         }
         FilterBox.SelectedIndex = 0;
         SizeChanged += (_, _) => Adapt();
@@ -74,17 +75,17 @@ public partial class LibraryPage : UserControl, IPage
     {
         if (!IsLoaded) return;
         _games = App.Host.Library.Query(Search.Text, _filter, (LibrarySort)Math.Max(0, Sort.SelectedIndex));
-        if (!App.Host.Library.Loaded) { CountText.Text = "Cargando juegos…"; return; } // Avisa al terminar.
-        CountText.Text = _games.Count == 1 ? "1 juego" : $"{_games.Count:N0} juegos";
+        if (!App.Host.Library.Loaded) { CountText.Text = Tr("Cargando juegos…"); return; } // Avisa al terminar.
+        CountText.Text = _games.Count == 1 ? Tr("1 juego") : Tf($"{_games.Count:N0} juegos");
         Empty.Visibility = _games.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         EmptyAdd.Visibility = Search.Text.Length > 0 || _filter == LibraryFilter.Custom ? Visibility.Visible : Visibility.Collapsed;
-        EmptyText.Text = Search.Text.Length > 0 ? $"No hay ningún juego que coincida con «{Search.Text.Trim()}». Puedes añadirlo tú." : _filter switch
+        EmptyText.Text = Search.Text.Length > 0 ? Tf($"No hay ningún juego que coincida con «{Search.Text.Trim()}». Puedes añadirlo tú.") : _filter switch
         {
-            LibraryFilter.Favorites => "Haz clic derecho en un juego para añadirlo a favoritos.",
-            LibraryFilter.Recent or LibraryFilter.MostUsed => "Aquí aparecerán los juegos que publiques.",
-            LibraryFilter.NewReleases or LibraryFilter.Upcoming => "No hay fechas que mostrar. Actualiza el catálogo en Configuración.",
-            LibraryFilter.Custom => "Todavía no has añadido ningún juego.",
-            _ => "La biblioteca está vacía. Actualiza el catálogo en Configuración."
+            LibraryFilter.Favorites => Tr("Haz clic derecho en un juego para añadirlo a favoritos."),
+            LibraryFilter.Recent or LibraryFilter.MostUsed => Tr("Aquí aparecerán los juegos que publiques."),
+            LibraryFilter.NewReleases or LibraryFilter.Upcoming => Tr("No hay fechas que mostrar. Actualiza el catálogo en Configuración."),
+            LibraryFilter.Custom => Tr("Todavía no has añadido ningún juego."),
+            _ => Tr("La biblioteca está vacía. Actualiza el catálogo en Configuración.")
         };
         Layout(force: true);
         if (scrollToTop) Motion.Enter(Rows, 8);
@@ -134,13 +135,13 @@ public partial class LibraryPage : UserControl, IPage
         var menu = button.ContextMenu!;
         menu.Items.Clear();
         void Add(string text, Action action) { var i = new MenuItem { Header = text }; i.Click += (_, _) => action(); menu.Items.Add(i); }
-        Add("Publicar en Discord", () => Play(button, e));
-        Add(game.IsFavorite ? "Quitar de favoritos" : "Añadir a favoritos", () => { lib.SetFavorite(game, !game.IsFavorite); Reload(); });
-        Add("Editar información y portada…", () => new GameEditDialog(game) { Owner = Window.GetWindow(this) }.ShowDialog());
-        if (game.IsEdited) Add("Restaurar datos originales", () => lib.RestoreOriginal(game));
-        if (game.IsCustom) Add("Eliminar juego…", () =>
+        Add(Tr("Publicar en Discord"), () => Play(button, e));
+        Add(game.IsFavorite ? Tr("Quitar de favoritos") : Tr("Añadir a favoritos"), () => { lib.SetFavorite(game, !game.IsFavorite); Reload(); });
+        Add(Tr("Editar información y portada…"), () => new GameEditDialog(game) { Owner = Window.GetWindow(this) }.ShowDialog());
+        if (game.IsEdited) Add(Tr("Restaurar datos originales"), () => lib.RestoreOriginal(game));
+        if (game.IsCustom) Add(Tr("Eliminar juego…"), () =>
         {
-            if (Ask.Confirm(this, $"¿Eliminar {game.Title}?", "Se quitará de la biblioteca. Las partidas ya jugadas siguen en el historial.", "Eliminar")) lib.DeleteCustom(game);
+            if (Ask.Confirm(this, Tf($"¿Eliminar {game.Title}?"), Tr("Se quitará de la biblioteca. Las partidas ya jugadas siguen en el historial."), Tr("Eliminar"))) lib.DeleteCustom(game);
         });
     }
 }

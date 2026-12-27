@@ -45,7 +45,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_
     client->SetApplicationId(static_cast<uint64_t>(appId));
 }
 
-extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeUpdate(JNIEnv* env, jobject, jbyteArray game, jbyteArray platform, jbyteArray detail, jbyteArray cover, jbyteArray page, jlong startMillis) {
+extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_nativeUpdate(JNIEnv* env, jobject, jbyteArray game, jbyteArray platform, jbyteArray detail, jbyteArray cover, jbyteArray page, jbyteArray label, jlong startMillis) {
     if (!client) return;
     discordpp::Activity activity;
     activity.SetType(discordpp::ActivityTypes::Playing);
@@ -60,7 +60,7 @@ extern "C" JNIEXPORT void JNICALL Java_com_switch2presence_mobile_DiscordDirect_
     }
     if (page != nullptr) {
         discordpp::ActivityButton button;
-        button.SetLabel("Conseguir LinkPulse");
+        button.SetLabel(text(env, label));
         button.SetUrl(text(env, page));
         activity.AddButton(button);
     }

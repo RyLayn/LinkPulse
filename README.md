@@ -6,7 +6,7 @@
 
 [Download](../../releases) · [Guía de uso (español)](docs/GUIA.md) · [Compilar y publicar (español)](docs/DESARROLLO.md) · [License](LICENSE)
 
-> The app's interface and its documentation are currently in Spanish only.
+> The app is in English and Spanish; it follows your system's language. The documentation is in Spanish.
 
 ## What it does
 
@@ -15,7 +15,8 @@
 - **History** of your sessions, with a chart of the last seven days and total time per game. A session you forget to stop ends on its own.
 - **Windows and Android.** Use the phone as a remote for the PC, or on its own with the PC turned off.
 - **Themes.** Light, dark or black, 17 color schemes, a color taken from the cover of the game you are playing, or your own.
-- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, with picture controls and your choice of speakers.
+- **Play without OBS (experimental, Windows).** See and hear your console from the capture card inside LinkPulse, with picture controls and your choice of speakers. Take photos, save the last seconds as a clip, or keep the console in a mini window on top of everything else.
+- **It can ask when you open a game (optional, Windows).** With the Console page open, LinkPulse can read the game's name on the HOME menu, on your PC, and ask whether to publish it. It is off by default and never switches games by itself.
 - **Optional HDMI capture card support.** It can tell docked from handheld, notice that the console was turned off and end the activity for you.
 
 ## How it works
@@ -25,7 +26,7 @@ You choose the game. LinkPulse does not connect to your console, read your Ninte
 - **Works without the Discord app** if you connect your account, on Discord's official sign-in page.
 - It never sees your Nintendo or Discord password.
 - It does not use self-bots or modify the console.
-- With a capture card, it only checks whether there is a signal. It never analyzes the image.
+- With a capture card, it only checks whether there is a signal. The image is never analyzed unless you turn on the HOME menu reader, which runs on your PC and discards each image after reading it. Photos and clips are saved only when you ask.
 - Your library, history and settings stay on your devices.
 
 ## Install
@@ -35,7 +36,7 @@ You choose the game. LinkPulse does not connect to your console, read your Ninte
 | **Windows** | Windows 11 | `LinkPulse-Setup-X.Y.Z.exe` |
 | **Android** | Android 8 or later | `LinkPulse-Android-X.Y.Z.apk` |
 
-The files are not commercially signed, so Windows SmartScreen and Android may show a warning when you install them. To update, install the new version over the old one: your data is kept.
+The files are not commercially signed, so Windows SmartScreen and Android may show a warning when you install them. To update on Windows, press **Update** when LinkPulse tells you there is a new version: it downloads the installer from this page, checks it and installs it. On Android, or by hand, install the new version over the old one. Your data is kept.
 
 Press **Conectar con Discord** and sign in, or just open the Discord app if you'd rather not connect your account. Then pick a game and you're done.
 

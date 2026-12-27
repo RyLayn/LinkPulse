@@ -89,9 +89,9 @@ fun coverProblem(url: String): String? {
     val uri = runCatching { java.net.URI(url.trim()) }.getOrNull()
     val host = uri?.host
     return when {
-        uri?.scheme != "https" || host == null -> "Debe ser una dirección que empiece por https://"
-        url.length > 240 -> "La dirección es demasiado larga (máximo 240 caracteres)."
-        host == "localhost" || isPrivateAddress(host) -> "Debe ser una dirección de Internet; Discord no puede ver tu red."
+        uri?.scheme != "https" || host == null -> tr("Debe ser una dirección que empiece por https://")
+        url.length > 240 -> tr("La dirección es demasiado larga (máximo 240 caracteres).")
+        host == "localhost" || isPrivateAddress(host) -> tr("Debe ser una dirección de Internet; Discord no puede ver tu red.")
         else -> null
     }
 }
@@ -120,14 +120,16 @@ fun fit(text: String): String {
 enum class Status { STOPPED, PLAYING, PAUSED }
 
 /** Cómo se usa la consola. En automático, este móvil publica «portátil» y el PC decide según la capturadora. Los nombres viajan al PC. */
-enum class ConsoleMode(val label: String) { Auto("Automático"), Dock("Dock"), Handheld("Portátil"), Hidden("No mostrar") }
+enum class ConsoleMode(private val es: String) { Auto("Automático"), Dock("Dock"), Handheld("Portátil"), Hidden("No mostrar");
+    val label get() = tr(es)
+}
 
 /** Detalles opcionales de la partida. [docked]: el PC recibe la consola por la capturadora. */
 data class Detail(val mode: ConsoleMode = ConsoleMode.Auto, val players: Int = 1, val note: String = "", val docked: Boolean = false) {
     /** Segunda línea en Discord, o null si no hay nada que añadir. Igual que en el PC. */
     fun text(friendCode: String = "") = listOfNotNull(
-        if (mode == ConsoleMode.Hidden) null else if (mode == ConsoleMode.Dock || (mode == ConsoleMode.Auto && docked)) "Modo dock" else "Modo portátil",
-        if (players > 1) "$players jugadores" else null, note.ifEmpty { null }, friendCode.ifEmpty { null }).joinToString().ifEmpty { null }
+        if (mode == ConsoleMode.Hidden) null else if (mode == ConsoleMode.Dock || (mode == ConsoleMode.Auto && docked)) tr("Modo dock") else tr("Modo portátil"),
+        if (players > 1) tr("{0} jugadores", players) else null, note.ifEmpty { null }, friendCode.ifEmpty { null }).joinToString().ifEmpty { null }
     fun clean() = copy(players = players.coerceIn(1, 99), note = note.trim().replace(Regex("\\s+"), " ").let { if (it.length > 60) it.take(if (it[59].isHighSurrogate()) 59 else 60).trimEnd() else it })
 
     fun write(o: JSONObject): JSONObject = o.put("console", mode.name).put("players", players).put("note", note)
@@ -147,7 +149,9 @@ fun friendCode(text: String): String? {
 
 /** Quién muestra la actividad en Discord. */
 enum class Source { PHONE, PC }
-enum class Target(val label: String) { AUTO("Automático"), PC("Siempre el PC"), PHONE("Siempre este móvil") }
+enum class Target(private val es: String) { AUTO("Automático"), PC("Siempre el PC"), PHONE("Siempre este móvil");
+    val label get() = tr(es)
+}
 
 /** Lo que se está mostrando, venga del móvil o del PC. [since] es la hora de inicio equivalente, sin pausas. */
 data class Playing(val source: Source, val status: Status, val game: Game, val since: Long, val elapsed: Long, val handheld: Boolean = true, val published: Boolean = false, val detail: Detail? = null) {
@@ -209,5 +213,5 @@ fun brief(seconds: Long): String {
     if (seconds < 60) return "$seconds s"
     if (seconds < 3570) return "${(seconds / 60.0).roundToInt()} min"
     val tenths = (seconds / 360.0).roundToInt()
-    return if (tenths < 100 && tenths % 10 != 0) String.format(Locale.ROOT, "%d,%d h", tenths / 10, tenths % 10) else "${(seconds / 3600.0).roundToInt()} h"
+    return if (tenths < 100 && tenths % 10 != 0) String.format(Locale.ROOT, if (Lang.english) "%d.%d h" else "%d,%d h", tenths / 10, tenths % 10) else "${(seconds / 3600.0).roundToInt()} h"
 }

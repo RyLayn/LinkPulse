@@ -38,6 +38,8 @@ public sealed class GameLibrary(Database db)
     public event Action? FavoritesChanged;
     /// <summary>Cambia con cada favorito nuevo o quitado; el móvil lo usa para saber si debe sincronizar.</summary>
     public int FavoritesRevision { get; private set; }
+    /// <summary>Los favoritos cambiaron directamente en la base de datos.</summary>
+    public void NotifyFavorites() { FavoritesRevision++; FavoritesChanged?.Invoke(); }
     public int Count => _sorted.Length;
     /// <summary>False mientras se lee por primera vez, en segundo plano, al arrancar.</summary>
     public bool Loaded { get; private set; }
@@ -181,7 +183,7 @@ public sealed class GameLibrary(Database db)
     /// <summary>Elimina un juego personalizado. El historial conserva su nombre y portada.</summary>
     public void DeleteCustom(Game game)
     {
-        if (!game.IsCustom) throw new InvalidOperationException("Solo se pueden eliminar los juegos personalizados.");
+        if (!game.IsCustom) throw new InvalidOperationException(Tr("Solo se pueden eliminar los juegos personalizados."));
         using (var c = db.Open()) Database.Execute(c, "DELETE FROM games WHERE id=$id AND custom=1", ("$id", game.Id));
         Reload(game.Id);
     }

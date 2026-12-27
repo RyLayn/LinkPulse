@@ -57,6 +57,8 @@ internal sealed unsafe partial class AudioLink : IDisposable
     private AudioBuffer? _buffer;
 
     public volatile float Volume;
+    /// <summary>Recibe también el sonido, sin volumen ni retraso, para los clips.</summary>
+    public volatile ClipRecorder? Clips;
     /// <summary>Salida en uso; con «predeterminada» puede cambiar en Windows y hay que volver a abrir.</summary>
     /// <summary>Milisegundos que se retrasa el sonido a propósito.</summary>
     public volatile int DelayMs;
@@ -165,7 +167,7 @@ internal sealed unsafe partial class AudioLink : IDisposable
                 if (Stopwatch.GetElapsedTime(filled).TotalSeconds > 2)
                 {
                     Marshal.ThrowExceptionForHR(output.Client.GetCurrentPadding(out _));
-                    throw new COMException("La salida de audio dejó de responder.", unchecked((int)0x88890004));
+                    throw new COMException(Tr("La salida de audio dejó de responder."), unchecked((int)0x88890004));
                 }
                 // En exclusiva solo se sabe que algo va mal porque dejan de llegar bloques. Si se desconectó, esto lo dice; si no, se sigue en compartida.
                 if (exclusive && Stopwatch.GetElapsedTime(_lastPacket == 0 ? opened : _lastPacket).TotalSeconds > (_lastPacket == 0 ? 1 : 3))
@@ -197,6 +199,7 @@ internal sealed unsafe partial class AudioLink : IDisposable
             capture.ReleaseBuffer(frames);
             if (pairs is not null) count = pairs.Join(mix, count);
             _buffer!.Write(mix.AsSpan(0, count * 2));
+            Clips?.AddSound(mix.AsSpan(0, count * 2), pairs is null ? s.Rate : 48000);
             Captured += count;
             _lastPacket = Stopwatch.GetTimestamp();
             if (exclusive) return;
@@ -249,7 +252,7 @@ internal sealed unsafe partial class AudioLink : IDisposable
                 int tag = *(ushort*)p, bits = *(ushort*)(p + 14);
                 if (tag == 0xFFFE) tag = *(ushort*)(p + 24);
                 (_channels, Rate) = (*(ushort*)(p + 2), *(int*)(p + 4));
-                _kind = (tag, bits) switch { (3, 32) => Kind.Float32, (1, 16) => Kind.Int16, (1, 32) => Kind.Int32, _ => throw new NotSupportedException($"Formato de sonido no compatible ({tag}, {bits} bits).") };
+                _kind = (tag, bits) switch { (3, 32) => Kind.Float32, (1, 16) => Kind.Int16, (1, 32) => Kind.Int32, _ => throw new NotSupportedException(Tf($"Formato de sonido no compatible ({tag}, {bits} bits).")) };
                 // El periodo corto no existe al escuchar una salida, y algunos controladores lo rechazan: entonces, el normal.
                 if (flags == 0 && Client.GetSharedModeEnginePeriod(format, out _, out _, out var min, out _) >= 0 && Client.InitializeSharedAudioStream(EventCallback, min, format, 0) >= 0) PeriodFrames = (int)min;
                 else

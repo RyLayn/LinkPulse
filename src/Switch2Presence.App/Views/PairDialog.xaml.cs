@@ -14,6 +14,7 @@ public partial class PairDialog : Window
     public PairDialog()
     {
         InitializeComponent();
+        Localize.Apply(this);
         Qr.Width = Qr.Height = Math.Clamp(SystemParameters.WorkArea.Height - 330, 190, 280);
         this.FitToScreen();
         NewCode();
@@ -39,7 +40,7 @@ public partial class PairDialog : Window
         }
         geometry.Freeze();
         Qr.Data = geometry;
-        Status.Text = "Esperando al móvil…";
+        Status.Text = Tr("Esperando al móvil…");
         _expiry.Stop();
         _expiry.Start();
     }
@@ -49,15 +50,15 @@ public partial class PairDialog : Window
         var devices = App.Host.Settings.Current.RemoteDevices;
         if (devices.Count <= _before) return;
         _expiry.Stop();
-        Heading.Text = "Móvil vinculado";
+        Heading.Text = Tr("Móvil vinculado");
         QrPanel.Visibility = CopyButton.Visibility = Visibility.Collapsed;
-        Status.Text = $"{devices[^1].Name} ya puede cambiar tu juego.";
+        Status.Text = Tf($"{devices[^1].Name} ya puede cambiar tu juego.");
         Status.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "Good");
     });
 
     private void Copy(object s, RoutedEventArgs e)
     {
-        try { Clipboard.SetText(_link); Status.Text = "Enlace copiado. Ábrelo en el móvil antes de 5 minutos."; }
-        catch (System.Runtime.InteropServices.COMException) { Status.Text = "Otro programa está usando el portapapeles. Prueba otra vez."; }
+        try { Clipboard.SetText(_link); Status.Text = Tr("Enlace copiado. Ábrelo en el móvil antes de 5 minutos."); }
+        catch (System.Runtime.InteropServices.COMException) { Status.Text = Tr("Otro programa está usando el portapapeles. Prueba otra vez."); }
     }
 }

@@ -180,8 +180,8 @@ public sealed class CaptureMonitor : IAsyncDisposable
     /// <summary>Medida larga para calibrar.</summary>
     public async Task<ProbeResult> MeasureAsync(CancellationToken ct = default)
     {
-        var device = Selected ?? throw new InvalidOperationException("No hay ninguna capturadora seleccionada.");
-        if (_viewing is not null) throw new InvalidOperationException("La consola se está viendo en LinkPulse. Ciérrala en la página «Consola» antes de calibrar.");
+        var device = Selected ?? throw new InvalidOperationException(Tr("No hay ninguna capturadora seleccionada."));
+        if (_viewing is not null) throw new InvalidOperationException(Tr("La consola se está viendo en LinkPulse. Ciérrala en la página «Consola» antes de calibrar."));
         await _device.WaitAsync(ct);
         try { return await SignalProbe.RunAsync(device.Path, TimeSpan.FromSeconds(4), ct); }
         finally { _device.Release(); }
@@ -190,7 +190,7 @@ public sealed class CaptureMonitor : IAsyncDisposable
     public SignalProfile Calibrate(ProbeResult on, ProbeResult off)
     {
         var profile = SignalEvaluator.Calibrate(on, off);
-        var key = ProfileKey(Selected ?? throw new InvalidOperationException("No hay ninguna capturadora seleccionada."));
+        var key = ProfileKey(Selected ?? throw new InvalidOperationException(Tr("No hay ninguna capturadora seleccionada.")));
         _settings.Update(s => s.SignalProfiles = new(s.SignalProfiles) { [key] = profile });
         Log.Info($"Calibración de {key}: {profile.Criterion}");
         _machine.Reset();

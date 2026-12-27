@@ -65,17 +65,20 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.Locale
 
-private enum class Tab(val label: String, val icon: Int) {
-    HOME("Inicio", R.drawable.ic_home), GAMES("Juegos", R.drawable.ic_games), HISTORY("Historial", R.drawable.ic_history), SETTINGS("Ajustes", R.drawable.ic_tune)
+private enum class Tab(private val es: String, val icon: Int) {
+    HOME("Inicio", R.drawable.ic_home), GAMES("Juegos", R.drawable.ic_games), HISTORY("Historial", R.drawable.ic_history), SETTINGS("Ajustes", R.drawable.ic_tune);
+    val label get() = tr(es)
 }
 
 /** Con la letra del sistema muy grande, el nombre completo importa más que su tamaño. */
 @Composable
 private fun TabLabel(t: Tab) = Text(t.label, fontSize = (12 * minOf(1f, 1.15f / LocalDensity.current.fontScale)).sp, maxLines = 1, softWrap = false)
 
-private enum class Section(val label: String, val note: String, val icon: Int) {
+private enum class Section(private val es: String, private val noteEs: String, val icon: Int) {
     LOOK("Apariencia", "Tema, colores, fondo y animaciones", R.drawable.ic_palette), PLAY("Partidas", "Límite de horas y botón rápido", R.drawable.ic_history), PC("Tu PC", "Usa el móvil como mando a distancia", R.drawable.ic_computer),
-    DISCORD("Discord", "Quién lo muestra y qué se ve", R.drawable.ic_chat), CATALOG("Juegos", "Catálogo y novedades", R.drawable.ic_games), ABOUT("Acerca de", "Versión y autor", R.drawable.ic_info)
+    DISCORD("Discord", "Quién lo muestra y qué se ve", R.drawable.ic_chat), CATALOG("Juegos", "Catálogo y novedades", R.drawable.ic_games), ABOUT("Acerca de", "Versión y autor", R.drawable.ic_info);
+    val label get() = tr(es)
+    val note get() = tr(noteEs)
 }
 
 /** Reparto de la pantalla. [wide]: barra lateral en lugar de inferior. [low]: poca altura, como un móvil apaisado. */
@@ -119,7 +122,7 @@ fun MainScreen(hub: Hub, askNotifications: () -> Unit) = LinkPulseTheme(hub) {
                 AnimatedContent(tab, Modifier.weight(1f).fillMaxHeight(), {
                     val side = if (targetState > initialState) 1 else -1
                     if (motion) (slideInHorizontally(tween(260)) { side * it / 10 } + fadeIn(tween(220, 40))) togetherWith fadeOut(tween(90)) else still
-                }, label = "pestaña") { t ->
+                }, label = tr("pestaña")) { t ->
                     // Cada pestaña recuerda su búsqueda y su posición al volver.
                     saved.SaveableStateProvider(t.name) {
                         Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
@@ -161,8 +164,8 @@ private fun LineButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
     OutlinedButton(onClick, modifier, enabled, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface), content = content)
 
 /** La app está en español: fechas y números también, sea cual sea el idioma del móvil. Se respeta el país si ya es español. */
-internal val Spanish: Locale get() = Locale.getDefault().takeIf { it.language == "es" } ?: Locale("es", "ES")
-internal fun count(n: Int) = String.format(Spanish, "%,d", n)
+internal val Spoken: Locale get() = Locale.getDefault().takeIf { it.language == "es" || it.language == "en" } ?: Locale.UK
+internal fun count(n: Int) = String.format(Spoken, "%,d", n)
 
 @Composable
 internal fun Title(text: String) = Text(text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
@@ -197,10 +200,10 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
         }, contentKey = { p -> p?.takeIf { it.status != Status.STOPPED }?.game?.id }, label = "partida") { p -> if (p == null || p.status == Status.STOPPED) {
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), Arrangement.spacedBy(12.dp)) {
-                    Text("¿A qué juegas?", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Note("Elige un juego y aparecerá en tu Discord.")
-                    MainButton(choose, Modifier.fillMaxWidth()) { Text("Elegir juego") }
-                    if (p != null) LineButton({ play(p.game) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Seguir con ${p.game.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Text(tr("¿A qué juegas?"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Note(tr("Elige un juego y aparecerá en tu Discord."))
+                    MainButton(choose, Modifier.fillMaxWidth()) { Text(tr("Elegir juego")) }
+                    if (p != null) LineButton({ play(p.game) }, Modifier.fillMaxWidth(), enabled = !busy) { Text(tr("Seguir con {0}", p.game.title), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
             }
         } else Now(hub, room, p, busy, connection, direct, pcDiscord, pcName, askNotifications) }
@@ -208,8 +211,8 @@ private fun Home(hub: Hub, room: Room, play: (Game) -> Unit, choose: () -> Unit,
     }
     val shelves = @Composable {
         val size = if (room.width >= 840.dp && !room.low) 144.dp else 112.dp
-        Strip("Recientes", remember(games, recent) { pick(games.orEmpty(), recent) }, size, play)
-        Strip("Favoritos", remember(games, favorites) { if (favorites.isEmpty()) emptyList() else games.orEmpty().filter { it.id in favorites } }, size, play)
+        Strip(tr("Recientes"), remember(games, recent) { pick(games.orEmpty(), recent) }, size, play)
+        Strip(tr("Favoritos"), remember(games, favorites) { if (favorites.isEmpty()) emptyList() else games.orEmpty().filter { it.id in favorites } }, size, play)
         Author()
     }
     val page = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(16.dp)
@@ -230,11 +233,11 @@ private fun UpdateCard(hub: Hub) {
     val uri = LocalUriHandler.current
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.primaryContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(8.dp)) {
-            Text("LinkPulse $version ya está disponible", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Note("Se instala encima de la actual y conserva tus datos.", MaterialTheme.colorScheme.onSurface)
+            Text(tr("LinkPulse {0} ya está disponible", version), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Note(tr("Se instala encima de la actual y conserva tus datos."), MaterialTheme.colorScheme.onSurface)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                MainButton({ runCatching { uri.openUri(RELEASES) } }) { Text("Descargar") }
-                TextButton({ hub.dismissUpdate() }) { Text("Ahora no", color = MaterialTheme.colorScheme.onSurface) }
+                MainButton({ runCatching { uri.openUri(RELEASES) } }) { Text(tr("Descargar")) }
+                TextButton({ hub.dismissUpdate() }) { Text(tr("Ahora no"), color = MaterialTheme.colorScheme.onSurface) }
             }
         }
     }
@@ -243,10 +246,10 @@ private fun UpdateCard(hub: Hub) {
 @Composable
 private fun PcLine(c: PcConnection, name: String?, settings: () -> Unit) {
     val (text, color) = when (c) {
-        PcConnection.UNPAIRED -> "Sin PC vinculado. Toca para vincular" to MaterialTheme.colorScheme.onSurfaceVariant
-        PcConnection.SEARCHING -> "Buscando $name…" to LocalSkin.current.warn
-        PcConnection.CONNECTED -> "Conectado a $name" to LocalSkin.current.good
-        PcConnection.REJECTED -> "$name ya no reconoce este móvil. Vincúlalo otra vez" to MaterialTheme.colorScheme.error
+        PcConnection.UNPAIRED -> tr("Sin PC vinculado. Toca para vincular") to MaterialTheme.colorScheme.onSurfaceVariant
+        PcConnection.SEARCHING -> tr("Buscando {0}…", name) to LocalSkin.current.warn
+        PcConnection.CONNECTED -> tr("Conectado a {0}", name) to LocalSkin.current.good
+        PcConnection.REJECTED -> tr("{0} ya no reconoce este móvil. Vincúlalo otra vez", name) to MaterialTheme.colorScheme.error
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = settings), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(10.dp).background(color, RoundedCornerShape(5.dp)))
@@ -258,13 +261,13 @@ private fun PcLine(c: PcConnection, name: String?, settings: () -> Unit) {
 @Composable
 private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection, direct: DiscordDirect.State, pcDiscord: String, pcName: String?, askNotifications: () -> Unit) {
     val (text, good) = when {
-        p.status == Status.PAUSED -> "En pausa. No se muestra en Discord" to false
+        p.status == Status.PAUSED -> tr("En pausa. No se muestra en Discord") to false
         p.source == Source.PHONE -> phoneStatus(direct) to (direct == DiscordDirect.State.PUBLISHED)
-        p.published -> "Visible en Discord desde $pcName" to true
-        pcDiscord == "Connected" -> "Enviando a Discord…" to false
-        pcDiscord == "Offline" || pcDiscord == "Connecting" -> "El PC está conectando con Discord…" to false
-        pcDiscord == "NotResponding" -> "Discord no responde en el PC. Reinícialo allí" to false
-        else -> "Abre Discord en el PC o conecta allí tu cuenta" to false
+        p.published -> tr("Visible en Discord desde {0}", pcName) to true
+        pcDiscord == "Connected" -> tr("Enviando a Discord…") to false
+        pcDiscord == "Offline" || pcDiscord == "Connecting" -> tr("El PC está conectando con Discord…") to false
+        pcDiscord == "NotResponding" -> tr("Discord no responde en el PC. Reinícialo allí") to false
+        else -> tr("Abre Discord en el PC o conecta allí tu cuenta") to false
     }
     var help by remember { mutableStateOf(false) }
     if (help) NotShown { help = false }
@@ -278,12 +281,12 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
     }
     val actions = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            FilledTonalButton({ if (p.status == Status.PLAYING) hub.pause() else hub.resume() }, Modifier.weight(1f), enabled = !busy) { Text(if (p.status == Status.PLAYING) "Pausar" else "Reanudar", maxLines = 1) }
-            MainButton({ hub.stop() }, Modifier.weight(1f), enabled = !busy) { Text("Detener", maxLines = 1) }
+            FilledTonalButton({ if (p.status == Status.PLAYING) hub.pause() else hub.resume() }, Modifier.weight(1f), enabled = !busy) { Text(if (p.status == Status.PLAYING) tr("Pausar") else tr("Reanudar"), maxLines = 1) }
+            MainButton({ hub.stop() }, Modifier.weight(1f), enabled = !busy) { Text(tr("Detener"), maxLines = 1) }
         }
-        if (p.source == Source.PHONE && p.status == Status.PLAYING && good && !DiscordDirect.usesAccount) TextButton({ help = true }) { Text("¿No aparece en tu perfil?") }
-        if (p.source == Source.PHONE && c == PcConnection.CONNECTED) TextButton({ hub.move() }, enabled = !busy) { Text("Mostrar desde el PC") }
-        if (p.source == Source.PC && DiscordDirect.included) TextButton({ askNotifications(); hub.move() }, enabled = !busy) { Text("Mostrar desde este móvil") }
+        if (p.source == Source.PHONE && p.status == Status.PLAYING && good && !DiscordDirect.usesAccount) TextButton({ help = true }) { Text(tr("¿No aparece en tu perfil?")) }
+        if (p.source == Source.PHONE && c == PcConnection.CONNECTED) TextButton({ hub.move() }, enabled = !busy) { Text(tr("Mostrar desde el PC")) }
+        if (p.source == Source.PC && DiscordDirect.included) TextButton({ askNotifications(); hub.move() }, enabled = !busy) { Text(tr("Mostrar desde este móvil")) }
     }
     Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         if (room.low) Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
@@ -306,10 +309,10 @@ private fun Now(hub: Hub, room: Room, p: Playing, busy: Boolean, c: PcConnection
 @Composable
 private fun DetailButton(d: Detail, busy: Boolean, set: (Detail) -> Unit) {
     var editing by rememberSaveable { mutableStateOf(false) }
-    Surface(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !busy, onClickLabel = "Cambiar detalles") { editing = true }, RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = !busy, onClickLabel = tr("Cambiar detalles")) { editing = true }, RoundedCornerShape(12.dp), MaterialTheme.colorScheme.surfaceContainerHigh) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Text(d.text() ?: "Sin detalles", Modifier.weight(1f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            Text("Cambiar", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(d.text() ?: tr("Sin detalles"), Modifier.weight(1f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(tr("Cambiar"), color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
     }
     if (editing) DetailDialog(d, { editing = false }) { editing = false; set(it) }
@@ -321,15 +324,15 @@ private fun DetailDialog(d: Detail, close: () -> Unit, save: (Detail) -> Unit) {
     var mode by rememberSaveable { mutableStateOf(d.mode) }
     var players by rememberSaveable { mutableIntStateOf(d.players) }
     var note by rememberSaveable { mutableStateOf(d.note) }
-    AlertDialog(close, confirmButton = { TextButton({ save(d.copy(mode = mode, players = players, note = note)) }) { Text("Guardar") } },
-        dismissButton = { TextButton(close) { Text("Cancelar", color = MaterialTheme.colorScheme.onSurface) } }, title = { Text("¿Cómo juegas?") }, text = {
+    AlertDialog(close, confirmButton = { TextButton({ save(d.copy(mode = mode, players = players, note = note)) }) { Text(tr("Guardar")) } },
+        dismissButton = { TextButton(close) { Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurface) } }, title = { Text(tr("¿Cómo juegas?")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                Text("Modo de la consola", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(tr("Modo de la consola"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { ConsoleMode.entries.forEach { m -> Chip(mode == m, { mode = m }, { Text(m.label) }, line = true) } }
-                if (mode == ConsoleMode.Auto) Note("Dock si el PC recibe la consola por la capturadora; si no, portátil.")
-                Text("Jugadores", fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (1..8).forEach { n -> Chip(players == n, { players = n }, { Text(if (n == 1) "Solo yo" else "$n", Modifier.widthIn(min = 18.dp), textAlign = TextAlign.Center) }, line = true) } }
-                OutlinedTextField(note, { note = it.take(60) }, Modifier.fillMaxWidth(), label = { Text("Mensaje (opcional)") }, singleLine = true, supportingText = { Text("Por ejemplo: Rey final. Se borra al cambiar de juego.") })
+                if (mode == ConsoleMode.Auto) Note(tr("Dock si el PC recibe la consola por la capturadora; si no, portátil."))
+                Text(tr("Jugadores"), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { (1..8).forEach { n -> Chip(players == n, { players = n }, { Text(if (n == 1) tr("Solo yo") else "$n", Modifier.widthIn(min = 18.dp), textAlign = TextAlign.Center) }, line = true) } }
+                OutlinedTextField(note, { note = it.take(60) }, Modifier.fillMaxWidth(), label = { Text(tr("Mensaje (opcional)")) }, singleLine = true, supportingText = { Text(tr("Por ejemplo: Rey final. Se borra al cambiar de juego.")) })
             }
         })
 }
@@ -341,9 +344,9 @@ private fun NotShown(close: () -> Unit) {
     AlertDialog(close, { TextButton({
         close()
         runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:com.discord"))) }
-    }) { Text("Abrir ajustes de Discord") } }, dismissButton = { TextButton(close) { Text("Cerrar") } },
-        title = { Text("Si no aparece en Discord") },
-        text = { Text(modifier = Modifier.verticalScroll(rememberScrollState()), text = "Lo más fiable es conectar tu cuenta en Ajustes > Discord. Si prefieres seguir con la app de Discord:\n\n1. En Discord, abre Configuración > Contenido y redes sociales y activa «Compartir mi actividad».\n\n2. Pulsa «Detener» en LinkPulse. Si cierras Discord con la partida en marcha, puede seguir mostrándola un buen rato.\n\n3. Cierra Discord del todo: en sus ajustes de Android, pulsa «Forzar cierre» y vuelve a abrirlo.\n\n4. Elige otra vez el juego. Si sigue sin salir en tu perfil, repítelo.") })
+    }) { Text(tr("Abrir ajustes de Discord")) } }, dismissButton = { TextButton(close) { Text(tr("Cerrar")) } },
+        title = { Text(tr("Si no aparece en Discord")) },
+        text = { Text(modifier = Modifier.verticalScroll(rememberScrollState()), text = tr("Lo más fiable es conectar tu cuenta en Ajustes > Discord. Si prefieres seguir con la app de Discord:\n\n1. En Discord, abre Configuración > Contenido y redes sociales y activa «Compartir mi actividad».\n\n2. Pulsa «Detener» en LinkPulse. Si cierras Discord con la partida en marcha, puede seguir mostrándola un buen rato.\n\n3. Cierra Discord del todo: en sus ajustes de Android, pulsa «Forzar cierre» y vuelve a abrirlo.\n\n4. Elige otra vez el juego. Si sigue sin salir en tu perfil, repítelo.")) })
 }
 
 /** Enlace al autor. */
@@ -351,7 +354,7 @@ private fun NotShown(close: () -> Unit) {
 private fun Author() {
     val uri = LocalUriHandler.current
     TextButton({ runCatching { uri.openUri("https://github.com/RyLayn") } }, Modifier.fillMaxWidth()) {
-        Text("Desarrollado por ", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Desarrollado por "), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("RyLayn", fontWeight = FontWeight.Bold)
     }
 }
@@ -363,7 +366,7 @@ private fun Strip(title: String, games: List<Game>, size: Dp, play: (Game) -> Un
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(games, key = { it.id }) { g ->
-                Column(Modifier.animateItem().width(size).press("Jugar") { play(g) }, Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.animateItem().width(size).press(tr("Jugar")) { play(g) }, Arrangement.spacedBy(6.dp)) {
                     Cover(g, Modifier.size(size))
                     Text(g.title, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
@@ -395,11 +398,11 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = if (room.low) 8.dp else 16.dp), Arrangement.spacedBy(10.dp)) {
         val focus = LocalFocusManager.current
-        val search = @Composable { m: Modifier -> OutlinedTextField(text, { text = it }, m, placeholder = { Text("Buscar entre ${games?.let { count(it.size) } ?: "los"} juegos", maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
+        val search = @Composable { m: Modifier -> OutlinedTextField(text, { text = it }, m, placeholder = { Text(games?.let { tr("Buscar entre {0} juegos", count(it.size)) } ?: tr("Buscar un juego"), maxLines = 1, overflow = TextOverflow.Ellipsis) }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-            trailingIcon = if (text.isEmpty()) null else ({ IconButton({ text = "" }) { Icon(painterResource(R.drawable.ic_close), "Borrar búsqueda") } })) }
+            trailingIcon = if (text.isEmpty()) null else ({ IconButton({ text = "" }) { Icon(painterResource(R.drawable.ic_close), tr("Borrar búsqueda")) } })) }
         val filters = @Composable { m: Modifier -> LazyRow(m, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(listOf("Todos", "Switch 2", "Switch", "Favoritos", "Novedades", "Próximos", "Añadidos por mí").withIndex().toList()) { (i, label) -> Chip(filter == i, { filter = i }, { Text(label) }) }
+            items(listOf(tr("Todos"), "Switch 2", "Switch", tr("Favoritos"), tr("Novedades"), tr("Próximos"), tr("Añadidos por mí")).withIndex().toList()) { (i, label) -> Chip(filter == i, { filter = i }, { Text(label) }) }
         } }
         if (room.wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) { search(Modifier.weight(0.42f)); filters(Modifier.weight(0.58f)) }
         else { search(Modifier.fillMaxWidth()); filters(Modifier.fillMaxWidth()) }
@@ -410,13 +413,13 @@ private fun Games(hub: Hub, room: Room, play: (Game) -> Unit) {
                 Column(Modifier.press { selected = g }, Arrangement.spacedBy(6.dp)) {
                     Cover(g, Modifier.fillMaxWidth().aspectRatio(1f))
                     Text(g.title, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    if (g.upcoming(today.toString())) Text("Sale el ${day(g.released!!)}", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 16.sp)
+                    if (g.upcoming(today.toString())) Text(tr("Sale el {0}", day(g.released!!)), color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, lineHeight = 16.sp)
                 }
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
-                    Note(if (shown.isEmpty()) "No hay juegos aquí." else "¿No encuentras el tuyo?")
-                    LineButton({ adding = true }) { Text("Añadir un juego") }
+                    Note(if (shown.isEmpty()) tr("No hay juegos aquí.") else tr("¿No encuentras el tuyo?"))
+                    LineButton({ adding = true }) { Text(tr("Añadir un juego")) }
                 }
             }
         }
@@ -433,28 +436,28 @@ private fun GameSheet(hub: Hub, g: Game, favorite: Boolean, play: (Game) -> Unit
             Cover(g, Modifier.size(120.dp))
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(g.title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Note(listOfNotNull(g.platformName, g.publisher, g.released?.let { if (g.upcoming(LocalDate.now().toString())) "Sale el ${day(it)}" else it.take(4) }).joinToString("\n"))
+                Note(listOfNotNull(g.platformName, g.publisher, g.released?.let { if (g.upcoming(LocalDate.now().toString())) tr("Sale el {0}", day(it)) else it.take(4) }).joinToString("\n"))
             }
         }
         val record by hub.record.collectAsStateWithLifecycle()
-        record?.top?.firstOrNull { it.game.id == g.id }?.let { Note("Has jugado ${duration(it.seconds)} en ${if (it.sessions == 1) "1 partida" else "${count(it.sessions)} partidas"}.") }
-        MainButton({ close(); play(g) }, Modifier.fillMaxWidth()) { Text("Jugar") }
+        record?.top?.firstOrNull { it.game.id == g.id }?.let { Note(tr("Has jugado {0} en {1}.", duration(it.seconds), if (it.sessions == 1) tr("1 partida") else tr("{0} partidas", count(it.sessions)))) }
+        MainButton({ close(); play(g) }, Modifier.fillMaxWidth()) { Text(tr("Jugar")) }
         LineButton({ hub.toggleFavorite(g) }, Modifier.fillMaxWidth()) {
             Icon(painterResource(R.drawable.ic_star), null, Modifier.size(18.dp), tint = if (favorite) LocalSkin.current.warn else MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(8.dp))
-            Text(if (favorite) "Quitar de favoritos" else "Añadir a favoritos")
+            Text(if (favorite) tr("Quitar de favoritos") else tr("Añadir a favoritos"))
         }
         if (g.custom) {
             var sure by remember { mutableStateOf(false) }
-            TextButton({ sure = true }, Modifier.fillMaxWidth()) { Text("Eliminar juego", color = MaterialTheme.colorScheme.error) }
-            if (sure) Confirm("¿Eliminar ${g.title}?", "Se quitará de tu lista. Las partidas ya jugadas siguen en el historial.", "Eliminar", { sure = false }) { close(); hub.deleteCustom(g) }
+            TextButton({ sure = true }, Modifier.fillMaxWidth()) { Text(tr("Eliminar juego"), color = MaterialTheme.colorScheme.error) }
+            if (sure) Confirm(tr("¿Eliminar {0}?", g.title), tr("Se quitará de tu lista. Las partidas ya jugadas siguen en el historial."), tr("Eliminar"), { sure = false }) { close(); hub.deleteCustom(g) }
         }
     }
 }
 
 @Composable
 internal fun Confirm(title: String, text: String, action: String, close: () -> Unit, accept: () -> Unit) = AlertDialog(close,
-    confirmButton = { TextButton({ close(); accept() }) { Text(action, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(close) { Text("Cancelar", color = MaterialTheme.colorScheme.onSurface) } }, title = { Text(title) }, text = { Text(text) })
+    confirmButton = { TextButton({ close(); accept() }) { Text(action, color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(close) { Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurface) } }, title = { Text(title) }, text = { Text(text) })
 
 @Composable
 private fun AddDialog(hub: Hub, initial: String, close: () -> Unit) {
@@ -462,12 +465,12 @@ private fun AddDialog(hub: Hub, initial: String, close: () -> Unit) {
     var cover by rememberSaveable { mutableStateOf("") }
     var platform by rememberSaveable { mutableIntStateOf(2) }
     val problem = coverProblem(cover)
-    AlertDialog(close, confirmButton = { TextButton(onClick = { hub.addCustom(title, platform, cover); close() }, enabled = title.isNotBlank() && problem == null) { Text("Añadir") } },
-        dismissButton = { TextButton(close) { Text("Cancelar") } }, title = { Text("Añadir un juego") }, text = {
+    AlertDialog(close, confirmButton = { TextButton(onClick = { hub.addCustom(title, platform, cover); close() }, enabled = title.isNotBlank() && problem == null) { Text(tr("Añadir")) } },
+        dismissButton = { TextButton(close) { Text(tr("Cancelar")) } }, title = { Text(tr("Añadir un juego")) }, text = {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(title, { title = it.take(200) }, label = { Text("Nombre") }, singleLine = true)
+                OutlinedTextField(title, { title = it.take(200) }, label = { Text(tr("Nombre")) }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(platform == 2, { platform = 2 }, { Text("Switch 2") }, line = true); Chip(platform == 1, { platform = 1 }, { Text("Switch") }, line = true) }
-                OutlinedTextField(cover, { cover = it }, label = { Text("Dirección de la portada (opcional)") }, singleLine = true, isError = problem != null, supportingText = problem?.let { { Text(it) } })
+                OutlinedTextField(cover, { cover = it }, label = { Text(tr("Dirección de la portada (opcional)")) }, singleLine = true, isError = problem != null, supportingText = problem?.let { { Text(it) } })
             }
         })
 }
@@ -480,7 +483,7 @@ private fun Settings(hub: Hub, room: Room, section: Section?, open: (Section?) -
         val shown = section ?: Section.LOOK
         Row(Modifier.fillMaxSize().widthIn(max = 1100.dp).padding(horizontal = 16.dp), Arrangement.spacedBy(20.dp)) {
             Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(vertical = 16.dp), Arrangement.spacedBy(4.dp)) {
-                Title("Ajustes")
+                Title(tr("Ajustes"))
                 Spacer(Modifier.height(4.dp))
                 Section.entries.forEach { SectionRow(it, it == shown, false) { open(it) } }
             }
@@ -495,12 +498,12 @@ private fun Settings(hub: Hub, room: Room, section: Section?, open: (Section?) -
     }, label = "ajustes") { s ->
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), Arrangement.spacedBy(if (s == null) 8.dp else 16.dp)) {
             if (s == null) {
-                Title("Ajustes")
+                Title(tr("Ajustes"))
                 Spacer(Modifier.height(4.dp))
                 Section.entries.forEach { SectionRow(it, false, true) { open(it) } }
                 Author()
             } else {
-                Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) { IconButton({ open(null) }) { Icon(painterResource(R.drawable.ic_back), "Volver a Ajustes") }; Title(s.label) }
+                Row(Modifier.offset(x = (-12).dp), verticalAlignment = Alignment.CenterVertically) { IconButton({ open(null) }) { Icon(painterResource(R.drawable.ic_back), tr("Volver a Ajustes")) }; Title(s.label) }
                 SectionBody(hub, s)
             }
         }
@@ -527,19 +530,19 @@ private fun SectionBody(hub: Hub, section: Section) = when (section) {
     Section.DISCORD -> DiscordPanels(hub)
     Section.CATALOG -> CatalogPanel(hub)
     Section.ABOUT -> Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Panel("LinkPulse") {
-        Note("Versión ${BuildConfig.VERSION_NAME}. No oficial: sin relación con Nintendo ni Discord. Portadas y nombres: Nintendo.")
-        Note("Tus favoritos, historial y ajustes se guardan en este móvil. Si vinculas un PC, los favoritos y el historial se comparten con él.")
+        Note(tr("Versión {0}. No oficial: sin relación con Nintendo ni Discord. Portadas y nombres: Nintendo.", BuildConfig.VERSION_NAME))
+        Note(tr("Tus favoritos, historial y ajustes se guardan en este móvil. Si vinculas un PC, los favoritos y el historial se comparten con él."))
         Author()
     }
-        Panel("Versiones nuevas") {
+        Panel(tr("Versiones nuevas")) {
             val version by hub.newVersion.collectAsStateWithLifecycle()
             val note by hub.updateNote.collectAsStateWithLifecycle()
             val auto by hub.tellUpdates.collectAsStateWithLifecycle()
             val uri = LocalUriHandler.current
-            Note(note ?: version?.let { "LinkPulse $it ya está disponible. Se instala encima de la actual y conserva tus datos." } ?: "LinkPulse pregunta a GitHub una vez al día. No instala nada por su cuenta.")
-            Toggle("Avisar cuando haya una versión nueva", auto, hub::setTellUpdates)
-            LineButton({ hub.checkUpdate(force = true) }, Modifier.fillMaxWidth()) { Text("Comprobar ahora") }
-            LineButton({ runCatching { uri.openUri(RELEASES) } }, Modifier.fillMaxWidth()) { Text("Ver la última versión") }
+            Note(note ?: version?.let { tr("LinkPulse {0} ya está disponible. Se instala encima de la actual y conserva tus datos.", it) } ?: tr("LinkPulse pregunta a GitHub una vez al día. No instala nada por su cuenta."))
+            Toggle(tr("Avisar cuando haya una versión nueva"), auto, hub::setTellUpdates)
+            LineButton({ hub.checkUpdate(force = true) }, Modifier.fillMaxWidth()) { Text(tr("Comprobar ahora")) }
+            LineButton({ runCatching { uri.openUri(RELEASES) } }, Modifier.fillMaxWidth()) { Text(tr("Ver la última versión")) }
         }
     }
 }
@@ -547,15 +550,15 @@ private fun SectionBody(hub: Hub, section: Section) = when (section) {
 @Composable
 private fun PlayPanels(hub: Hub) = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     val limit by hub.limit.collectAsStateWithLifecycle()
-    Panel("Si te olvidas de detener la partida") {
-        Note("Se detiene sola tras estas horas seguidas y te avisa. Pausar y reanudar vuelve a empezar la cuenta. Las que publica el PC siguen su propio límite.")
-        Options("Detener tras", listOf("Nunca" to 0, "4 h" to 4, "6 h" to 6, "8 h" to 8, "12 h" to 12, "24 h" to 24), limit) { hub.setLimit(it) }
+    Panel(tr("Si te olvidas de detener la partida")) {
+        Note(tr("Se detiene sola tras estas horas seguidas y te avisa. Pausar y reanudar vuelve a empezar la cuenta. Las que publica el PC siguen su propio límite."))
+        Options(tr("Detener tras"), listOf(tr("Nunca") to 0, "4 h" to 4, "6 h" to 6, "8 h" to 8, "12 h" to 12, "24 h" to 24), limit) { hub.setLimit(it) }
     }
-    if (DiscordDirect.included) Panel("Botón en los ajustes rápidos") {
+    if (DiscordDirect.included) Panel(tr("Botón en los ajustes rápidos")) {
         val context = LocalContext.current
         val offer = android.os.Build.VERSION.SDK_INT >= 33
-        Note("Detén la partida o vuelve al último juego desde el panel que se desliza desde arriba, sin abrir la app." + if (offer) "" else " Para añadirlo, edita ese panel y arrastra LinkPulse.")
-        if (offer) LineButton({ PlayTile.offer(context) }, Modifier.fillMaxWidth()) { Text("Añadir el botón") }
+        Note(tr("Detén la partida o vuelve al último juego desde el panel que se desliza desde arriba, sin abrir la app.") + if (offer) "" else tr(" Para añadirlo, edita ese panel y arrastra LinkPulse."))
+        if (offer) LineButton({ PlayTile.offer(context) }, Modifier.fillMaxWidth()) { Text(tr("Añadir el botón")) }
     }
 }
 
@@ -570,24 +573,24 @@ private fun PcPanel(hub: Hub) {
     val name by hub.pc.pcName.collectAsStateWithLifecycle()
     var pasting by rememberSaveable { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
-    val accept: (String) -> Unit = { t -> PairingLink.parse(t.trim())?.let { hub.pairing.value = Pairing(it) } ?: run { hub.message.value = "Ese código no es de LinkPulse." } }
+    val accept: (String) -> Unit = { t -> PairingLink.parse(t.trim())?.let { hub.pairing.value = Pairing(it) } ?: run { hub.message.value = tr("Ese código no es de LinkPulse.") } }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let(accept) }
-    Panel("Conexión") {
+    Panel(tr("Conexión")) {
         Note(when (connection) {
-            PcConnection.UNPAIRED -> "En el PC, abre Configuración > Móvil, activa el control y pulsa «Vincular móvil». Después escanea el código."
-            PcConnection.CONNECTED -> "Conectado a $name."
-            PcConnection.REJECTED -> "$name ya no reconoce este móvil. Vincúlalo otra vez."
-            PcConnection.SEARCHING -> "Buscando $name. Debe estar encendido, con la app abierta y en la misma red Wi-Fi."
+            PcConnection.UNPAIRED -> tr("En el PC, abre Configuración > Móvil, activa el control y pulsa «Vincular móvil». Después escanea el código.")
+            PcConnection.CONNECTED -> tr("Conectado a {0}.", name)
+            PcConnection.REJECTED -> tr("{0} ya no reconoce este móvil. Vincúlalo otra vez.", name)
+            PcConnection.SEARCHING -> tr("Buscando {0}. Debe estar encendido, con la app abierta y en la misma red Wi-Fi.", name)
         })
-        MainButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Apunta al código que muestra el PC").setBeepEnabled(false).setOrientationLocked(false)) }, Modifier.fillMaxWidth()) { Text("Escanear código") }
-        LineButton({ pasting = true }, Modifier.fillMaxWidth()) { Text("Pegar enlace") }
-        if (connection != PcConnection.UNPAIRED) TextButton({ forgetting = true }) { Text("Olvidar este PC", color = MaterialTheme.colorScheme.error) }
+        MainButton({ scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(tr("Apunta al código que muestra el PC")).setBeepEnabled(false).setOrientationLocked(false)) }, Modifier.fillMaxWidth()) { Text(tr("Escanear código")) }
+        LineButton({ pasting = true }, Modifier.fillMaxWidth()) { Text(tr("Pegar enlace")) }
+        if (connection != PcConnection.UNPAIRED) TextButton({ forgetting = true }) { Text(tr("Olvidar este PC"), color = MaterialTheme.colorScheme.error) }
     }
-    if (forgetting) Confirm("¿Olvidar $name?", "Para volver a usar el móvil como mando tendrás que escanear otra vez el código.", "Olvidar", { forgetting = false }) { hub.pc.unpair() }
+    if (forgetting) Confirm(tr("¿Olvidar {0}?", name), tr("Para volver a usar el móvil como mando tendrás que escanear otra vez el código."), tr("Olvidar"), { forgetting = false }) { hub.pc.unpair() }
     if (pasting) {
         var pasted by rememberSaveable { mutableStateOf("") }
-        AlertDialog({ pasting = false }, confirmButton = { TextButton(onClick = { pasting = false; accept(pasted) }, enabled = pasted.isNotBlank()) { Text("Vincular") } }, dismissButton = { TextButton({ pasting = false }) { Text("Cancelar") } },
-            title = { Text("Pegar enlace") }, text = { OutlinedTextField(pasted, { pasted = it }, label = { Text("Enlace copiado en el PC") }) })
+        AlertDialog({ pasting = false }, confirmButton = { TextButton(onClick = { pasting = false; accept(pasted) }, enabled = pasted.isNotBlank()) { Text(tr("Vincular")) } }, dismissButton = { TextButton({ pasting = false }) { Text(tr("Cancelar")) } },
+            title = { Text(tr("Pegar enlace")) }, text = { OutlinedTextField(pasted, { pasted = it }, label = { Text(tr("Enlace copiado en el PC")) }) })
     }
 }
 
@@ -599,7 +602,7 @@ private fun DiscordPanels(hub: Hub) {
     val account by hub.account.view.collectAsStateWithLifecycle()
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         AccountPanel(hub)
-        if (DiscordDirect.included) Panel("Quién lo muestra") {
+        if (DiscordDirect.included) Panel(tr("Quién lo muestra")) {
             Column(Modifier.selectableGroup()) {
                 Target.entries.forEach { t ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(target == t, role = Role.RadioButton) { hub.setTarget(t) }, verticalAlignment = Alignment.CenterVertically) {
@@ -607,32 +610,32 @@ private fun DiscordPanels(hub: Hub) {
                     }
                 }
             }
-            Note("Automático usa el PC cuando está conectado y este móvil cuando no.")
+            Note(tr("Automático usa el PC cuando está conectado y este móvil cuando no."))
         }
-        Panel("En este móvil") {
+        Panel(tr("En este móvil")) {
             Note(when (direct) {
-                DiscordDirect.State.NO_SDK -> "Esta versión no incluye el componente oficial de Discord, así que solo puede mostrar tu juego a través del PC. Sin PC guarda el tiempo jugado."
-                DiscordDirect.State.NO_DISCORD -> "Conecta tu cuenta de Discord para mostrar tu juego sin el PC."
-                else -> if (account.state == DiscordAccount.State.IN) "Publica con tu cuenta conectada. Mientras juegas mantiene la conexión, también con la pantalla apagada, y eso gasta algo más de batería. Estado: ${phoneStatus(direct).replaceFirstChar(Char::lowercase)}." else "Usa la sesión de tu app de Discord. No pide contraseña. Estado: ${phoneStatus(direct).replaceFirstChar(Char::lowercase)}."
+                DiscordDirect.State.NO_SDK -> tr("Esta versión no incluye el componente oficial de Discord, así que solo puede mostrar tu juego a través del PC. Sin PC guarda el tiempo jugado.")
+                DiscordDirect.State.NO_DISCORD -> tr("Conecta tu cuenta de Discord para mostrar tu juego sin el PC.")
+                else -> if (account.state == DiscordAccount.State.IN) tr("Publica con tu cuenta conectada. Mientras juegas mantiene la conexión, también con la pantalla apagada, y eso gasta algo más de batería. Estado: {0}.", phoneStatus(direct).replaceFirstChar(Char::lowercase)) else tr("Usa la sesión de tu app de Discord. No pide contraseña. Estado: {0}.", phoneStatus(direct).replaceFirstChar(Char::lowercase))
             }, if (direct == DiscordDirect.State.NO_SDK || direct == DiscordDirect.State.NO_DISCORD) LocalSkin.current.warn else MaterialTheme.colorScheme.onSurfaceVariant)
             if (DiscordDirect.included) {
                 val focus = LocalFocusManager.current
                 var editing by remember { mutableStateOf(false) }
                 // La partida en curso se actualiza al terminar de escribir, no con cada letra.
                 OutlinedTextField(text, { text = it.take(100); hub.store.platformText = text }, Modifier.fillMaxWidth().onFocusChanged { if (editing && !it.isFocused) hub.publish(); editing = it.isFocused },
-                    label = { Text("Texto bajo el juego") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+                    label = { Text(tr("Texto bajo el juego")) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
                 var code by rememberSaveable { mutableStateOf(hub.store.friendCode) }
                 var typing by remember { mutableStateOf(false) }
                 val valid = friendCode(code)
                 OutlinedTextField(code, { code = it.take(24) }, Modifier.fillMaxWidth().onFocusChanged {
                     if (typing && !it.isFocused && valid != null) { code = valid; if (hub.store.friendCode != valid) { hub.store.friendCode = valid; hub.publish() } }
                     typing = it.isFocused
-                }, label = { Text("Código de amigo (opcional)") }, singleLine = true, isError = valid == null && !typing, supportingText = { Text(if (valid == null && !typing) "No se ha guardado: son doce cifras, como SW-1234-5678-9012." else "Lo verá cualquiera que pueda ver tu actividad en Discord.") },
+                }, label = { Text(tr("Código de amigo (opcional)")) }, singleLine = true, isError = valid == null && !typing, supportingText = { Text(if (valid == null && !typing) tr("No se ha guardado: son doce cifras, como SW-1234-5678-9012.") else tr("Lo verá cualquiera que pueda ver tu actividad en Discord.")) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
                 var time by remember { mutableStateOf(hub.store.showTime) }
-                Toggle("Mostrar el tiempo que llevas jugando", time) { time = it; hub.store.showTime = it; hub.publish() }
+                Toggle(tr("Mostrar el tiempo que llevas jugando"), time) { time = it; hub.store.showTime = it; hub.publish() }
                 var link by remember { mutableStateOf(hub.store.linkButton) }
-                Toggle("Botón para que tus amigos descarguen LinkPulse", link) { link = it; hub.store.linkButton = it; hub.publish() }
+                Toggle(tr("Botón para que tus amigos descarguen LinkPulse"), link) { link = it; hub.store.linkButton = it; hub.publish() }
             }
         }
     }
@@ -640,12 +643,12 @@ private fun DiscordPanels(hub: Hub) {
 
 @Composable
 private fun CatalogPanel(hub: Hub) {
-    Panel("Catálogo") {
+    Panel(tr("Catálogo")) {
         val games by hub.games.collectAsStateWithLifecycle()
         val note by hub.catalogNote.collectAsStateWithLifecycle()
-        Note("${count(games?.size ?: 0)} juegos. La app busca sola los nuevos en la web de Nintendo, dos veces al día.")
+        Note(tr("{0} juegos. La app busca sola los nuevos en la web de Nintendo, dos veces al día.", count(games?.size ?: 0)))
         note?.let { Note(it, MaterialTheme.colorScheme.onSurface) }
-        LineButton({ hub.checkCatalog(force = true) }, Modifier.fillMaxWidth()) { Text("Buscar juegos nuevos ahora") }
+        LineButton({ hub.checkCatalog(force = true) }, Modifier.fillMaxWidth()) { Text(tr("Buscar juegos nuevos ahora")) }
     }
 }
 
@@ -675,22 +678,22 @@ private fun Swatches(title: String, all: List<Swatch>, current: String, set: (St
 @Composable
 private fun LookPanel(hub: Hub) = Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
     val look by hub.look.collectAsStateWithLifecycle()
-    Panel("Tema y color") {
-        Options("Modo", Tone.entries.map { it.label to it }, look.tone) { hub.setLook(look.copy(tone = it)) }
-        Swatches("Colores", Swatch.all.filter { !it.fromGames }, look.color) { hub.setLook(look.copy(color = it)) }
-        Swatches("Inspirados en videojuegos", Swatch.all.filter { it.fromGames }, look.color) { hub.setLook(look.copy(color = it)) }
-        Options("Automático o a tu gusto", listOf("Color del juego" to Swatch.OF_GAME, "A tu gusto" to Swatch.CUSTOM), look.color) { hub.setLook(look.copy(color = it)) }
-        Note(when (look.color) { Swatch.OF_GAME -> "Cambia solo con la portada del juego que elijas."; Swatch.CUSTOM -> "Mueve el tono hasta que te guste."; else -> "Elegido: ${Swatch.find(look.color).name}." })
+    Panel(tr("Tema y color")) {
+        Options(tr("Modo"), Tone.entries.map { it.label to it }, look.tone) { hub.setLook(look.copy(tone = it)) }
+        Swatches(tr("Colores"), Swatch.all.filter { !it.fromGames }, look.color) { hub.setLook(look.copy(color = it)) }
+        Swatches(tr("Inspirados en videojuegos"), Swatch.all.filter { it.fromGames }, look.color) { hub.setLook(look.copy(color = it)) }
+        Options(tr("Automático o a tu gusto"), listOf(tr("Color del juego") to Swatch.OF_GAME, tr("A tu gusto") to Swatch.CUSTOM), look.color) { hub.setLook(look.copy(color = it)) }
+        Note(when (look.color) { Swatch.OF_GAME -> tr("Cambia solo con la portada del juego que elijas."); Swatch.CUSTOM -> tr("Mueve el tono hasta que te guste."); else -> tr("Elegido: {0}.", Swatch.find(look.color).name) })
         if (look.color == Swatch.CUSTOM) Column {
             Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(8.dp).background(Brush.horizontalGradient((0..6).map { Rgb.hsv(it * 60.0 % 360, 0.78, 0.92).color() }), RoundedCornerShape(4.dp)))
             var hue by remember { mutableFloatStateOf(look.hue.toFloat()) }
-            Slider(hue, { hue = it }, Modifier.semantics { contentDescription = "Tono del color" }, valueRange = 0f..359f, onValueChangeFinished = { hub.setLook(look.copy(hue = hue.toInt())) })
+            Slider(hue, { hue = it }, Modifier.semantics { contentDescription = tr("Tono del color") }, valueRange = 0f..359f, onValueChangeFinished = { hub.setLook(look.copy(hue = hue.toInt())) })
         }
     }
-    Panel("Fondo, portadas y movimiento") {
-        Options("Fondo", Backdrop.entries.map { it.label to it }, look.backdrop) { hub.setLook(look.copy(backdrop = it)) }
-        Options("Portadas de la lista", CoverScale.entries.map { it.label to it }, look.covers) { hub.setLook(look.copy(covers = it)) }
-        Toggle("Animaciones", look.motion) { hub.setLook(look.copy(motion = it)) }
+    Panel(tr("Fondo, portadas y movimiento")) {
+        Options(tr("Fondo"), Backdrop.entries.map { it.label to it }, look.backdrop) { hub.setLook(look.copy(backdrop = it)) }
+        Options(tr("Portadas de la lista"), CoverScale.entries.map { it.label to it }, look.covers) { hub.setLook(look.copy(covers = it)) }
+        Toggle(tr("Animaciones"), look.motion) { hub.setLook(look.copy(motion = it)) }
     }
 }
 
@@ -704,7 +707,7 @@ private fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) = 
 
 /** Siempre pide confirmación: un enlace abierto por accidente no debe vincular nada. */
 @Composable
-private fun PairDialog(p: Pairing, accept: () -> Unit, close: () -> Unit) = AlertDialog({ if (!p.working) close() }, title = { Text("¿Vincular con ${p.link.name}?") },
-    text = { if (p.working) LinearProgressIndicator(Modifier.fillMaxWidth()) else Text(p.error ?: "Podrás elegir en este móvil el juego que ese PC muestra en Discord.", Modifier.verticalScroll(rememberScrollState())) },
-    confirmButton = { TextButton(accept, enabled = !p.working && p.error == null) { Text("Vincular") } },
-    dismissButton = { TextButton(close, enabled = !p.working) { Text(if (p.error == null) "Cancelar" else "Cerrar") } })
+private fun PairDialog(p: Pairing, accept: () -> Unit, close: () -> Unit) = AlertDialog({ if (!p.working) close() }, title = { Text(tr("¿Vincular con {0}?", p.link.name)) },
+    text = { if (p.working) LinearProgressIndicator(Modifier.fillMaxWidth()) else Text(p.error ?: tr("Podrás elegir en este móvil el juego que ese PC muestra en Discord."), Modifier.verticalScroll(rememberScrollState())) },
+    confirmButton = { TextButton(accept, enabled = !p.working && p.error == null) { Text(tr("Vincular")) } },
+    dismissButton = { TextButton(close, enabled = !p.working) { Text(if (p.error == null) tr("Cancelar") else tr("Cerrar")) } })

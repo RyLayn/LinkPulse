@@ -68,35 +68,35 @@ fun AccountPanel(hub: Hub) {
     Surface(shape = RoundedCornerShape(16.dp), color = colors.surfaceContainer) {
         AnimatedContent(v.state, Modifier.fillMaxWidth().padding(16.dp), { if (motion) (fadeIn(tween(260, 80)) + scaleIn(tween(320, 80), 0.94f)) togetherWith fadeOut(tween(120)) else still }, label = "cuenta") { state ->
             when (state) {
-                DiscordAccount.State.WORKING -> Row(Modifier.heightIn(min = 60.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(28.dp), color = Blurple, strokeWidth = 3.dp); Text("Guardando el permiso…") }
+                DiscordAccount.State.WORKING -> Row(Modifier.heightIn(min = 60.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(28.dp), color = Blurple, strokeWidth = 3.dp); Text(tr("Guardando el permiso…")) }
                 DiscordAccount.State.IN -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                         Face(v)
                         Column(Modifier.weight(1f)) {
-                            Text(v.name ?: "Tu cuenta de Discord", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Cuenta conectada. No hace falta la app de Discord.", color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+                            Text(v.name ?: tr("Tu cuenta de Discord"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(tr("Cuenta conectada. No hace falta la app de Discord."), color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
                         }
                     }
-                    OutlinedButton({ leaving = true }, Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)) { Text("Desconectar") }
+                    OutlinedButton({ leaving = true }, Modifier.fillMaxWidth(), colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface)) { Text(tr("Desconectar")) }
                 }
                 else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val expired = state == DiscordAccount.State.EXPIRED
-                    Text(if (expired) "Vuelve a conectar tu cuenta" else "Muestra tu juego sin abrir Discord", Modifier.semantics { heading() }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text(if (expired) "El permiso caducó o lo retiraste en Discord." else "Conecta tu cuenta una vez y LinkPulse publicará tu juego aunque no tengas Discord instalado.", color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(if (expired) tr("Vuelve a conectar tu cuenta") else tr("Muestra tu juego sin abrir Discord"), Modifier.semantics { heading() }, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text(if (expired) tr("El permiso caducó o lo retiraste en Discord.") else tr("Conecta tu cuenta una vez y LinkPulse publicará tu juego aunque no tengas Discord instalado."), color = colors.onSurfaceVariant, fontSize = 14.sp, lineHeight = 20.sp)
                     v.error?.let { Text(it, color = LocalSkin.current.warn, fontSize = 14.sp, lineHeight = 20.sp) }
-                    DiscordButton(if (expired) "Volver a conectar" else "Conectar con Discord", Modifier.fillMaxWidth()) { explain = true }
+                    DiscordButton(if (expired) tr("Volver a conectar") else tr("Conectar con Discord"), Modifier.fillMaxWidth()) { explain = true }
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                         Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(15.dp), tint = LocalSkin.current.good)
-                        Text("LinkPulse nunca ve tu contraseña", color = colors.onSurfaceVariant, fontSize = 13.sp)
+                        Text(tr("LinkPulse nunca ve tu contraseña"), color = colors.onSurfaceVariant, fontSize = 13.sp)
                     }
                 }
             }
         }
     }
     if (explain) Explain({ explain = false }) { explain = false; hub.account.open(context) }
-    if (leaving) AlertDialog({ leaving = false }, title = { Text("¿Desconectar tu cuenta?") }, text = { Text("Se borrará el permiso guardado en este móvil y se pedirá a Discord que lo anule.") },
-        confirmButton = { TextButton({ leaving = false; hub.account.signOut { ok -> if (!ok) hub.message.value = "Permiso borrado del móvil. Discord no confirmó la anulación: puedes quitarlo en Discord, en Aplicaciones autorizadas." } }) { Text("Desconectar") } },
-        dismissButton = { TextButton({ leaving = false }) { Text("Cancelar", color = MaterialTheme.colorScheme.onSurface) } })
+    if (leaving) AlertDialog({ leaving = false }, title = { Text(tr("¿Desconectar tu cuenta?")) }, text = { Text(tr("Se borrará el permiso guardado en este móvil y se pedirá a Discord que lo anule.")) },
+        confirmButton = { TextButton({ leaving = false; hub.account.signOut { ok -> if (!ok) hub.message.value = tr("Permiso borrado del móvil. Discord no confirmó la anulación: puedes quitarlo en Discord, en Aplicaciones autorizadas.") } }) { Text(tr("Desconectar")) } },
+        dismissButton = { TextButton({ leaving = false }) { Text(tr("Cancelar"), color = MaterialTheme.colorScheme.onSurface) } })
 }
 
 /** Foto con un anillo que se dibuja al conectar. */
@@ -126,14 +126,14 @@ private fun Explain(close: () -> Unit, go: () -> Unit) {
                 repeat(3) { Signal(it, motion) }
                 Box(Modifier.size(60.dp).background(Blurple, RoundedCornerShape(18.dp)), Alignment.Center) { Icon(painterResource(R.drawable.ic_discord), null, Modifier.size(34.dp), tint = Color.White) }
             }
-            Text("Conecta tu cuenta de Discord", Modifier.padding(top = 16.dp).semantics { heading() }, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-            Text("Tu juego se verá en tu perfil sin la app de Discord.", Modifier.padding(top = 4.dp, bottom = 18.dp), color = colors.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center)
-            Fact(0, motion, R.drawable.ic_lock, "No vemos tu contraseña", "La escribes en la página oficial de Discord, que se abre aquí mismo. LinkPulse no la lee ni la guarda.")
-            Fact(1, motion, R.drawable.ic_phone, "No recogemos tus datos", "LinkPulse no tiene servidores. El permiso se guarda cifrado en este móvil y solo se usa para hablar con Discord.")
-            Fact(2, motion, R.drawable.ic_games, "Solo para mostrar tu juego", "No puede leer ni enviar mensajes. Discord incluye en el permiso gestionar amigos, bloqueados e invitaciones a juegos, y no deja separarlo; LinkPulse no usa nada de eso.")
-            Fact(3, motion, R.drawable.ic_undo, "Puedes quitarlo cuando quieras", "Con «Desconectar» en LinkPulse, o en Discord, dentro de Aplicaciones autorizadas.")
-            DiscordButton("Continuar en Discord", Modifier.padding(top = 6.dp).fillMaxWidth(), onClick = go)
-            TextButton(close, Modifier.padding(top = 4.dp)) { Text("Ahora no", color = colors.onSurface) }
+            Text(tr("Conecta tu cuenta de Discord"), Modifier.padding(top = 16.dp).semantics { heading() }, fontSize = 21.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Text(tr("Tu juego se verá en tu perfil sin la app de Discord."), Modifier.padding(top = 4.dp, bottom = 18.dp), color = colors.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center)
+            Fact(0, motion, R.drawable.ic_lock, tr("No vemos tu contraseña"), tr("La escribes en la página oficial de Discord, que se abre aquí mismo. LinkPulse no la lee ni la guarda."))
+            Fact(1, motion, R.drawable.ic_phone, tr("No recogemos tus datos"), tr("LinkPulse no tiene servidores. El permiso se guarda cifrado en este móvil y solo se usa para hablar con Discord."))
+            Fact(2, motion, R.drawable.ic_games, tr("Solo para mostrar tu juego"), tr("No puede leer ni enviar mensajes. Discord incluye en el permiso gestionar amigos, bloqueados e invitaciones a juegos, y no deja separarlo; LinkPulse no usa nada de eso."))
+            Fact(3, motion, R.drawable.ic_undo, tr("Puedes quitarlo cuando quieras"), tr("Con «Desconectar» en LinkPulse, o en Discord, dentro de Aplicaciones autorizadas."))
+            DiscordButton(tr("Continuar en Discord"), Modifier.padding(top = 6.dp).fillMaxWidth(), onClick = go)
+            TextButton(close, Modifier.padding(top = 4.dp)) { Text(tr("Ahora no"), color = colors.onSurface) }
         }
     }
 }

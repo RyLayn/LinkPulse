@@ -1,5 +1,5 @@
 <UserControl x:Class="Switch2Presence.App.Views.HistoryPage" xmlns:v="clr-namespace:Switch2Presence.App.Views" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:c="clr-namespace:Switch2Presence.App.Controls" Foreground="{DynamicResource Text}">
+             xmlns:app="clr-namespace:Switch2Presence.App" xmlns:c="clr-namespace:Switch2Presence.App.Controls" Foreground="{DynamicResource Text}">
   <DockPanel x:Name="Root" Margin="32,28,20,0">
     <StackPanel DockPanel.Dock="Top" Margin="0,0,12,0">
       <TextBlock x:Name="Header" Style="{StaticResource H1}" Text="Historial" Margin="0,0,0,16"/>
@@ -38,7 +38,7 @@
             </StackPanel>
             <TextBlock Grid.Column="2" MinWidth="92" TextAlignment="Right" Text="{Binding Duration}" Style="{StaticResource Body}" FontSize="16" VerticalAlignment="Center" Margin="18,0,6,0" Typography.NumeralAlignment="Tabular"/>
             <Button Grid.Column="3" Style="{StaticResource BtnGhost}" Content="&#xE74D;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" Padding="9" VerticalAlignment="Center"
-                    Click="Delete" ToolTip="Eliminar esta sesión" AutomationProperties.Name="Eliminar esta sesión" Visibility="{Binding DeleteVisibility}"/>
+                    Click="Delete" ToolTip="{app:Tr 'Eliminar esta sesión'}" AutomationProperties.Name="{app:Tr 'Eliminar esta sesión'}" Visibility="{Binding DeleteVisibility}"/>
           </Grid>
         </DataTemplate></ItemsControl.ItemTemplate>
       </ItemsControl>

@@ -28,8 +28,8 @@ public static class SignalEvaluator
     /// <summary>Compara una medida con la consola encendida y otra sin señal, y elige un criterio que las distinga.</summary>
     public static SignalProfile Calibrate(ProbeResult on, ProbeResult off)
     {
-        if (on.Outcome != ProbeOutcome.Frames) throw new InvalidOperationException("Con la consola encendida no se recibió vídeo. Revisa el cable HDMI y que ningún otro programa use la capturadora.");
-        if (off.Outcome is not (ProbeOutcome.Frames or ProbeOutcome.NoFrames)) throw new InvalidOperationException("No se pudo medir el estado sin señal. Mantén la capturadora conectada por USB y repite.");
+        if (on.Outcome != ProbeOutcome.Frames) throw new InvalidOperationException(Tr("Con la consola encendida no se recibió vídeo. Revisa el cable HDMI y que ningún otro programa use la capturadora."));
+        if (off.Outcome is not (ProbeOutcome.Frames or ProbeOutcome.NoFrames)) throw new InvalidOperationException(Tr("No se pudo medir el estado sin señal. Mantén la capturadora conectada por USB y repite."));
         var now = DateTime.UtcNow;
         if (off.Outcome == ProbeOutcome.NoFrames) return new(SignalCriterion.FramesStop, CalibratedUtc: now);
         if (on.FormatsHash != off.FormatsHash) return new(SignalCriterion.FormatsChange, NoSignalFormatsHash: off.FormatsHash, CalibratedUtc: now);

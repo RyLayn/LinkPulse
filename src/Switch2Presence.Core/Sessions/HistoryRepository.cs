@@ -15,6 +15,8 @@ public sealed class HistoryRepository(Database db)
     /// <summary>Se borraron sesiones o llegaron del móvil.</summary>
     public event Action? Changed;
 
+    public void NotifyChanged() => Changed?.Invoke();
+
     public long Begin(Game g, DateTimeOffset start)
     {
         using var c = db.Open();

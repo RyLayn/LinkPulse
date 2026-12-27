@@ -90,10 +90,10 @@ public static class SignalProbe
     /// <summary>Texto útil para el usuario a partir del código de Windows.</summary>
     public static string Explain(int hr) => hr switch
     {
-        unchecked((int)0x80070005) => "Windows bloquea el acceso a la cámara. Actívalo en Configuración > Privacidad y seguridad > Cámara, incluido el acceso de aplicaciones de escritorio.",
-        GenFailure => "El dispositivo no responde. Desconéctalo y vuelve a conectarlo.",
-        0 => "No ofrece ningún formato de vídeo.",
-        _ => $"Error de Windows 0x{hr:X8}."
+        unchecked((int)0x80070005) => Tr("Windows bloquea el acceso a la cámara. Actívalo en Configuración > Privacidad y seguridad > Cámara, incluido el acceso de aplicaciones de escritorio."),
+        GenFailure => Tr("El dispositivo no responde. Desconéctalo y vuelve a conectarlo."),
+        0 => Tr("No ofrece ningún formato de vídeo."),
+        _ => Tf($"Error de Windows 0x{hr:X8}.")
     };
 
     private static int HashOf(IReadOnlyList<VideoFormat> formats)

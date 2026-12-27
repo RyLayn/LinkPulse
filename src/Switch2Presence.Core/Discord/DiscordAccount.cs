@@ -34,10 +34,10 @@ public sealed record LoginAttempt(string ApplicationId, string State, string Ver
     {
         var values = redirect.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries).Select(p => p.Split('=', 2)).Where(p => p.Length == 2)
             .GroupBy(p => p[0]).ToDictionary(g => g.Key, g => Uri.UnescapeDataString(g.First()[1].Replace('+', ' ')));
-        if (values.GetValueOrDefault("state") != State) throw new InvalidOperationException("La respuesta no corresponde a este inicio de sesión.");
+        if (values.GetValueOrDefault("state") != State) throw new InvalidOperationException(Tr("La respuesta no corresponde a este inicio de sesión."));
         if (values.TryGetValue("error", out var error))
             return error == "access_denied" ? null : throw new InvalidOperationException(values.GetValueOrDefault("error_description") ?? error);
-        return values.GetValueOrDefault("code") is { Length: > 0 } code ? code : throw new InvalidOperationException("Discord no devolvió el permiso.");
+        return values.GetValueOrDefault("code") is { Length: > 0 } code ? code : throw new InvalidOperationException(Tr("Discord no devolvió el permiso."));
     }
 
     private static string Random(int bytes) => Encode(RandomNumberGenerator.GetBytes(bytes));
@@ -81,7 +81,7 @@ public sealed class DiscordAccount
         {
             var token = await PostAsync("token", ct, ("grant_type", "authorization_code"), ("client_id", attempt.ApplicationId), ("code", code), ("redirect_uri", LoginAttempt.RedirectUri), ("code_verifier", attempt.Verifier));
             var scope = (string?)token["scope"] ?? "";
-            if (!scope.Split(' ').Contains("sdk.social_layer_presence")) throw new InvalidOperationException("Discord no concedió el permiso para mostrar la actividad.");
+            if (!scope.Split(' ').Contains("sdk.social_layer_presence")) throw new InvalidOperationException(Tr("Discord no concedió el permiso para mostrar la actividad."));
             var (name, avatar) = await ReadProfileAsync((string)token["access_token"]!, ct);
             Save(Read(token, attempt.ApplicationId, name, avatar), AccountState.SignedIn);
             Log.Info("Cuenta de Discord conectada");
@@ -145,9 +145,9 @@ public sealed class DiscordAccount
 
     public sealed class OAuthException(string code) : Exception(code switch
     {
-        "invalid_client" => "Discord no acepta el inicio de sesión de LinkPulse. Falta activar «Cliente público» (Public Client) en su portal.",
-        "invalid_grant" => "El permiso caducó. Vuelve a intentarlo.",
-        _ => $"Discord respondió: {code}."
+        "invalid_client" => Tr("Discord no acepta el inicio de sesión de LinkPulse. Falta activar «Cliente público» (Public Client) en su portal."),
+        "invalid_grant" => Tr("El permiso caducó. Vuelve a intentarlo."),
+        _ => Tf($"Discord respondió: {code}.")
     }) { public string Code => code; }
 
     private async Task<JsonObject> PostAsync(string path, CancellationToken ct, params (string Key, string Value)[] form)
@@ -180,14 +180,14 @@ public sealed class DiscordAccount
             var text = await response.Content.ReadAsStringAsync(limit.Token);
             JsonObject? json = null;
             try { json = text.Length == 0 ? [] : JsonNode.Parse(text) as JsonObject; } catch (JsonException) { }
-            if (response.IsSuccessStatusCode && (!request.RequestUri!.AbsolutePath.EndsWith("/token", StringComparison.Ordinal) || Complete(json))) return json ?? throw new HttpRequestException("Respuesta de Discord ilegible.");
+            if (response.IsSuccessStatusCode && (!request.RequestUri!.AbsolutePath.EndsWith("/token", StringComparison.Ordinal) || Complete(json))) return json ?? throw new HttpRequestException(Tr("Respuesta de Discord ilegible."));
             var error = json?["error"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null;
-            throw response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized && error is not null ? new OAuthException(error) : new HttpRequestException($"Discord respondió con el código {(int)response.StatusCode}.");
+            throw response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized && error is not null ? new OAuthException(error) : new HttpRequestException(Tf($"Discord respondió con el código {(int)response.StatusCode}."));
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("Discord no responde. Comprueba tu conexión."); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(Tr("Discord no responde. Comprueba tu conexión.")); }
     }
 
-    private static bool Complete(JsonObject? t) => t?["access_token"] is JsonValue && t["refresh_token"] is JsonValue && t["expires_in"] is JsonValue ? true : throw new HttpRequestException("Respuesta de Discord ilegible.");
+    private static bool Complete(JsonObject? t) => t?["access_token"] is JsonValue && t["refresh_token"] is JsonValue && t["expires_in"] is JsonValue ? true : throw new HttpRequestException(Tr("Respuesta de Discord ilegible."));
 
     private Saved Read(JsonObject token, string applicationId, string? name, string? avatar) => new(applicationId, (string)token["access_token"]!, (string)token["refresh_token"]!,
         _time.GetUtcNow().AddSeconds((double)token["expires_in"]!), name, avatar);

@@ -26,7 +26,7 @@
       <Border x:Name="UpdateBanner" Background="{DynamicResource AccentSoft}" CornerRadius="12" Padding="18,14" Margin="0,0,0,20">
         <DockPanel>
           <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0">
-            <Button Style="{StaticResource BtnPrimary}" Content="Descargar" Click="OpenUpdate"/>
+            <Button x:Name="UpdateNow" Style="{StaticResource BtnPrimary}" Content="Descargar" Click="OpenUpdate"/>
             <Button Style="{StaticResource BtnGhost}" Content="Ahora no" Click="DismissUpdate" Margin="6,0,0,0"/>
           </WrapPanel>
           <StackPanel VerticalAlignment="Center">

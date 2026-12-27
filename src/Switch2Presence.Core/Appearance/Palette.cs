@@ -69,7 +69,7 @@ public sealed record Swatch(string Id, string Name, bool FromGames, Rgb Main, Rg
 
     public static Swatch Find(string? id) => All.FirstOrDefault(s => s.Id == id) ?? All[0];
 
-    public static Swatch FromHue(double hue) => new(Custom, "A tu gusto", false, Rgb.FromHsv(hue, 0.78, 0.92), Rgb.FromHsv((hue + 40) % 360, 0.7, 0.95));
+    public static Swatch FromHue(double hue) => new(Custom, Tr("A tu gusto"), false, Rgb.FromHsv(hue, 0.78, 0.92), Rgb.FromHsv((hue + 40) % 360, 0.7, 0.95));
 
     /// <summary>Color más vivo de una portada, o null si es gris. Los píxeles llegan ya reducidos (unas decenas por lado).</summary>
     public static Swatch? FromPixels(IEnumerable<Rgb> pixels)
@@ -94,7 +94,7 @@ public sealed record Swatch(string Id, string Name, bool FromGames, Rgb Main, Rg
         // El segundo color debe distinguirse del primero.
         var second = Best(i => Math.Min(Math.Abs(i - first), Bins - Math.Abs(i - first)) >= 3);
         var main = Vivid(first);
-        return new(OfGame, "Color del juego", false, main, second < 0 ? main.Mix(new(255, 255, 255), 0.35) : Vivid(second));
+        return new(OfGame, Tr("Color del juego"), false, main, second < 0 ? main.Mix(new(255, 255, 255), 0.35) : Vivid(second));
     }
 }
 

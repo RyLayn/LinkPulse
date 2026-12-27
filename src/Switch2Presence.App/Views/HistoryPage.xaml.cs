@@ -9,7 +9,7 @@ namespace Switch2Presence.App.Views;
 
 public partial class HistoryPage : UserControl, IPage
 {
-    private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-ES");
+    private static CultureInfo Culture => Core.Infrastructure.Lang.Culture;
 
     public sealed record Row(long Id, string Title, string? CoverUrl, string Detail, string Duration, double Share, Visibility BarVisibility, Visibility DeleteVisibility);
 
@@ -18,6 +18,7 @@ public partial class HistoryPage : UserControl, IPage
     public HistoryPage()
     {
         InitializeComponent();
+        Localize.Apply(this);
         Loaded += (_, _) => { App.Host.History.Changed += OnHistory; Load(); };
         Unloaded += (_, _) => App.Host.History.Changed -= OnHistory;
         SizeChanged += (_, _) => Adapt();
@@ -63,11 +64,11 @@ public partial class HistoryPage : UserControl, IPage
         var h = App.Host.History;
         var s = h.Summary();
         Stats.Children.Clear();
-        AddStat("Tiempo total", PlayClock.Words(s.Total));
-        AddStat("Últimos 7 días", PlayClock.Words(s.LastSevenDays));
-        AddStat("Sesiones", s.Sessions.ToString("N0", Es));
-        AddStat("Juegos distintos", s.Games.ToString("N0", Es));
-        AddStat("Sesión más larga", PlayClock.Words(s.Longest));
+        AddStat(Tr("Tiempo total"), PlayClock.Words(s.Total));
+        AddStat(Tr("Últimos 7 días"), PlayClock.Words(s.LastSevenDays));
+        AddStat(Tr("Sesiones"), s.Sessions.ToString("N0", Culture));
+        AddStat(Tr("Juegos distintos"), s.Games.ToString("N0", Culture));
+        AddStat(Tr("Sesión más larga"), PlayClock.Words(s.Longest));
         Week.Show(h.Days(), DateTime.Today);
         Adapt();
 
@@ -78,14 +79,14 @@ public partial class HistoryPage : UserControl, IPage
             var top = h.TopGames(500);
             var max = Math.Max(1, top.Count > 0 ? top[0].Total.TotalSeconds : 1);
             rows = [.. top.Where(g => TextKey.Normalize(g.Title).Contains(words)).Select(g => new Row(0, g.Title, g.CoverUrl,
-                $"{(g.Sessions == 1 ? "1 sesión" : $"{g.Sessions} sesiones")}, última el {g.LastPlayed.LocalDateTime.ToString("d MMM yyyy", Es)}",
+                Tf($"{(g.Sessions == 1 ? Tr("1 sesión") : Tf($"{g.Sessions} sesiones"))}, última el {g.LastPlayed.LocalDateTime.ToString("d MMM yyyy", Culture)}"),
                 PlayClock.Words(g.Total), g.Total.TotalSeconds / max, Visibility.Visible, Visibility.Collapsed))];
         }
         else rows = [.. h.Sessions(Search.Text, 20_000).Select(x => new Row(x.Id, x.Title, x.CoverUrl,
-                $"{(x.Platform == GamePlatform.Switch2 ? "Nintendo Switch 2" : "Nintendo Switch")}, {x.Started.LocalDateTime.ToString("ddd d MMM yyyy", Es)}, de {x.Started.LocalDateTime:HH:mm} a {x.Ended.LocalDateTime:HH:mm}",
+                Tf($"{(x.Platform == GamePlatform.Switch2 ? "Nintendo Switch 2" : "Nintendo Switch")}, {x.Started.LocalDateTime.ToString("ddd d MMM yyyy", Culture)}, de {x.Started.LocalDateTime:HH:mm} a {x.Ended.LocalDateTime:HH:mm}"),
                 PlayClock.Words(x.Duration), 0, Visibility.Collapsed, Visibility.Visible))];
         List.ItemsSource = rows;
-        Empty.Text = rows.Count > 0 ? "" : Search.Text.Length > 0 ? "No hay sesiones de ese juego." : "Cuando detengas o cambies de juego, la sesión aparecerá aquí.";
+        Empty.Text = rows.Count > 0 ? "" : Search.Text.Length > 0 ? Tr("No hay sesiones de ese juego.") : Tr("Cuando detengas o cambies de juego, la sesión aparecerá aquí.");
     }
 
     private void AddStat(string label, string value)
@@ -107,7 +108,7 @@ public partial class HistoryPage : UserControl, IPage
     private void Delete(object s, RoutedEventArgs e)
     {
         var row = (Row)((FrameworkElement)s).DataContext;
-        if (!Ask.Confirm(this, "¿Eliminar esta sesión?", $"{row.Title}, {row.Duration}. No se puede deshacer.", "Eliminar")) return;
+        if (!Ask.Confirm(this, Tr("¿Eliminar esta sesión?"), Tf($"{row.Title}, {row.Duration}. No se puede deshacer."), Tr("Eliminar"))) return;
         App.Host.History.Delete(row.Id);
     }
 }

@@ -222,7 +222,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             do
             {
                 try { answer = await read.WaitAsync(TimeSpan.FromSeconds(15), ct); }
-                catch (TimeoutException) { throw new IOException("Discord no confirmó la actividad."); }
+                catch (TimeoutException) { throw new IOException(Tr("Discord no confirmó la actividad.")); }
                 read = connection.ReadAsync(ct);
             } while ((string?)answer["nonce"] != nonce);
 
@@ -238,7 +238,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                 gameAsName = false;
                 continue;
             }
-            var error = failed ? (string?)data?["message"] ?? "Error desconocido" : null;
+            var error = failed ? (string?)data?["message"] ?? Tr("Error desconocido") : null;
             if (error is not null) Log.Warn("Discord rechazó la actividad: " + error);
             else Log.Info(presence is null ? "Actividad retirada de Discord" : $"Actividad publicada: {presence.GameTitle} (imagen: {(string?)data?["assets"]?["large_image"] ?? "ninguna"})");
             return (read, new PublishResult(!failed, error, returnedName, (string?)data?["assets"]?["large_image"], gameAsName));
@@ -312,12 +312,12 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                 }
                 catch (Exception ex) when (ex is HttpRequestException or TimeoutException or DiscordAccount.OAuthException) { await FailAsync(ex.Message, wake); continue; }
                 client.Pump();
-                if (client.Status == SocialStatus.Closed) { renew = client.Unauthorized; await FailAsync(client.Error ?? "conexión cerrada", wake); continue; }
+                if (client.Status == SocialStatus.Closed) { renew = client.Unauthorized; await FailAsync(client.Error ?? Tr("conexión cerrada"), wake); continue; }
                 if (client.Status == SocialStatus.Connecting)
                 {
                     if (ready) (ready, done, since) = (false, -1, Environment.TickCount64); // Al volver habrá que publicar otra vez.
                     SetState(DiscordState.Connecting);
-                    if (Environment.TickCount64 - since > 60_000) await FailAsync("sin respuesta", wake);
+                    if (Environment.TickCount64 - since > 60_000) await FailAsync(Tr("sin respuesta"), wake);
                     else await WaitAsync(NewSignal(), TimeSpan.FromMilliseconds(100), ct);
                     continue;
                 }
@@ -345,7 +345,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                         ct.ThrowIfCancellationRequested();
                     }
                     if (client.Status != SocialStatus.Ready) continue;
-                    if (!answer.Task.IsCompleted) { await FailAsync("no confirmó la actividad", wake); continue; }
+                    if (!answer.Task.IsCompleted) { await FailAsync(Tr("no confirmó la actividad"), wake); continue; }
                     var error = answer.Task.Result;
                     if (error is null) Log.Info($"Actividad publicada con la cuenta: {desired.GameTitle}"); else Log.Warn("Discord rechazó la actividad: " + error);
                     LastResult = new PublishResult(error is null, error, gameAsName ? desired.GameTitle : null, null, gameAsName);

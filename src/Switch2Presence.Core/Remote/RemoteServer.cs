@@ -102,7 +102,7 @@ public sealed class RemoteServer : IAsyncDisposable
         }
         catch (Exception ex) when (ex is SocketException or CryptographicException or IOException or UnauthorizedAccessException)
         {
-            Error = ex is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse or SocketError.AccessDenied } ? $"El puerto {_settings.Current.RemotePort} está ocupado por otro programa." : ex.Message;
+            Error = ex is SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse or SocketError.AccessDenied } ? Tf($"El puerto {_settings.Current.RemotePort} está ocupado por otro programa.") : ex.Message;
             Log.Error("Control desde el móvil", ex);
         }
     }

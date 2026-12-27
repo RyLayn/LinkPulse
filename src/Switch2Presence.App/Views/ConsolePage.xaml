@@ -6,6 +6,9 @@
     <DockPanel x:Name="Header" Grid.ColumnSpan="2" Margin="0,0,0,14">
       <WrapPanel x:Name="Actions" DockPanel.Dock="Right" VerticalAlignment="Center">
         <ComboBox x:Name="DeviceBox" Width="250" Background="{DynamicResource Raised}" VerticalAlignment="Center" Margin="0,2,8,2" ToolTip="Dispositivo que se muestra" AutomationProperties.Name="Dispositivo" SelectionChanged="OnDevice"/>
+        <Button x:Name="PhotoButton" Style="{StaticResource Btn}" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Padding="11,8" Margin="0,2,8,2" Content="&#xE722;" ToolTip="Hacer una foto (F)" AutomationProperties.Name="Hacer una foto" Click="OnPhoto"/>
+        <Button x:Name="ClipButton" Style="{StaticResource Btn}" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Padding="11,8" Margin="0,2,8,2" Content="&#xE74E;" ToolTip="Guardar los últimos segundos (C)" AutomationProperties.Name="Guardar los últimos segundos" Click="OnClip"/>
+        <Button x:Name="MiniButton" Style="{StaticResource Btn}" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="16" Padding="11,8" Margin="0,2,8,2" Content="&#xE8A7;" ToolTip="Mini ventana (V)" AutomationProperties.Name="Mini ventana" Click="OnMini"/>
         <Button x:Name="FullButton" Style="{StaticResource Btn}" Content="Pantalla completa" ToolTip="F11 o doble clic en la imagen" Click="OnFull" Margin="0,2,8,2"/>
         <Button x:Name="PanelButton" Style="{StaticResource Btn}" Content="Imagen y sonido" Click="OnPanel" Margin="0,2,8,2"/>
         <Button x:Name="CloseButton" Style="{StaticResource Btn}" Content="Cerrar" Click="OnClose" Margin="0,2,0,2"/>
@@ -16,7 +19,7 @@
       </StackPanel>
     </DockPanel>
     <Border x:Name="Screen" Grid.Row="1" Background="Black" CornerRadius="0" MouseLeftButtonDown="OnScreenClick" ClipToBounds="True">
-      <Grid>
+      <Grid x:Name="Stage">
         <ScrollViewer x:Name="Empty" VerticalScrollBarVisibility="Auto"><StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="460" Margin="24">
           <TextBlock Text="&#xE7F4;" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="40" Foreground="#B8B8C0" HorizontalAlignment="Center"/>
           <TextBlock x:Name="EmptyTitle" FontSize="18" FontWeight="SemiBold" Foreground="White" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,14,0,6"/>
@@ -60,7 +63,15 @@
         <ComboBox x:Name="MatrixBox" AutomationProperties.Name="Norma de color" SelectionChanged="OnRange">
           <ComboBoxItem Content="Automática"/><ComboBoxItem Content="BT.709 (alta definición)"/><ComboBoxItem Content="BT.601"/>
         </ComboBox>
-        <TextBlock Style="{StaticResource Note}" Margin="0,16,0,0" Text="La imagen y el sonido no se guardan, no se analizan y no salen de tu PC."/>
+        <TextBlock Style="{StaticResource H2}" Text="Fotos y clips" Margin="0,20,0,6"/>
+        <CheckBox x:Name="ClipsOn" Checked="OnClips" Unchecked="OnClips"><TextBlock Text="Poder guardar los últimos segundos" TextWrapping="Wrap"/></CheckBox>
+        <WrapPanel x:Name="ClipLengths" Margin="0,6,0,0"/>
+        <TextBlock x:Name="ClipNote" Style="{StaticResource Note}" Margin="0,4,0,8"/>
+        <Button Style="{StaticResource Btn}" Content="Abrir la carpeta" Click="OpenCaptures" HorizontalAlignment="Left"/>
+        <TextBlock Style="{StaticResource H2}" Text="Juego" Margin="0,20,0,6"/>
+        <CheckBox x:Name="SuggestOn" Checked="OnSuggest" Unchecked="OnSuggest"><TextBlock Text="Preguntarme al abrir un juego en la consola" TextWrapping="Wrap"/></CheckBox>
+        <TextBlock x:Name="SuggestNote" Style="{StaticResource Note}" Margin="0,4,0,0"/>
+        <TextBlock Style="{StaticResource Note}" Margin="0,16,0,0" Text="La imagen y el sonido no salen de tu PC. Solo se guarda lo que tú pidas."/>
       </StackPanel></ScrollViewer>
     </Border>
     <Popup x:Name="Bar" Placement="Relative" PlacementTarget="{Binding ElementName=Screen}" AllowsTransparency="True" PopupAnimation="Slide" StaysOpen="True">
@@ -69,6 +80,8 @@
           <Button x:Name="BarMute" Style="{StaticResource BtnGhost}" Foreground="White" Tag="#33FFFFFF" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="17" Padding="8,6" Click="OnMute"/>
           <Slider x:Name="BarVolume" Width="150" Maximum="100" SmallChange="2" LargeChange="10" VerticalAlignment="Center" Margin="6,0,14,0" ValueChanged="OnVolume" AutomationProperties.Name="Volumen de la consola"/>
           <TextBlock x:Name="BarStatus" Foreground="#C8C8D0" FontSize="13" VerticalAlignment="Center" Margin="0,0,14,0" Typography.NumeralAlignment="Tabular"/>
+          <Button Style="{StaticResource BtnGhost}" Foreground="White" Tag="#33FFFFFF" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="17" Padding="8,6" Content="&#xE722;" ToolTip="Hacer una foto (F)" AutomationProperties.Name="Hacer una foto" Click="OnPhoto"/>
+          <Button x:Name="BarClip" Style="{StaticResource BtnGhost}" Foreground="White" Tag="#33FFFFFF" FontFamily="Segoe Fluent Icons,Segoe MDL2 Assets" FontSize="17" Padding="8,6" Content="&#xE74E;" ToolTip="Guardar los últimos segundos (C)" AutomationProperties.Name="Guardar los últimos segundos" Click="OnClip"/>
           <Button Style="{StaticResource BtnGhost}" Foreground="White" Tag="#33FFFFFF" Content="Salir (Esc)" Click="OnFull"/>
         </StackPanel>
       </Border>

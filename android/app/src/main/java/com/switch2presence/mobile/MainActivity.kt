@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         val data = intent.data ?: return
         if (data.scheme?.startsWith("discord-") == true) { hub.account.finish(data.toString()); return }
-        PairingLink.parse(data.toString())?.let { hub.pairing.value = Pairing(it) } ?: run { hub.message.value = "Ese enlace de vinculación no es válido." }
+        PairingLink.parse(data.toString())?.let { hub.pairing.value = Pairing(it) } ?: run { hub.message.value = tr("Ese enlace de vinculación no es válido.") }
     }
 
     override fun onStart() {

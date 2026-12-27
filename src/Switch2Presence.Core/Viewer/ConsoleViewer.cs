@@ -13,7 +13,7 @@ public readonly record struct ViewerStats(double Fps, double VideoMs, double Vid
 
 /// <summary>
 /// Muestra y hace sonar la consola dentro de LinkPulse. La imagen y el sonido van directos a la pantalla y a los altavoces:
-/// no se guardan, no se analizan y no salen del equipo.
+/// no salen del equipo y solo se guardan si el usuario hace una foto o un clip.
 /// </summary>
 public sealed class ConsoleViewer : IAsyncDisposable
 {
@@ -27,6 +27,8 @@ public sealed class ConsoleViewer : IAsyncDisposable
     private VideoStream? _stream;
     private VideoWindow? _video;
     private AudioLink? _audio;
+    private ClipRecorder? _clips;
+    private bool _clipsFailed;
     private long _lastShown, _lastTime, _audioRetry, _reopenAt, _openedAt;
     private double _fps;
     /// <summary>La tarjeta gráfica no pudo con el vídeo de esta capturadora: se usa el procesador hasta cerrar LinkPulse.</summary>
@@ -74,7 +76,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
     /// <summary>Lo que hay conectado ahora, sin abrirlo.</summary>
     public IReadOnlyList<CaptureDevice> Devices() => Enumerate();
     /// <summary>Cómo llega la imagen y quién la descomprime, para diagnosticar colores y rendimiento.</summary>
-    public string? Detail => _stream is { } s ? $"{s.Info.Layout} {s.Info.CropWidth}x{s.Info.CropHeight}, niveles {(s.Info.FullRange ? "completos" : "limitados")}, {(s.Info.Bt709 ? "BT.709" : "BT.601")}, {(s.Format is { Name: not "MJPEG" } ? "sin comprimir" : s.Hardware ? "descomprime la gráfica" : s.Workers > 0 ? $"descomprime el procesador con {s.Workers} hilos" : "descomprime el procesador")}" : null;
+    public string? Detail => _stream is { } s ? $"{s.Info.Layout} {s.Info.CropWidth}x{s.Info.CropHeight}, {(s.Info.FullRange ? Tr("niveles completos") : Tr("niveles limitados"))}, {(s.Info.Bt709 ? "BT.709" : "BT.601")}, {(s.Format is { Name: not "MJPEG" } ? Tr("sin comprimir") : s.Hardware ? Tr("descomprime la gráfica") : s.Workers > 0 ? Tf($"descomprime el procesador con {s.Workers} hilos") : Tr("descomprime el procesador"))}" : null;
     public string? AudioDetail => _audio?.Path;
     public string? OutputName => _audio?.OutputName;
     public bool OutputIsBluetooth => _audio?.Bluetooth == true;
@@ -132,6 +134,50 @@ public sealed class ConsoleViewer : IAsyncDisposable
         if (_audio is { } a) (a.Volume, a.DelayMs) = (Gain(s), s.ViewerAudioDelay);
     }
 
+    // Fotos y clips
+
+    /// <summary>Se están conservando los últimos segundos.</summary>
+    public bool ClipsReady => _clips is { Error: null };
+    /// <summary>Este equipo no pudo comprimir vídeo.</summary>
+    public bool ClipsFailed => _clipsFailed;
+
+    /// <summary>La imagen que se está viendo, a su tamaño o reducida.</summary>
+    public Task<Shot> ShotAsync(int maxWidth = int.MaxValue, int maxHeight = int.MaxValue) =>
+        State == ViewerState.Open && Receiving && _video is { } v ? v.ShotAsync(maxWidth, maxHeight) : Task.FromException<Shot>(new InvalidOperationException(Tr("No llega imagen de la consola.")));
+
+    /// <summary>Guarda los últimos segundos en un MP4.</summary>
+    public Task<TimeSpan> SaveClipAsync(string file) => _clips is { } c ? c.SaveAsync(file) : Task.FromException<TimeSpan>(new InvalidOperationException(Tr("Los clips no están en marcha.")));
+
+    /// <summary>Se activaron o desactivaron los clips, o cambió su duración.</summary>
+    public async Task ApplyClipsAsync()
+    {
+        await _gate.WaitAsync();
+        try { _clipsFailed = false; await Task.Run(StartClips); }
+        finally { _gate.Release(); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Con el candado puesto.</summary>
+    private void StartClips()
+    {
+        var on = _settings.Current.ClipsEnabled && !_clipsFailed && _stream is not null;
+        if (on && _clips is { Error: null } same) { same.Seconds = _settings.Current.ClipSeconds; Share(); return; }
+        StopClips();
+        if (!on) return;
+        try { _clips = new ClipRecorder((_stream!.Info.CropWidth, _stream.Info.CropHeight), _settings.Current.ClipSeconds); Share(); }
+        catch (Exception ex) { _clipsFailed = true; Log.Warn("Clips: " + ex.Message); }
+    }
+
+    private void Share() { if (_video is { } v) v.Clips = _clips; if (_audio is { } a) a.Clips = _clips; }
+
+    private void StopClips()
+    {
+        var clips = _clips;
+        _clips = null;
+        Share();
+        clips?.Dispose();
+    }
+
     public void Redraw() => _video?.Redraw();
 
     /// <summary>El oído percibe el volumen de forma no lineal; con el cuadrado, la mitad del mando suena a la mitad.</summary>
@@ -153,8 +199,8 @@ public sealed class ConsoleViewer : IAsyncDisposable
             if (Device is null)
             {
                 _reopenAt = Environment.TickCount64 + 3000;
-                Set(ViewerState.Failed, devices.Count == 0 ? "No se encuentra ninguna capturadora. Conéctala por USB y se abrirá sola."
-                    : "No se reconoce cuál es tu capturadora. Conéctala por USB o, si ya lo está, elígela arriba, en «Dispositivo».");
+                Set(ViewerState.Failed, devices.Count == 0 ? Tr("No se encuentra ninguna capturadora. Conéctala por USB y se abrirá sola.")
+                    : Tr("No se reconoce cuál es tu capturadora. Conéctala por USB o, si ya lo está, elígela arriba, en «Dispositivo»."));
                 _timer.Change(1000, 1000);
                 return;
             }
@@ -174,6 +220,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 Formats = ViewerFormats.List(_stream.Formats);
                 _video = new VideoWindow(_window, _stream, s.ViewerPicture, s.ViewerRange, s.ViewerMatrix);
                 StartAudio();
+                StartClips();
             });
             _load = new();
             (_lastShown, _lastTime, _openedAt) = (0, Stopwatch.GetTimestamp(), Environment.TickCount64);
@@ -196,14 +243,14 @@ public sealed class ConsoleViewer : IAsyncDisposable
         if (hr == NotAnswering)
         {
             _reopenAt = Environment.TickCount64 + 3000;
-            Set(ViewerState.Failed, "La capturadora no responde. Cierra OBS o cualquier programa que la use y se abrirá sola. Si sigue igual, desconéctala y vuelve a conectarla.");
+            Set(ViewerState.Failed, Tr("La capturadora no responde. Cierra OBS o cualquier programa que la use y se abrirá sola. Si sigue igual, desconéctala y vuelve a conectarla."));
             return;
         }
         _reopenAt = outcome is ProbeOutcome.Missing or ProbeOutcome.InUse ? Environment.TickCount64 + 3000 : 0;
         Set(ViewerState.Failed, outcome switch
         {
-            ProbeOutcome.InUse => "Otro programa está usando la capturadora. Cierra OBS o el que la tenga abierta y se abrirá sola.",
-            ProbeOutcome.Missing => "La capturadora se desconectó. Vuelve a conectarla y se abrirá sola.",
+            ProbeOutcome.InUse => Tr("Otro programa está usando la capturadora. Cierra OBS o el que la tenga abierta y se abrirá sola."),
+            ProbeOutcome.Missing => Tr("La capturadora se desconectó. Vuelve a conectarla y se abrirá sola."),
             _ => ex is NotSupportedException ? ex.Message : SignalProbe.Explain(hr)
         });
     }
@@ -219,9 +266,9 @@ public sealed class ConsoleViewer : IAsyncDisposable
             var inputs = AudioDevices.Inputs();
             var own = AudioDevices.ForCard(Device!.Path) ?? (Device.IsCaptureCard ? AudioDevices.ByName(Device.Name, inputs) : null);
             var input = s.ViewerInput.Length > 0 ? inputs.FirstOrDefault(i => i.Id == s.ViewerInput) : own;
-            if (input is null) { AudioProblem = "No se reconoce la entrada de sonido de la capturadora. Elígela en «Entrada»."; return; }
+            if (input is null) { AudioProblem = Tr("No se reconoce la entrada de sonido de la capturadora. Elígela en «Entrada»."); return; }
             var output = s.ViewerOutput.Length > 0 && AudioDevices.Outputs().Any(o => o.Id == s.ViewerOutput) ? s.ViewerOutput : null;
-            _audio = new AudioLink(input.Id, output, Gain(s), paired: input.Id == own?.Id && AudioDevices.PairsStereo(Device.Vid, Device.Pid), own: input.Id == own?.Id) { DelayMs = s.ViewerAudioDelay };
+            _audio = new AudioLink(input.Id, output, Gain(s), paired: input.Id == own?.Id && AudioDevices.PairsStereo(Device.Vid, Device.Pid), own: input.Id == own?.Id) { DelayMs = s.ViewerAudioDelay, Clips = _clips };
         }
         catch (Exception ex) { AudioFailed(ex); }
     }
@@ -235,11 +282,11 @@ public sealed class ConsoleViewer : IAsyncDisposable
 
     private static string Explain(Exception ex) => ex.HResult switch
     {
-        unchecked((int)0x80070005) => "Windows bloquea el sonido de la capturadora. Actívalo en Configuración > Privacidad y seguridad > Micrófono, incluido el acceso de aplicaciones de escritorio.",
-        unchecked((int)0x8889000A) => "Otro programa usa en exclusiva la entrada o la salida de audio. Ciérralo o elige otra.",
-        unchecked((int)0x88890004) => "El equipo de audio se desconectó.",
-        unchecked((int)0x80070490) => "No hay ninguna salida de audio conectada.",
-        _ => $"No se pudo abrir el sonido (0x{ex.HResult:X8})."
+        unchecked((int)0x80070005) => Tr("Windows bloquea el sonido de la capturadora. Actívalo en Configuración > Privacidad y seguridad > Micrófono, incluido el acceso de aplicaciones de escritorio."),
+        unchecked((int)0x8889000A) => Tr("Otro programa usa en exclusiva la entrada o la salida de audio. Ciérralo o elige otra."),
+        unchecked((int)0x88890004) => Tr("El equipo de audio se desconectó."),
+        unchecked((int)0x80070490) => Tr("No hay ninguna salida de audio conectada."),
+        _ => Tf($"No se pudo abrir el sonido (0x{ex.HResult:X8}).")
     };
 
     private async Task TickAsync()
@@ -292,7 +339,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 Log.Warn($"La consola dejó de verse: 0x{hr:X8} {error?.Message}");
                 await StopAsync();
                 Fail(hr, null);
-                if (stream.Failure == 0) Set(ViewerState.Failed, $"Windows no pudo dibujar la imagen (0x{hr:X8}). Pulsa «Reintentar» y, si sigue igual, actualiza el controlador de tu tarjeta gráfica.");
+                if (stream.Failure == 0) Set(ViewerState.Failed, Tf($"Windows no pudo dibujar la imagen (0x{hr:X8}). Pulsa «Reintentar» y, si sigue igual, actualiza el controlador de tu tarjeta gráfica."));
                 // Un reinicio del controlador gráfico se resuelve abriendo de nuevo, pero sin insistir si vuelve a fallar.
                 if (error is not null && Environment.TickCount64 - _openedAt > 10000) _reopenAt = Environment.TickCount64;
                 return;
@@ -307,6 +354,7 @@ public sealed class ConsoleViewer : IAsyncDisposable
                 return;
             }
             await CheckAudioAsync();
+            if (_clips?.Error is { } failed) { Log.Warn("Clips detenidos: " + failed.Message); _clipsFailed = true; await Task.Run(StopClips); }
             Changed?.Invoke();
         }
         catch (Exception ex) { Log.Error("Visor", ex); }
@@ -343,9 +391,10 @@ public sealed class ConsoleViewer : IAsyncDisposable
     {
         _timer.Change(Timeout.Infinite, Timeout.Infinite);
         var (audio, video, stream) = (_audio, _video, _stream);
-        (_audio, _video, _stream, _fps, AudioProblem) = (null, null, null, 0, null);
+        var clips = _clips;
+        (_audio, _video, _stream, _fps, AudioProblem, _clips) = (null, null, null, 0, null, null);
         if (State == ViewerState.Open) State = ViewerState.Closed;
-        await Task.Run(() => { audio?.Dispose(); video?.Dispose(); stream?.Dispose(); });
+        await Task.Run(() => { audio?.Dispose(); video?.Dispose(); stream?.Dispose(); clips?.Dispose(); });
         if (_hold is not null) PowerUse.KeepFast(false);
         _hold?.Dispose();
         _hold = null;

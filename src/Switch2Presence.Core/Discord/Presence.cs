@@ -9,7 +9,7 @@ namespace Switch2Presence.Core.Discord;
 public sealed record Presence(string GameTitle, string PlatformText, string? CoverUrl, string? SmallImage, string SmallText, DateTimeOffset Start, string? Detail = null, bool ShowTime = true, bool LinkButton = false)
 {
     public static Presence For(Game game, AppSettings s, DateTimeOffset start) =>
-        new(game.Title, s.PlatformText, game.CoverUrl, string.IsNullOrWhiteSpace(s.SmallImage) ? null : s.SmallImage.Trim(), "Nintendo Switch 2", start);
+        new(game.Title, s.ShownPlatformText, game.CoverUrl, string.IsNullOrWhiteSpace(s.SmallImage) ? null : s.SmallImage.Trim(), "Nintendo Switch 2", start);
 
     /// <summary>
     /// Construye el objeto "activity" de SET_ACTIVITY.
@@ -49,7 +49,7 @@ public sealed record Presence(string GameTitle, string PlatformText, string? Cov
         return activity;
     }
 
-    public const string ButtonLabel = "Conseguir LinkPulse";
+    public static string ButtonLabel => Tr("Conseguir LinkPulse");
     /// <summary>En el modo compatible solo queda una línea para la consola y los detalles.</summary>
     public string PlatformLine => Detail is null ? PlatformText : $"{PlatformText}, {char.ToLower(Detail[0])}{Detail[1..]}";
 

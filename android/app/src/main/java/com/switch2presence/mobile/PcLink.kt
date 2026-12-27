@@ -69,7 +69,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
         val write = Mutex()
         val pending = ConcurrentHashMap<Int, CompletableDeferred<JSONObject>>()
         suspend fun send(o: JSONObject) = write.withLock { withContext(Dispatchers.IO) { socket.outputStream.run { write((o.toString() + "\n").toByteArray()); flush() } } }
-        fun close() { runCatching { socket.close() }; pending.values.forEach { it.completeExceptionally(IOException("Conexión cerrada")) } }
+        fun close() { runCatching { socket.close() }; pending.values.forEach { it.completeExceptionally(IOException(tr("Conexión cerrada"))) } }
     }
 
     @Volatile private var line: Line? = null
@@ -122,12 +122,12 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
     suspend fun pair(link: PairingLink): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val (socket, host) = link.hosts.firstNotNullOfOrNull { h -> connect(h, link.port, link.fingerprint)?.let { it to h } }
-                ?: throw IOException("No se encuentra el PC. Comprueba que ambos usan la misma red Wi-Fi y pulsa «Permitir en el cortafuegos» en el PC.")
+                ?: throw IOException(tr("No se encuentra el PC. Comprueba que ambos usan la misma red Wi-Fi y pulsa «Permitir en el cortafuegos» en el PC."))
             val line = Line(socket, socket.inputStream.bufferedReader())
             try {
                 line.send(JSONObject().put("op", "pair").put("code", link.code).put("name", deviceName(Build.MANUFACTURER, Build.MODEL)))
-                val answer = JSONObject(line.reader.readLine() ?: throw IOException("El PC cerró la conexión."))
-                if (!answer.optBoolean("ok")) throw IOException("El código ya se ha usado o ha caducado. Abre otro en el PC.")
+                val answer = JSONObject(line.reader.readLine() ?: throw IOException(tr("El PC cerró la conexión.")))
+                if (!answer.optBoolean("ok")) throw IOException(tr("El código ya se ha usado o ha caducado. Abre otro en el PC."))
                 stop()
                 store.pc = PairedPc(answer.getString("pc"), listOf(host) + (link.hosts - host), link.port, link.fingerprint, answer.getString("token"))
                 pcName.value = answer.getString("pc")
@@ -140,7 +140,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
 
     /** Envía una orden y espera la respuesta del PC. */
     suspend fun ask(op: String, extra: JSONObject.() -> Unit = {}): JSONObject {
-        val l = line ?: throw IOException("El PC no está conectado.")
+        val l = line ?: throw IOException(tr("El PC no está conectado."))
         val n = counter.incrementAndGet()
         val answer = CompletableDeferred<JSONObject>()
         l.pending[n] = answer
@@ -296,7 +296,7 @@ class PcLink(private val store: Store, private val scope: CoroutineScope) {
                 override fun checkClientTrusted(chain: Array<X509Certificate>, type: String) = throw CertificateException()
                 override fun checkServerTrusted(chain: Array<X509Certificate>, type: String) {
                     val hash = Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(chain[0].encoded), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-                    if (!MessageDigest.isEqual(hash.toByteArray(), fingerprint.toByteArray())) throw CertificateException("El PC no es el vinculado")
+                    if (!MessageDigest.isEqual(hash.toByteArray(), fingerprint.toByteArray())) throw CertificateException(tr("El PC no es el vinculado"))
                 }
                 override fun getAcceptedIssuers() = emptyArray<X509Certificate>()
             }

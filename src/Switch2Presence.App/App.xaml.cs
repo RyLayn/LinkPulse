@@ -15,7 +15,7 @@ public partial class App : System.Windows.Application
     private TrayIcon? _tray;
     private HwndSource? _messages;
     private MainWindow? _window;
-    private bool _exiting;
+    private bool _exiting, _reloading;
 
     public static AppHost Host { get; private set; } = null!;
 
@@ -33,7 +33,7 @@ public partial class App : System.Windows.Application
         {
             Log.Error("Error no controlado en la interfaz", a.Exception);
             a.Handled = true;
-            System.Windows.MessageBox.Show("Ha ocurrido un error inesperado. La aplicación sigue funcionando y el detalle está en el registro.\n\n" + a.Exception.Message, "LinkPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
+            System.Windows.MessageBox.Show(Tr("Ha ocurrido un error inesperado. La aplicación sigue funcionando y el detalle está en el registro.\n\n") + a.Exception.Message, "LinkPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, a) => Log.Error("Error fatal", a.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, a) => { Log.Error("Tarea con error", a.Exception); a.SetObserved(); };
@@ -49,9 +49,33 @@ public partial class App : System.Windows.Application
         _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitRequest, (_, _) => Dispatcher.BeginInvoke(() => _ = ExitAsync()), null, Timeout.Infinite, true);
         SessionEnding += (_, _) => Host.Activity.Stop(); // Guarda la sesión al apagar Windows.
         _ = StartHostAsync();
+        Host.Menu.Suggested += game => Dispatcher.BeginInvoke(() => Suggest(game));
         if (!e.Args.Contains("--minimized")) ShowWindow();
         // El icono de la bandeja espera a que la ventana esté pintada.
-        Dispatcher.BeginInvoke(DispatcherPriority.Background, () => { if (!_exiting) _tray = new TrayIcon(Host, ShowWindow, () => _ = ExitAsync()); });
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, ShowTray);
+    }
+
+    private void ShowTray() { if (!_exiting) _tray = new TrayIcon(Host, ShowWindow, () => _ = ExitAsync()); }
+
+    /// <summary>Nunca cambia el juego por su cuenta: solo pregunta.</summary>
+    private void Suggest(Core.Library.Game game)
+    {
+        if (_exiting) return;
+        Toast.Show(_window, Tf($"¿Estás jugando a {game.Title}?"), Tr("Parece que lo acabas de abrir en la consola."), (Tr("Publicar"), () => Host.Activity.Play(game)), 15);
+    }
+
+    /// <summary>Vuelve a crear la ventana y la bandeja en el idioma elegido.</summary>
+    public void ReloadLanguage()
+    {
+        // Primero se cierra: la ventana guarda al irse lo que tenía escrito, en su idioma.
+        _reloading = true;
+        try { _window?.Close(); } finally { _reloading = false; }
+        Lang.Use(Host.Settings.Current.Language);
+        _tray?.Dispose();
+        ShowTray();
+        Host.Activity.Refresh(Host.Library);
+        ShowWindow();
+        _window!.OpenSettings();
     }
 
     private async Task StartHostAsync()
@@ -63,7 +87,7 @@ public partial class App : System.Windows.Application
     private void FailStart(Exception ex)
     {
         Log.Error("No se pudo iniciar", ex);
-        System.Windows.MessageBox.Show("No se pudo abrir la biblioteca de juegos.\n\n" + ex.Message, "LinkPulse", MessageBoxButton.OK, MessageBoxImage.Error);
+        System.Windows.MessageBox.Show(Tr("No se pudo abrir la biblioteca de juegos.\n\n") + ex.Message, "LinkPulse", MessageBoxButton.OK, MessageBoxImage.Error);
         Shutdown(1);
     }
 
@@ -93,7 +117,7 @@ public partial class App : System.Windows.Application
             _window.Closed += (_, _) =>
             {
                 _window = null;
-                if (_exiting) return;
+                if (_exiting || _reloading) return;
                 if (!Host.Settings.Current.MinimizeToTray) { _ = ExitAsync(); return; }
                 // En segundo plano no queda ninguna ventana: se libera su memoria.
                 Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, true, true); });
@@ -109,6 +133,7 @@ public partial class App : System.Windows.Application
         if (_exiting) return;
         _exiting = true;
         _window?.Close();
+        Toast.Close();
         _showWait?.Unregister(null);
         _exitWait?.Unregister(null);
         _tray?.Dispose();

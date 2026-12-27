@@ -175,7 +175,7 @@ fun Elapsed(p: Playing) {
     val text = clock(p.elapsedNow(tick))
     val motion = LocalSkin.current.motion
     val style = TextStyle(fontSize = 36.sp, fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum")
-    Row(Modifier.clearAndSetSemantics { contentDescription = "Tiempo: $text" }, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clearAndSetSemantics { contentDescription = tr("Tiempo: {0}", text) }, verticalAlignment = Alignment.CenterVertically) {
         text.forEachIndexed { i, digit ->
             key(text.length - i) {
                 if (!motion || digit == ':') Text(digit.toString(), style = style)

@@ -6,7 +6,11 @@ Haz doble clic en `LinkPulse-Setup-X.Y.Z.exe` y sigue el asistente. No pide perm
 
 Puedes elegir si arranca con Windows y si quieres un acceso en el escritorio. Como el programa no está firmado, Windows SmartScreen puede avisar la primera vez.
 
-**Actualizar:** ejecuta el instalador nuevo encima, sin desinstalar. La aplicación te avisa cuando hay una versión nueva; ese aviso se quita en **Acerca de**. Cierra la aplicación guardando la sesión, cambia el programa y conserva biblioteca, historial, ajustes y calibración. La versión instalada se ve en **Configuración > Acerca de**.
+**Actualizar:** cuando haya una versión nueva, la aplicación te avisa; pulsa **Actualizar** y la descarga de GitHub, la comprueba y la instala. También puedes ejecutar el instalador nuevo encima, sin desinstalar. El aviso se quita en **Acerca de**. Cierra la aplicación guardando la sesión, cambia el programa y conserva biblioteca, historial, ajustes y calibración. La versión instalada se ve en **Configuración > Acerca de**.
+
+**Cambiar de PC:** en **Configuración > Acerca de > Tus datos**, guarda una copia y recupérala en el otro. Lleva historial, ajustes, favoritos y juegos propios; no incluye tu cuenta de Discord ni los móviles vinculados.
+
+**Idioma:** sigue al de Windows o el móvil. En el PC puedes elegirlo en **Configuración > Apariencia**.
 
 **Si vienes de Switch 2 Discord Presence:** es la misma aplicación con otro nombre. Se actualiza encima, conserva tus datos y cambia los accesos directos. Si la tenías anclada en la barra de tareas, ese acceso puede conservar el nombre antiguo; vuelve a anclarla.
 
@@ -97,7 +101,13 @@ En **Imagen y sonido** eliges los altavoces o auriculares, el volumen, el aspect
 - Si el sonido va por delante de la imagen, sube **Retrasar el sonido** hasta que coincidan. Si va por detrás, déjalo en 0 y usa altavoces o auriculares con cable.
 - Si no se oye, elige la entrada de tu capturadora en **Entrada**. LinkPulse nunca usa un micrófono por su cuenta.
 - El sonido sigue al cambiar de página y se detiene al cerrar la ventana.
-- No se graba, no se analiza y no se envía nada.
+- La imagen y el sonido no salen de tu PC. Solo se guarda lo que tú pidas y solo se lee el menú HOME si lo activas.
+
+**Fotos y clips.** La cámara (o la tecla **F**) guarda una foto. Activa **Poder guardar los últimos segundos** en **Imagen y sonido** y el botón de guardar (o **C**) convierte en un vídeo MP4 los últimos 15, 30, 60 o 120 segundos. Mientras está activado, esos segundos se tienen en memoria, hasta unos 250 MB con 2 minutos a 1080p. Todo queda en **Vídeos\LinkPulse**, en una carpeta por juego.
+
+**Mini ventana.** El botón de la flecha (o **V**) deja la consola en una ventana pequeña siempre visible. Arrástrala por la imagen, agrándala por los bordes y vuelve con doble clic.
+
+**Que te pregunte al abrir un juego.** Activa **Preguntarme al abrir un juego en la consola**. LinkPulse lee el nombre del juego señalado en el menú HOME y, al entrar en él, te pregunta si quieres publicarlo. Nunca lo cambia solo. La página Consola tiene que estar viendo la imagen.
 
 ## 5. Usar el móvil Android
 

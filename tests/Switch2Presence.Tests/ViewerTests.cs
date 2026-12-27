@@ -801,7 +801,7 @@ public class ViewerTests
 
     // Dibujo fuera de pantalla
 
-    private static (int, int, int) Paint(byte[] data, FrameInfo info, Picture picture) => At(Render(data, info, picture, info.CropWidth, info.CropHeight), info.CropWidth, info.CropWidth / 2, info.CropHeight / 2);
+    internal static (int, int, int) Paint(byte[] data, FrameInfo info, Picture picture) => At(Render(data, info, picture, info.CropWidth, info.CropHeight), info.CropWidth, info.CropWidth / 2, info.CropHeight / 2);
     private static (int, int, int) At(byte[] bgra, int width, int x, int y) => (bgra[(y * width + x) * 4 + 2], bgra[(y * width + x) * 4 + 1], bgra[(y * width + x) * 4]);
 
     private static unsafe byte[] Render(byte[] data, FrameInfo info, Picture picture, int width, int height)

@@ -19,6 +19,10 @@ internal sealed unsafe partial class VideoWindow : IDisposable
     private volatile Picture _picture;
     private volatile int _range, _matrix;
 
+    private readonly System.Collections.Concurrent.ConcurrentQueue<FrameTap.Request> _requests = new();
+    /// <summary>Si no es null, recibe las imágenes para poder guardar los últimos segundos.</summary>
+    public volatile ClipRecorder? Clips;
+
     public volatile Exception? Error;
     public long Shown;
 
@@ -36,6 +40,14 @@ internal sealed unsafe partial class VideoWindow : IDisposable
     public void Set(Picture picture, ColorRange range, ColorMatrix matrix) { (_picture, _range, _matrix) = (picture, (int)range, (int)matrix); _stream.Arrived.Set(); }
     /// <summary>La ventana cambió de tamaño.</summary>
     public void Redraw() => _stream.Arrived.Set();
+
+    /// <summary>La imagen que se está viendo, con sus ajustes y sin agrandarla.</summary>
+    public Task<Shot> ShotAsync(int maxWidth = int.MaxValue, int maxHeight = int.MaxValue)
+    {
+        var done = new TaskCompletionSource<Shot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _requests.Enqueue(new(maxWidth, maxHeight, done));
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(3));
+    }
 
     /// <summary>Milisegundos desde que Windows entrega el fotograma hasta que se manda a la pantalla: mediana y peor caso reciente.</summary>
     public (double Median, double Worst) Delay
@@ -59,30 +71,38 @@ internal sealed unsafe partial class VideoWindow : IDisposable
         {
             using var d = new Surface(_window);
             using var painter = new FramePainter(d.Device, d.Context);
+            using var tap = new FrameTap(d.Device, d.Context, painter);
             var info = _stream.Info;
             while (true)
             {
                 _stream.Arrived.WaitOne(1000);
                 if (_stop) return;
                 var taken = _stream.Take();
-                // En otra página o minimizada se sigue oyendo, pero no se gasta nada en dibujar.
-                if (IsWindowVisible(_window) == 0) { taken?.Sample.Dispose(); continue; }
+                // En otra página o minimizada se sigue oyendo, pero no se gasta nada en dibujar, salvo que haya que guardar un clip.
+                var visible = IsWindowVisible(_window) != 0;
+                if (!visible && Clips is null && _requests.IsEmpty) { taken?.Sample.Dispose(); continue; }
                 if (taken is { } f)
                 {
                     info = _stream.Info;
                     using (f.Sample) Capture.Mf.WithBytes(f.Sample, (data, length) => painter.Upload(info, data, length));
                 }
                 GetClientRect(_window, out var r);
-                if (r.Right <= 0 || r.Bottom <= 0) continue;
-                d.Resize(r.Right, r.Bottom);
-                painter.Draw(d.Target, r.Right, r.Bottom, _picture, (ColorRange)_range, (ColorMatrix)_matrix);
-                d.Present();
-                if (taken is null) continue;
-                Shown++;
-                lock (_delays) _delays[_delayCount++ % _delays.Length] = Stopwatch.GetElapsedTime(taken.Value.Arrival).TotalMilliseconds;
+                if (visible && r.Right > 0 && r.Bottom > 0)
+                {
+                    d.Resize(r.Right, r.Bottom);
+                    painter.Draw(d.Target, r.Right, r.Bottom, _picture, (ColorRange)_range, (ColorMatrix)_matrix);
+                    d.Present();
+                    if (taken is not null)
+                    {
+                        Shown++;
+                        lock (_delays) _delays[_delayCount++ % _delays.Length] = Stopwatch.GetElapsedTime(taken.Value.Arrival).TotalMilliseconds;
+                    }
+                }
+                if (taken is not null) tap.Step(_requests, Clips, taken.Value.Arrival, _picture, (ColorRange)_range, (ColorMatrix)_matrix);
             }
         }
         catch (Exception ex) { Error = ex; }
+        finally { while (_requests.TryDequeue(out var r)) r.Done.TrySetCanceled(); }
     }
 
     public void Dispose()

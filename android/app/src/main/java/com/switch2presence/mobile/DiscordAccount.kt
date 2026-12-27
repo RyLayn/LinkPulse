@@ -34,9 +34,9 @@ data class LoginAttempt(val app: String, val state: String, val verifier: String
     /** El código, o null si el usuario canceló. */
     fun readCode(answer: String): String? {
         val values = answer.substringAfter('?', "").substringBefore('#').split('&').filter { '=' in it }.associate { it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
-        if (!answer.startsWith(redirect) || values["state"] != state) throw IOException("La respuesta no corresponde a este inicio de sesión.")
+        if (!answer.startsWith(redirect) || values["state"] != state) throw IOException(tr("La respuesta no corresponde a este inicio de sesión."))
         values["error"]?.let { if (it == "access_denied") return null else throw IOException(values["error_description"] ?: it) }
-        return values["code"]?.ifEmpty { null } ?: throw IOException("Discord no devolvió el permiso.")
+        return values["code"]?.ifEmpty { null } ?: throw IOException(tr("Discord no devolvió el permiso."))
     }
 
     companion object {
@@ -74,7 +74,7 @@ class DiscordAccount(private val store: Store, private val scope: CoroutineScope
         val browser = CustomTabsClient.getPackageName(context, null)
         runCatching {
             CustomTabsIntent.Builder().setShowTitle(true).setShareState(CustomTabsIntent.SHARE_STATE_OFF).setUrlBarHidingEnabled(false).build().run { intent.setPackage(browser); launchUrl(context, Uri.parse(attempt.url)) }
-        }.onFailure { view.value = show("No hay ningún navegador en este móvil para abrir la página de Discord.") }
+        }.onFailure { view.value = show(tr("No hay ningún navegador en este móvil para abrir la página de Discord.")) }
     }
 
     fun finish(answer: String) {
@@ -83,16 +83,16 @@ class DiscordAccount(private val store: Store, private val scope: CoroutineScope
         view.value = view.value.copy(state = State.WORKING, error = null)
         scope.launch {
             try {
-                val code = attempt.readCode(answer) ?: run { view.value = show("No diste el permiso, así que no se ha guardado nada."); return@launch }
+                val code = attempt.readCode(answer) ?: run { view.value = show(tr("No diste el permiso, así que no se ha guardado nada.")); return@launch }
                 val account = withContext(Dispatchers.IO) {
                     val token = post("token", "grant_type" to "authorization_code", "client_id" to attempt.app, "code" to code, "redirect_uri" to attempt.redirect, "code_verifier" to attempt.verifier)
-                    if ("sdk.social_layer_presence" !in token.optString("scope").split(' ')) throw IOException("Discord no concedió el permiso para mostrar la actividad.")
+                    if ("sdk.social_layer_presence" !in token.optString("scope").split(' ')) throw IOException(tr("Discord no concedió el permiso para mostrar la actividad."))
                     val me = runCatching { call("userinfo", null, token.getString("access_token")) }.getOrNull()
                     read(token, me?.text("nickname") ?: me?.text("preferred_username"), me?.text("picture"))
                 }
                 keep(account)
             } catch (e: IOException) { Log.w("S2DP", "Inicio de sesión: ${e.message}"); view.value = show(e.message ?: "No se pudo conectar.") }
-            catch (e: org.json.JSONException) { view.value = show("Respuesta de Discord ilegible.") }
+            catch (e: org.json.JSONException) { view.value = show(tr("Respuesta de Discord ilegible.")) }
         }
     }
 
@@ -105,7 +105,7 @@ class DiscordAccount(private val store: Store, private val scope: CoroutineScope
             // Cambiar de juego cancela esta tarea. Discord ya habría gastado el permiso anterior, así que el nuevo se guarda pase lo que pase.
             withContext(NonCancellable) {
               val fresh = withContext(Dispatchers.IO) {
-                try { read(post("token", "grant_type" to "refresh_token", "client_id" to s.app, "refresh_token" to s.refresh), s.name, s.avatar) } catch (_: org.json.JSONException) { throw IOException("Respuesta de Discord ilegible.") }
+                try { read(post("token", "grant_type" to "refresh_token", "client_id" to s.app, "refresh_token" to s.refresh), s.name, s.avatar) } catch (_: org.json.JSONException) { throw IOException(tr("Respuesta de Discord ilegible.")) }
               }
               if (saved != s) null /* Se desconectó mientras tanto. */ else { keep(fresh); fresh.access }
             }
@@ -122,9 +122,9 @@ class DiscordAccount(private val store: Store, private val scope: CoroutineScope
     }
 
     class OAuthException(val code: String) : IOException(when (code) {
-        "invalid_client" -> "Discord no acepta el inicio de sesión de LinkPulse. Falta activar «Cliente público» (Public Client) en su portal."
-        "invalid_grant" -> "El permiso caducó. Vuelve a intentarlo."
-        else -> "Discord respondió: $code."
+        "invalid_client" -> tr("Discord no acepta el inicio de sesión de LinkPulse. Falta activar «Cliente público» (Public Client) en su portal.")
+        "invalid_grant" -> tr("El permiso caducó. Vuelve a intentarlo.")
+        else -> tr("Discord respondió: {0}.", code)
     })
 
     private fun read(t: JSONObject, name: String?, avatar: String?) = SavedAccount(app, t.getString("access_token"), t.getString("refresh_token"), System.currentTimeMillis() + t.getLong("expires_in") * 1000, name, avatar)
@@ -142,11 +142,11 @@ class DiscordAccount(private val store: Store, private val scope: CoroutineScope
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.use { String(it.readBytes()) }.orEmpty()
             val json = runCatching { JSONObject(text.ifBlank { "{}" }) }.getOrNull()
-            if (code in 200..299) return json ?: throw IOException("Respuesta de Discord ilegible.")
+            if (code in 200..299) return json ?: throw IOException(tr("Respuesta de Discord ilegible."))
             val error = json?.opt("error") as? String
-            throw if (error != null && code in 400..401) OAuthException(error) else IOException("Discord respondió con el código $code.")
-        } catch (e: java.net.UnknownHostException) { throw IOException("No hay conexión con Discord. Comprueba Internet.") }
-        catch (e: java.net.SocketTimeoutException) { throw IOException("Discord no responde. Comprueba tu conexión.") }
+            throw if (error != null && code in 400..401) OAuthException(error) else IOException(tr("Discord respondió con el código {0}.", code))
+        } catch (e: java.net.UnknownHostException) { throw IOException(tr("No hay conexión con Discord. Comprueba Internet.")) }
+        catch (e: java.net.SocketTimeoutException) { throw IOException(tr("Discord no responde. Comprueba tu conexión.")) }
         finally { c.disconnect() }
     }
 }

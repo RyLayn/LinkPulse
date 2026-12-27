@@ -70,7 +70,7 @@ object DiscordDirect {
             val line = fit(text).toByteArray()
             val more = detail?.let { fit(it).toByteArray() }
             val page = if (link) RELEASES.toByteArray() else null
-            send = { nativeUpdate(title, line, more, cover, page, since); waiting = true }
+            send = { nativeUpdate(title, line, more, cover, page, tr("Conseguir LinkPulse").toByteArray(), since); waiting = true }
             state.value = State.SENDING
             work = scope
             pump?.cancel()
@@ -190,7 +190,7 @@ object DiscordDirect {
     private external fun nativeRenew(token: String)
     private external fun nativeDisconnect()
     private external fun nativeInit(appId: Long)
-    private external fun nativeUpdate(game: ByteArray, platform: ByteArray, detail: ByteArray?, cover: ByteArray?, page: ByteArray?, startMillis: Long)
+    private external fun nativeUpdate(game: ByteArray, platform: ByteArray, detail: ByteArray?, cover: ByteArray?, page: ByteArray?, label: ByteArray, startMillis: Long)
     private external fun nativeClear()
     private external fun nativePump()
 }

@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using Switch2Presence.Core.Capture;
@@ -19,6 +20,7 @@ public sealed class AppHost : IAsyncDisposable
     {
         Timeout = TimeSpan.FromMinutes(3), DefaultRequestVersion = HttpVersion.Version20, DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
     };
+    private readonly Database _db;
     private readonly CancellationTokenSource _stop = new();
     private (TitleMode, string, string, bool, string, bool) _presenceSettings;
     private (bool, int, int) _captureSettings;
@@ -38,6 +40,10 @@ public sealed class AppHost : IAsyncDisposable
     public CaptureMonitor Capture { get; }
     public ConsoleViewer Viewer { get; }
     public RemoteServer Remote { get; }
+    public MenuReader Menu { get; }
+    /// <summary>Carpeta de fotos y clips. Una copia de prueba usa la suya.</summary>
+    public string CapturesFolder => Settings.Current.CapturesFolder is { Length: > 0 } own ? own
+        : Environment.GetEnvironmentVariable("S2DP_DATA") is { Length: > 0 } ? Path.Combine(Paths.Root, "capturas") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "LinkPulse");
     /// <summary>Hay una versión nueva publicada, o se dejó de avisar de ella.</summary>
     public event Action? UpdateChanged;
     /// <summary>Versión publicada más reciente que esta, o null.</summary>
@@ -49,7 +55,8 @@ public sealed class AppHost : IAsyncDisposable
         Log.Info($"Inicio, versión {typeof(AppHost).Assembly.GetName().Version}");
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("LinkPulse/1.0");
         Settings = new SettingsStore(Paths.Settings);
-        var db = new Database(Paths.Database);
+        Lang.Use(Settings.Current.Language);
+        var db = _db = new Database(Paths.Database);
         Library = new GameLibrary(db);
         History = new HistoryRepository(db);
         if (History.RecoverUnclosed() is > 0 and var n) Log.Warn($"{n} sesión(es) recuperadas de un cierre inesperado");
@@ -63,6 +70,7 @@ public sealed class AppHost : IAsyncDisposable
         Viewer = new ConsoleViewer(Settings, Capture);
         Capture.Transition += Activity.OnSignal;
         Capture.Changed += () => Activity.OnCapture(Capture.State, Capture.Mode == OperatingMode.WithCard, Capture.FramesProveSignal);
+        Menu = new MenuReader(Viewer, Library, Settings, () => Activity.Status == ActivityStatus.Playing ? Activity.Game : null);
         Remote = new RemoteServer(Settings, Activity, Library, History, Discord, Capture, Paths.RemoteIdentity);
         Library.Changed += () => Activity.Refresh(Library);
         (_presenceSettings, _captureSettings) = (PresenceKey(), CaptureKey());
@@ -90,7 +98,7 @@ public sealed class AppHost : IAsyncDisposable
         var (now, known) = (DateTime.UtcNow, Library.CatalogDate());
         var full = now - (Settings.Current.LastFullCatalogUtc ?? known) > TimeSpan.FromDays(30);
         var entries = await Catalog.DownloadAsync(progress, full ? null : known.AddDays(-2), ct);
-        if (full && entries.Count < 1000) throw new InvalidOperationException("Nintendo devolvió un catálogo incompleto; se conserva el actual.");
+        if (full && entries.Count < 1000) throw new InvalidOperationException(Tr("Nintendo devolvió un catálogo incompleto; se conserva el actual."));
         var result = await Task.Run(() => Library.Import(entries, DateTime.UtcNow.ToString("yyyy-MM-dd")), ct);
         Settings.Update(s => { s.LastCatalogUpdateUtc = now; if (full) s.LastFullCatalogUtc = now; });
         Log.Info($"Catálogo actualizado ({(full ? "completo" : "novedades")}): {result.Total} fichas, {result.Added} juegos nuevos");
@@ -104,6 +112,45 @@ public sealed class AppHost : IAsyncDisposable
         UpdateChanged?.Invoke();
     }
 
+    /// <summary>Solo se actualiza la copia instalada: el instalador no sabe nada de otras.</summary>
+    public static bool CanUpdate => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "LinkPulse").Equals(Path.GetDirectoryName(Environment.ProcessPath), StringComparison.OrdinalIgnoreCase);
+    private Task? _updating;
+    /// <summary>De 0 a 1 mientras se descarga una versión nueva; null si no.</summary>
+    public double? UpdateProgress { get; private set; }
+
+    /// <summary>Descarga la última versión de GitHub, la comprueba y abre el instalador, que cierra LinkPulse guardando la sesión y vuelve a abrirlo.</summary>
+    public Task UpdateAsync() => _updating is { IsCompleted: false } ? _updating : _updating = RunUpdateAsync();
+
+    private async Task RunUpdateAsync()
+    {
+        (UpdateProgress, var shown, var active) = (0, 0.0, true);
+        UpdateChanged?.Invoke();
+        try
+        {
+            var update = await UpdateCheck.FindAsync(_http, _stop.Token);
+            if (update is null || !UpdateCheck.IsNewer(update.Version, typeof(AppHost).Assembly.GetName().Version)) throw new InvalidDataException(Tr("La versión publicada no trae un instalador que se pueda comprobar."));
+            var folder = Path.Combine(Paths.Root, "actualizacion");
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            var file = await UpdateCheck.DownloadAsync(_http, update, folder, new Progress<double>(p => { if (!active) return; UpdateProgress = p; if (p - shown >= 0.01) { shown = p; UpdateChanged?.Invoke(); } }), _stop.Token);
+            Log.Info($"Versión {update.Version} descargada y comprobada; se abre el instalador");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, "/SILENT /ABRIR=1") { UseShellExecute = false })!.Dispose();
+        }
+        catch (Exception ex) when (!_stop.IsCancellationRequested) { Log.Warn("No se pudo actualizar: " + ex.Message); if (ex is OperationCanceledException) throw new TimeoutException(ex.Message, ex); throw; }
+        finally { active = false; UpdateProgress = null; UpdateChanged?.Invoke(); }
+    }
+
+    public void ExportBackup(string file) => Backup.Export(_db, Settings.Current, file);
+
+    public BackupResult ImportBackup(BackupFile copy)
+    {
+        var result = Backup.Import(copy, _db, Settings);
+        Library.Load();
+        Library.NotifyFavorites(); // Para los móviles conectados.
+        History.NotifyChanged();
+        Log.Info($"Copia importada: {result.Sessions} sesiones y {result.Games} juegos nuevos");
+        return result;
+    }
+
     public void DismissUpdate() { Settings.Update(s => s.DismissedVersion = s.LatestVersion); UpdateChanged?.Invoke(); }
 
     private async Task MaintenanceAsync()
@@ -111,6 +158,8 @@ public sealed class AppHost : IAsyncDisposable
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(30), _stop.Token); // Fuera del arranque de Windows.
+            // El instalador de la última actualización ya no hace falta.
+            if (UpdateProgress is null && Path.Combine(Paths.Root, "actualizacion") is var used && Directory.Exists(used)) try { Directory.Delete(used, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             while (true) // La aplicación puede pasar semanas en la bandeja.
             {
                 try { await Task.Run(() => Covers.Trim(Settings.Current.CoverCacheLimitMb)); }
@@ -138,18 +187,21 @@ public sealed class AppHost : IAsyncDisposable
         if (CaptureKey() is var c && c != _captureSettings) { _captureSettings = c; Capture.CheckNow(); }
     }
 
-    private (TitleMode, string, string, bool, string, bool) PresenceKey() => (Settings.Current.TitleMode, Settings.Current.PlatformText, Settings.Current.SmallImage, Settings.Current.ShowTime, Settings.Current.FriendCode, Settings.Current.LinkButton);
+    private (TitleMode, string, string, bool, string, bool) PresenceKey() => (Settings.Current.TitleMode, Settings.Current.ShownPlatformText, Settings.Current.SmallImage, Settings.Current.ShowTime, Settings.Current.FriendCode, Settings.Current.LinkButton);
     private (bool, int, int) CaptureKey() => (Settings.Current.CaptureEnabled, Settings.Current.ProbeIntervalSeconds, Settings.Current.SignalLostDelaySeconds);
 
     public async ValueTask DisposeAsync()
     {
         await _stop.CancelAsync();
         try { await _loading; } catch (Exception ex) { Log.Error("Biblioteca", ex); }
-        await Remote.DisposeAsync();
-        await Viewer.DisposeAsync();
-        Activity.Dispose();
-        await Capture.DisposeAsync();
-        await Discord.DisposeAsync();
+        // Un fallo al cerrar una pieza no debe impedir que se guarde la partida.
+        async Task Close(Func<ValueTask> piece) { try { await piece(); } catch (Exception ex) { Log.Error("Cierre", ex); } }
+        await Close(Remote.DisposeAsync);
+        await Close(Menu.DisposeAsync);
+        await Close(Viewer.DisposeAsync);
+        await Close(() => { Activity.Dispose(); return default; });
+        await Close(Capture.DisposeAsync);
+        await Close(Discord.DisposeAsync);
         _http.Dispose();
         Log.Info("Cierre correcto");
     }

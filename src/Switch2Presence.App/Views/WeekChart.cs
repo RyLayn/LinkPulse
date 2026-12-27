@@ -8,7 +8,7 @@ namespace Switch2Presence.App.Views;
 /// <summary>Tiempo jugado en cada uno de los últimos siete días. Una barra por día, con su valor encima.</summary>
 public sealed class WeekChart : Grid
 {
-    private static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-ES");
+    private static CultureInfo Culture => Core.Infrastructure.Lang.Culture;
     private const double BarArea = 64;
     private IReadOnlyList<TimeSpan>? _shown;
     private DateTime _today;
@@ -30,16 +30,16 @@ public sealed class WeekChart : Grid
             var column = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Background = System.Windows.Media.Brushes.Transparent };
             column.Children.Add(Label(value > TimeSpan.Zero ? PlayClock.Short(value) : "", "Text", 11));
             column.Children.Add(bar);
-            var name = Label(isToday ? "Hoy" : day.ToString("ddd", Es).TrimEnd('.'), isToday ? "Text" : "Muted", 12);
+            var name = Label(isToday ? Tr("Hoy") : day.ToString("ddd", Culture).TrimEnd('.'), isToday ? "Text" : "Muted", 12);
             name.Margin = new Thickness(0, 5, 0, 0);
             if (isToday) name.FontWeight = FontWeights.SemiBold;
             column.Children.Add(name);
-            column.ToolTip = $"{day.ToString("dddd d 'de' MMMM", Es)}: {(value > TimeSpan.Zero ? PlayClock.Words(value) : "sin partidas")}";
+            column.ToolTip = $"{day.ToString(Tr("dddd d 'de' MMMM"), Culture)}: {(value > TimeSpan.Zero ? PlayClock.Words(value) : Tr("sin partidas"))}";
             SetColumn(column, i);
             Children.Add(column);
             if (first) Motion.Grow(bar, 30 * i);
         }
-        System.Windows.Automation.AutomationProperties.SetName(this, "Últimos 7 días. " + string.Join(", ", days.Select((d, i) => $"{today.AddDays(i - days.Count + 1).ToString("dddd", Es)} {PlayClock.Words(d)}")));
+        System.Windows.Automation.AutomationProperties.SetName(this, Tr("Últimos 7 días. ") + string.Join(", ", days.Select((d, i) => $"{today.AddDays(i - days.Count + 1).ToString("dddd", Culture)} {PlayClock.Words(d)}")));
     }
 
     private static TextBlock Label(string text, string brush, double size)

@@ -63,11 +63,11 @@ public sealed class CoverCache(HttpClient http, string folder)
 
     public static CoverCheck ValidateUrl(string? url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return new(false, "La dirección no es una URL válida.");
-        if (u.Scheme != Uri.UriSchemeHttps) return new(false, "La URL debe empezar por https://");
-        if (url!.Length > MaxUrlLength) return new(false, $"La URL supera los {MaxUrlLength} caracteres.");
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return new(false, Tr("La dirección no es una URL válida."));
+        if (u.Scheme != Uri.UriSchemeHttps) return new(false, Tr("La URL debe empezar por https://"));
+        if (url!.Length > MaxUrlLength) return new(false, Tf($"La URL supera los {MaxUrlLength} caracteres."));
         if (u.IsLoopback || !u.Host.Contains('.') || (IPAddress.TryParse(u.Host.Trim('[', ']'), out var ip) && IsPrivate(ip)))
-            return new(false, "La imagen debe estar en un servidor público; Discord no puede leer direcciones de tu red.");
+            return new(false, Tr("La imagen debe estar en un servidor público; Discord no puede leer direcciones de tu red."));
         return new(true);
     }
 
@@ -156,7 +156,7 @@ public sealed class CoverCache(HttpClient http, string folder)
     {
         using var r = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
         r.EnsureSuccessStatusCode();
-        if (r.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException("La imagen supera los 10 MB.");
+        if (r.Content.Headers.ContentLength > MaxBytes) throw new InvalidDataException(Tr("La imagen supera los 10 MB."));
         await using var stream = await r.Content.ReadAsStreamAsync(ct);
         using var memory = new MemoryStream();
         var buffer = new byte[81920];
@@ -164,10 +164,10 @@ public sealed class CoverCache(HttpClient http, string folder)
         while ((n = await stream.ReadAsync(buffer, ct)) > 0)
         {
             memory.Write(buffer, 0, n);
-            if (memory.Length > MaxBytes) throw new InvalidDataException("La imagen supera los 10 MB.");
+            if (memory.Length > MaxBytes) throw new InvalidDataException(Tr("La imagen supera los 10 MB."));
         }
         var bytes = memory.ToArray();
-        return DetectFormat(bytes) is null ? throw new InvalidDataException("El contenido no es una imagen JPEG, PNG, WebP, GIF o AVIF.") : bytes;
+        return DetectFormat(bytes) is null ? throw new InvalidDataException(Tr("El contenido no es una imagen JPEG, PNG, WebP, GIF o AVIF.")) : bytes;
     }
 
     private static async Task StoreAsync(string file, byte[] bytes)
@@ -181,9 +181,9 @@ public sealed class CoverCache(HttpClient http, string folder)
     private static bool IsExpected(Exception ex) => ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException or UnauthorizedAccessException;
     private static string Describe(Exception ex) => ex switch
     {
-        HttpRequestException { StatusCode: { } s } => $"el servidor respondió {(int)s}",
-        HttpRequestException => "sin conexión con el servidor",
-        OperationCanceledException => "tiempo de espera agotado",
+        HttpRequestException { StatusCode: { } s } => Tf($"el servidor respondió {(int)s}"),
+        HttpRequestException => Tr("sin conexión con el servidor"),
+        OperationCanceledException => Tr("tiempo de espera agotado"),
         _ => ex.Message
     };
     private static void TryDelete(string f) { try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }

@@ -26,12 +26,12 @@ public partial class ConsolePage : UserControl, IPage
     ];
     private readonly (string Name, int Min, Func<Picture, int> Get, Func<Picture, int, Picture> Set)[] _controls =
     [
-        ("Brillo", -100, p => p.Brightness, (p, v) => p with { Brightness = v }),
-        ("Contraste", -100, p => p.Contrast, (p, v) => p with { Contrast = v }),
-        ("Saturación", -100, p => p.Saturation, (p, v) => p with { Saturation = v }),
-        ("Gamma", -100, p => p.Gamma, (p, v) => p with { Gamma = v }),
-        ("Tono", -100, p => p.Hue, (p, v) => p with { Hue = v }),
-        ("Nitidez", 0, p => p.Sharpness, (p, v) => p with { Sharpness = v })
+        (Tr("Brillo"), -100, p => p.Brightness, (p, v) => p with { Brightness = v }),
+        (Tr("Contraste"), -100, p => p.Contrast, (p, v) => p with { Contrast = v }),
+        (Tr("Saturación"), -100, p => p.Saturation, (p, v) => p with { Saturation = v }),
+        (Tr("Gamma"), -100, p => p.Gamma, (p, v) => p with { Gamma = v }),
+        (Tr("Tono"), -100, p => p.Hue, (p, v) => p with { Hue = v }),
+        (Tr("Nitidez"), 0, p => p.Sharpness, (p, v) => p with { Sharpness = v })
     ];
     private readonly List<(Slider Slider, TextBlock Value)> _sliders = [];
     private readonly DispatcherTimer _save = new() { Interval = TimeSpan.FromMilliseconds(500) };
@@ -44,16 +44,22 @@ public partial class ConsolePage : UserControl, IPage
     private readonly PointerWatch _watch = new();
     private int _short;
     private bool _allFormats;
-    private ViewerState _shown = (ViewerState)(-1);
+    private (ViewerState, bool) _shown = ((ViewerState)(-1), false);
+    private MiniWindow? _mini;
+    private MainWindow? _home;
+    private readonly System.Windows.Threading.DispatcherTimer _miniWatch = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    private int _closed;
+    private bool _saving;
 
     public ConsolePage()
     {
         InitializeComponent();
+        Localize.Apply(this);
         Viewer.Changed += WatchPower;
         _filling = true;
         foreach (var (name, look) in Looks)
         {
-            var chip = new RadioButton { Content = name, Style = (Style)FindResource("Chip"), GroupName = "aspecto", Tag = look };
+            var chip = new RadioButton { Content = Tr(name), Style = (Style)FindResource("Chip"), GroupName = "aspecto", Tag = look };
             chip.SetResourceReference(BackgroundProperty, "Raised");
             chip.Checked += (_, _) => { if (!_filling) SetPicture(look); };
             Presets.Children.Add(chip);
@@ -61,7 +67,7 @@ public partial class ConsolePage : UserControl, IPage
         foreach (var c in _controls)
         {
             var value = new TextBlock { Style = (Style)FindResource("Note"), VerticalAlignment = VerticalAlignment.Center };
-            var slider = new Slider { Minimum = c.Min, Maximum = 100, SmallChange = 1, LargeChange = 10, IsSnapToTickEnabled = true, TickFrequency = 1, ToolTip = "Doble clic para volver a cero" };
+            var slider = new Slider { Minimum = c.Min, Maximum = 100, SmallChange = 1, LargeChange = 10, IsSnapToTickEnabled = true, TickFrequency = 1, ToolTip = Tr("Doble clic para volver a cero") };
             AutomationProperties.SetName(slider, c.Name);
             slider.ValueChanged += (_, e) => { if (!_filling) SetPicture(c.Set(Settings.ViewerPicture, (int)e.NewValue)); };
             slider.PreviewMouseDoubleClick += (_, e) => { slider.Value = 0; e.Handled = true; };
@@ -73,6 +79,14 @@ public partial class ConsolePage : UserControl, IPage
             Sliders.Children.Add(slider);
             _sliders.Add((slider, value));
         }
+        foreach (var (text, seconds) in new[] { ("15 s", 15), ("30 s", 30), ("1 min", 60), ("2 min", 120) })
+        {
+            var chip = new RadioButton { Content = text, Style = (Style)FindResource("Chip"), GroupName = "clip", IsChecked = Settings.ClipSeconds == seconds };
+            chip.SetResourceReference(BackgroundProperty, "Raised");
+            chip.Checked += (_, _) => { if (_filling) return; Host.Settings.Update(x => x.ClipSeconds = seconds); _ = Run(Viewer.ApplyClipsAsync); };
+            ClipLengths.Children.Add(chip);
+        }
+        (ClipsOn.IsChecked, SuggestOn.IsChecked) = (Settings.ClipsEnabled, Settings.SuggestGame);
         FillPicture();
         (RangeBox.SelectedIndex, MatrixBox.SelectedIndex) = ((int)Settings.ViewerRange, (int)Settings.ViewerMatrix);
         Volume.Value = BarVolume.Value = Settings.ViewerVolume;
@@ -86,6 +100,7 @@ public partial class ConsolePage : UserControl, IPage
         ShowVolume();
         // Escribir en disco en cada píxel del mando sería un derroche: se aplica al momento y se guarda al soltar.
         _save.Tick += (_, _) => { _save.Stop(); Host.Settings.Update(_ => { }); };
+        _miniWatch.Tick += (_, _) => WatchMini();
         _idle.Tick += (_, _) => WatchPointer();
         Video.Resized += () => Host.Viewer.Redraw();
         SizeChanged += (_, _) => Adapt();
@@ -105,26 +120,26 @@ public partial class ConsolePage : UserControl, IPage
     {
         var state = Viewer.State;
         var open = state == ViewerState.Open;
-        if (state != _shown)
+        if ((state, _mini is not null) is var shown && shown != _shown)
         {
-            _shown = state;
+            _shown = shown;
             Video.Visibility = open ? Visibility.Visible : Visibility.Hidden;
-            Empty.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
-            OpenButton.Visibility = state is ViewerState.Closed or ViewerState.Failed ? Visibility.Visible : Visibility.Collapsed;
-            OpenButton.Content = state == ViewerState.Failed ? "Reintentar" : "Ver la consola";
-            FullButton.IsEnabled = open;
+            Empty.Visibility = open && _mini is null ? Visibility.Collapsed : Visibility.Visible;
+            OpenButton.Visibility = _mini is not null || state is ViewerState.Closed or ViewerState.Failed ? Visibility.Visible : Visibility.Collapsed;
+            OpenButton.Content = _mini is not null ? Tr("Traerla aquí") : state == ViewerState.Failed ? Tr("Reintentar") : Tr("Ver la consola");
+            FullButton.IsEnabled = PhotoButton.IsEnabled = MiniButton.IsEnabled = open;
             CloseButton.IsEnabled = state != ViewerState.Closed;
             if (IsLoaded) _ = Run(FillDevicesAsync);
             if (_full && state is ViewerState.Closed or ViewerState.Failed) SetFull(false);
         }
         // Al cambiar de dispositivo puede no verse el estado intermedio: se mira la lista, no el estado.
         if (!ReferenceEquals(_formats, Viewer.Formats)) FillFormats();
-        EmptyTitle.Text = state switch { ViewerState.Opening => "Abriendo la capturadora…", ViewerState.Failed => "No se puede ver la consola", _ => "Juega sin abrir OBS" };
-        EmptyNote.Text = state switch
+        EmptyTitle.Text = _mini is not null ? Tr("La consola está en la mini ventana") : state switch { ViewerState.Opening => Tr("Abriendo la capturadora…"), ViewerState.Failed => Tr("No se puede ver la consola"), _ => Tr("Juega sin abrir OBS") };
+        EmptyNote.Text = _mini is not null ? Tr("Se queda encima de lo demás. Arrástrala por la imagen y agrándala por los bordes; con doble clic vuelve aquí.") : state switch
         {
-            ViewerState.Opening => "Suele tardar uno o dos segundos.",
+            ViewerState.Opening => Tr("Suele tardar uno o dos segundos."),
             ViewerState.Failed => Viewer.Problem,
-            _ => "Mira y escucha aquí la imagen de tu capturadora. Conéctala por USB y cierra OBS, porque solo puede usarla un programa a la vez."
+            _ => Tr("Mira y escucha aquí la imagen de tu capturadora. Conéctala por USB y cierra OBS, porque solo puede usarla un programa a la vez.")
         };
         Tick();
     }
@@ -135,26 +150,35 @@ public partial class ConsolePage : UserControl, IPage
         if (open)
         {
             var s = Viewer.Stats;
-            var size = Viewer.Format is { } f ? $"{f.Width}×{f.Height} a {f.Fps:0} Hz" : "Vídeo";
-            Status.Text = !Viewer.Receiving ? $"{size}. No llega imagen: comprueba que la consola esté encendida y en el dock, o prueba otra resolución."
-                : $"{size}   {s.Fps:0} imágenes por segundo   LinkPulse añade {s.VideoMs:0.0} ms a la imagen" + (s.AudioMs > 0 ? $" y {s.AudioMs:0} ms al sonido" : "");
-            Status.ToolTip = (s.Timed ? "Medido desde que la capturadora entrega la imagen hasta que se manda a la pantalla. " : "Medido desde que Windows entrega la imagen; esta capturadora no indica cuándo la tomó. ") + $"Formato: {Viewer.Format?.Name}, {Viewer.Detail}. La capturadora, el monitor y los altavoces añaden su propio retraso.";
+            var size = Viewer.Format is { } f ? Tf($"{f.Width}×{f.Height} a {f.Fps:0} Hz") : Tr("Vídeo");
+            Status.Text = !Viewer.Receiving ? Tf($"{size}. No llega imagen: comprueba que la consola esté encendida y en el dock, o prueba otra resolución.")
+                : Tf($"{size}   {s.Fps:0} imágenes por segundo   LinkPulse añade {s.VideoMs:0.0} ms a la imagen") + (s.AudioMs > 0 ? Tf($" y {s.AudioMs:0} ms al sonido") : "");
+            Status.ToolTip = (s.Timed ? Tr("Medido desde que la capturadora entrega la imagen hasta que se manda a la pantalla. ") : Tr("Medido desde que Windows entrega la imagen; esta capturadora no indica cuándo la tomó. ")) + Tf($"Formato: {Viewer.Format?.Name}, {Viewer.Detail}. La capturadora, el monitor y los altavoces añaden su propio retraso.");
             BarStatus.Text = $"{s.Fps:0} FPS";
             _short = Viewer.Receiving && Viewer.Format is { } want && s.Fps < want.Fps * 0.8 ? _short + 1 : 0;
-            if (Viewer.Device is { IsCamera: true } camera) Status.Text = $"Estás viendo «{camera.DisplayName}», que parece una cámara. Elige tu capturadora en el desplegable de arriba.";
+            if (Viewer.Device is { IsCamera: true } camera) Status.Text = Tf($"Estás viendo «{camera.DisplayName}», que parece una cámara. Elige tu capturadora en el desplegable de arriba.");
         }
         else Status.Text = "";
         Status.SetResourceReference(TextBlock.ForegroundProperty, open && Viewer.Device?.IsCamera == true ? "Warn" : "Muted");
         var refresh = open ? Video.RefreshRate : 0;
-        FormatNote.Text = !open || Viewer.Format is not { } now ? "Con «más fluidez» se usan hasta 120 Hz si tu capturadora los da; con «más detalle», hasta 4K."
-            : Viewer.Reduced ? $"Este equipo no puede con más: se usa {now.Width}×{now.Height} a {now.Fps:0} Hz."
-            : _short >= 5 && ViewerFormats.Compressed(now, Viewer.Formats) is not null ? $"Solo llegan {Viewer.Stats.Fps:0} de {now.Fps:0} imágenes por segundo. Prueba el mismo modo con «comprimida»: suele ir más fluido."
-            : _short >= 5 && Viewer.Stats is { Timed: true, VideoMs: > 40 } ? "Este equipo no llega a esta resolución y la imagen va con retraso. " + (PowerUse.Saver ? "Desactiva el ahorro de batería" : PowerUse.OnBattery ? "Conecta el cargador" : "Pon el modo de energía de Windows en «Mejor rendimiento»") + " o usa la automática."
-            : refresh is > 0 and < 100 && now.Fps >= 100 ? $"Tu pantalla va a {refresh} Hz: verás {refresh} imágenes por segundo de las {now.Fps:0} que llegan."
-            : now.Name == "P010" ? "HDR adaptado a una pantalla normal. Si los colores se ven raros, elige otra resolución."
-            : ViewerFormats.Menu(Viewer.Formats).Any(m => m.Format is null) ? "Lo que aparece en gris no lo ofrece tu capturadora." + (ViewerFormats.Menu(Viewer.Formats)[0].Format is null ? " Si esperabas verlo, conéctala a un puerto USB 3." : "") : "";
+        FormatNote.Text = !open || Viewer.Format is not { } now ? Tr("Con «más fluidez» se usan hasta 120 Hz si tu capturadora los da; con «más detalle», hasta 4K.")
+            : Viewer.Reduced ? Tf($"Este equipo no puede con más: se usa {now.Width}×{now.Height} a {now.Fps:0} Hz.")
+            : _short >= 5 && ViewerFormats.Compressed(now, Viewer.Formats) is not null ? Tf($"Solo llegan {Viewer.Stats.Fps:0} de {now.Fps:0} imágenes por segundo. Prueba el mismo modo con «comprimida»: suele ir más fluido.")
+            : _short >= 5 && Viewer.Stats is { Timed: true, VideoMs: > 40 } ? Tr("Este equipo no llega a esta resolución y la imagen va con retraso. ") + (PowerUse.Saver ? Tr("Desactiva el ahorro de batería") : PowerUse.OnBattery ? Tr("Conecta el cargador") : Tr("Pon el modo de energía de Windows en «Mejor rendimiento»")) + Tr(" o usa la automática.")
+            : refresh is > 0 and < 100 && now.Fps >= 100 ? Tf($"Tu pantalla va a {refresh} Hz: verás {refresh} imágenes por segundo de las {now.Fps:0} que llegan.")
+            : now.Name == "P010" ? Tr("HDR adaptado a una pantalla normal. Si los colores se ven raros, elige otra resolución.")
+            : ViewerFormats.Menu(Viewer.Formats).Any(m => m.Format is null) ? Tr("Lo que aparece en gris no lo ofrece tu capturadora.") + (ViewerFormats.Menu(Viewer.Formats)[0].Format is null ? Tr(" Si esperabas verlo, conéctala a un puerto USB 3.") : "") : "";
         FormatNote.Visibility = FormatNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        AudioNote.Text = !open ? "" : Viewer.AudioProblem ?? (Viewer.OutputIsBluetooth ? "Los auriculares Bluetooth retrasan el sonido por su cuenta. Con cable o altavoces irá a la par de la imagen." : Viewer.OutputName is { } n ? $"Suena por {n}." : "");
+        var clips = Settings.ClipsEnabled;
+        ClipButton.Visibility = BarClip.Visibility = clips ? Visibility.Visible : Visibility.Collapsed;
+        ClipButton.IsEnabled = BarClip.IsEnabled = open && Viewer.ClipsReady && !_saving;
+        ClipLengths.Visibility = clips ? Visibility.Visible : Visibility.Collapsed;
+        ClipNote.Text = !clips ? Tr("Guarda en un vídeo lo que acaba de pasar, con un botón o la tecla C. Actívalo antes de jugar.")
+            : Viewer.ClipsFailed ? Tr("Este equipo no pudo comprimir el vídeo. Las fotos sí funcionan.") : Tr("Los últimos segundos se tienen en memoria mientras ves la consola. Solo van al disco si los guardas.");
+        ClipNote.SetResourceReference(TextBlock.ForegroundProperty, clips && Viewer.ClipsFailed ? "Warn" : "Muted");
+        SuggestNote.Text = SuggestOn.IsChecked == true && !_canRead.Value ? Tr("Windows no tiene el reconocimiento de texto de tu idioma. Añádelo en Configuración > Hora e idioma > Idioma y región.")
+            : Tr("Lee el nombre del juego en el menú HOME, sin salir de tu PC, y te pregunta si quieres publicarlo. Nunca lo cambia solo.");
+        AudioNote.Text = !open ? "" : Viewer.AudioProblem ?? (Viewer.OutputIsBluetooth ? Tr("Los auriculares Bluetooth retrasan el sonido por su cuenta. Con cable o altavoces irá a la par de la imagen.") : Viewer.OutputName is { } n ? Tf($"Suena por {n}.") : "");
         AudioNote.Visibility = AudioNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AudioNote.SetResourceReference(TextBlock.ForegroundProperty, open && (Viewer.AudioProblem is not null || Viewer.OutputIsBluetooth) ? "Warn" : "Muted");
     }
@@ -193,8 +217,8 @@ public partial class ConsolePage : UserControl, IPage
         PlaceBar();
     }
 
-    private async void OnOpen(object s, RoutedEventArgs e) => await Run(() => Viewer.OpenAsync(Video.Handle));
-    private async void OnClose(object s, RoutedEventArgs e) => await Run(Viewer.CloseAsync);
+    private async void OnOpen(object s, RoutedEventArgs e) { if (_mini is not null) Back(); else await Run(() => Viewer.OpenAsync(Video.Handle)); }
+    private async void OnClose(object s, RoutedEventArgs e) { LeaveMini(); await Run(Viewer.CloseAsync); }
     private static async Task Run(Func<Task> action)
     {
         try { await action(); }
@@ -215,9 +239,9 @@ public partial class ConsolePage : UserControl, IPage
         List<Choice> items = [.. devices.Select(d =>
         {
             var n = seen[d.DisplayName] = seen.GetValueOrDefault(d.DisplayName) + 1;
-            return new Choice(d.Path, d.DisplayName + (n > 1 ? $" ({n})" : "") + (d.IsCaptureCard ? "" : d.IsCamera ? " (cámara)" : " (no parece una capturadora)"));
+            return new Choice(d.Path, d.DisplayName + (n > 1 ? $" ({n})" : "") + (d.IsCaptureCard ? "" : d.IsCamera ? Tr(" (cámara)") : Tr(" (no parece una capturadora)")));
         })];
-        items.Add(new(Automatic, devices.Count == 0 ? "Ningún dispositivo conectado" : "Automático: tu capturadora"));
+        items.Add(new(Automatic, devices.Count == 0 ? Tr("Ningún dispositivo conectado") : Tr("Automático: tu capturadora")));
         _filling = true;
         try
         {
@@ -248,8 +272,8 @@ public partial class ConsolePage : UserControl, IPage
         _filling = true;
         try
         {
-            Fill(OutputBox, new("", "Automática (la que use Windows)"), AudioDevices.Outputs(), Settings.ViewerOutput);
-            Fill(InputBox, new("", "Automática (la de tu capturadora)"), AudioDevices.Inputs(), Settings.ViewerInput);
+            Fill(OutputBox, new("", Tr("Automática (la que use Windows)")), AudioDevices.Outputs(), Settings.ViewerOutput);
+            Fill(InputBox, new("", Tr("Automática (la de tu capturadora)")), AudioDevices.Inputs(), Settings.ViewerInput);
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException) { Core.Infrastructure.Log.Warn("Equipos de audio: " + ex.Message); }
         finally { _filling = false; }
@@ -257,7 +281,7 @@ public partial class ConsolePage : UserControl, IPage
         static void Fill(ComboBox box, Choice first, IReadOnlyList<AudioDevice> devices, string current)
         {
             List<Choice> items = [first, .. devices.Select(d => new Choice(d.Id, d.Name))];
-            if (current.Length > 0 && items.All(i => i.Id != current)) items.Add(new(current, "La elegida (desconectada)"));
+            if (current.Length > 0 && items.All(i => i.Id != current)) items.Add(new(current, Tr("La elegida (desconectada)")));
             if (!items.SequenceEqual(box.Items.OfType<Choice>())) { box.Items.Clear(); foreach (var i in items) box.Items.Add(i); }
             box.SelectedItem = items.First(i => i.Id == current);
         }
@@ -305,7 +329,7 @@ public partial class ConsolePage : UserControl, IPage
         _filling = false;
         VolumeText.Text = Settings.ViewerMuted ? "0 %" : $"{Settings.ViewerVolume} %";
         MuteButton.Content = BarMute.Content = Settings.ViewerMuted || Settings.ViewerVolume == 0 ? "\uE74F" : "\uE767";
-        var name = Settings.ViewerMuted ? "Activar el sonido" : "Silenciar";
+        var name = Settings.ViewerMuted ? Tr("Activar el sonido") : Tr("Silenciar");
         foreach (var b in new[] { MuteButton, BarMute }) { AutomationProperties.SetName(b, name); b.ToolTip = name + " (M)"; }
     }
 
@@ -336,18 +360,18 @@ public partial class ConsolePage : UserControl, IPage
     {
         _filling = true;
         FormatBox.Items.Clear();
-        FormatBox.Items.Add(new Choice("", "Automática: más fluidez"));
-        FormatBox.Items.Add(new Choice(ViewerFormats.Detail, "Automática: más detalle"));
+        FormatBox.Items.Add(new Choice("", Tr("Automática: más fluidez")));
+        FormatBox.Items.Add(new Choice(ViewerFormats.Detail, Tr("Automática: más detalle")));
         if (Viewer.Formats.Count > 0)
             {
             var menu = ViewerFormats.Menu(Viewer.Formats);
             foreach (var (name, f, main) in menu)
             {
                 // Las capturadoras ofrecen decenas de variantes: solo se enseñan si se piden, además de la que esté en uso.
-                if (f is null) FormatBox.Items.Add(new Choice("", name + ": tu capturadora no lo da", false));
+                if (f is null) FormatBox.Items.Add(new Choice("", name + Tr(": tu capturadora no lo da"), false));
                 else if (main || _allFormats || ViewerFormats.Key(f) == Settings.ViewerFormat) FormatBox.Items.Add(new Choice(ViewerFormats.Key(f), name));
             }
-            if (!_allFormats && menu.Any(m => !m.Main)) FormatBox.Items.Add(new Choice(More, "Ver todos los formatos…"));
+            if (!_allFormats && menu.Any(m => !m.Main)) FormatBox.Items.Add(new Choice(More, Tr("Ver todos los formatos…")));
         }
         _formats = Viewer.Formats;
         FormatBox.SelectedItem = FormatBox.Items.OfType<Choice>().FirstOrDefault(c => c.Id == Settings.ViewerFormat) ?? FormatBox.Items[0];
@@ -371,17 +395,151 @@ public partial class ConsolePage : UserControl, IPage
         await Run(Viewer.RestartAsync);
     }
 
+    // Fotos, clips y sugerencia
+
+    private static readonly Lazy<bool> _canRead = new(() => MenuReader.Available);
+
+    private void OnPhoto(object s, RoutedEventArgs e) => _ = Run(PhotoAsync);
+    private void OnClip(object s, RoutedEventArgs e) => _ = Run(ClipAsync);
+    private Window? Near => (Window?)_mini ?? Main;
+
+    /// <summary>La carpeta es la del juego publicado en ese momento.</summary>
+    private static string NextFile(string extension) => CapturePath.Next(Host.CapturesFolder, Host.Activity.Status == Core.Sessions.ActivityStatus.Stopped ? null : Host.Activity.Game?.Title, DateTime.Now, extension);
+
+    private async Task PhotoAsync()
+    {
+        if (Viewer.State != ViewerState.Open || _saving) return;
+        _saving = true;
+        try
+        {
+            var shot = await Viewer.ShotAsync();
+            var file = await Task.Run(() =>
+            {
+                var path = NextFile(".png");
+                var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(System.Windows.Media.Imaging.BitmapSource.Create(shot.Width, shot.Height, 96, 96, System.Windows.Media.PixelFormats.Bgr32, null, shot.Pixels, shot.Width * 4)));
+                using var to = System.IO.File.Create(path);
+                png.Save(to);
+                return path;
+            });
+            Toast.Show(Near, Tr("Foto guardada"), Where(file), null, 2.5);
+        }
+        catch (Exception ex) { Core.Infrastructure.Log.Warn("Foto: " + ex.Message); Toast.Show(Near, Tr("No se pudo hacer la foto"), ex.Message); }
+        finally { _saving = false; Tick(); }
+    }
+
+    private async Task ClipAsync()
+    {
+        if (Viewer.State != ViewerState.Open || !Settings.ClipsEnabled || _saving) return;
+        _saving = true;
+        Tick();
+        try
+        {
+            var file = await Task.Run(() => NextFile(".mp4"));
+            var length = await Viewer.SaveClipAsync(file);
+            Toast.Show(Near, Tf($"Clip guardado: {length.TotalSeconds:0} s"), Where(file), null, 2.5);
+        }
+        catch (Exception ex) { Core.Infrastructure.Log.Warn("Clip: " + ex.Message); Toast.Show(Near, Tr("No se pudo guardar el clip"), ex.Message); }
+        finally { _saving = false; Tick(); }
+    }
+
+    private static string Where(string file) => Tf($"En {System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(file))}, dentro de tus capturas.");
+
+    private void OnClips(object s, RoutedEventArgs e)
+    {
+        if (_filling) return;
+        Host.Settings.Update(x => x.ClipsEnabled = ClipsOn.IsChecked == true);
+        Tick();
+        _ = Run(Viewer.ApplyClipsAsync);
+    }
+
+    private void OnSuggest(object s, RoutedEventArgs e) { if (_filling) return; Host.Settings.Update(x => x.SuggestGame = SuggestOn.IsChecked == true); Tick(); }
+
+    private void OpenCaptures(object s, RoutedEventArgs e)
+    {
+        System.IO.Directory.CreateDirectory(Host.CapturesFolder);
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Host.CapturesFolder) { UseShellExecute = true });
+    }
+
+    // Mini ventana
+
+    private void OnMini(object s, RoutedEventArgs e) { if (_mini is null) EnterMini(); else Back(); }
+
+    private void EnterMini()
+    {
+        if (_mini is not null || Viewer.State != ViewerState.Open) return;
+        LeaveFull();
+        Stage.Children.Remove(Video);
+        List<(string, string, Action)> buttons = [("\uE767", Tr("Silenciar o activar el sonido"), Mute), ("\uE722", Tr("Hacer una foto"), () => _ = Run(PhotoAsync))];
+        if (Settings.ClipsEnabled) buttons.Add(("\uE74E", Tr("Guardar los últimos segundos"), () => _ = Run(ClipAsync)));
+        buttons.Add(("\uE8A7", Tr("Volver a LinkPulse"), Back));
+        var ratio = Viewer.Format is { Width: > 0, Height: > 0 } f ? (double)f.Width / f.Height : 16.0 / 9;
+        _mini = new MiniWindow(Video, ratio, buttons, Back);
+        _mini.Place(Settings.MiniWindow);
+        _mini.PreviewKeyDown += (_, e) => { if (!e.IsRepeat && Keyboard.Modifiers == ModifierKeys.None) e.Handled = Key(e.Key); };
+        _mini.Closing += OnMiniClosing;
+        _home = Main;
+        _closed = 0;
+        _mini.Show();
+        _miniWatch.Start();
+        Refresh();
+        Viewer.Redraw();
+    }
+
+    /// <summary>Alt+F4 en la mini ventana la devuelve a su página.</summary>
+    private void OnMiniClosing(object? s, System.ComponentModel.CancelEventArgs e) { LeaveMini(); ShowHome(); }
+
+    private void Back() { LeaveMini(); ShowHome(); }
+
+    /// <summary>LinkPulse puede estar minimizado o en otra página.</summary>
+    private void ShowHome()
+    {
+        if (_home is not { } home || _shut) return;
+        if (home.WindowState == WindowState.Minimized) home.WindowState = WindowState.Normal;
+        home.OpenConsole();
+        home.Activate();
+    }
+
+    /// <summary>Un corte breve se arregla solo, así que la mini ventana espera y dice qué pasa. Se va si la consola queda cerrada de verdad.</summary>
+    private void WatchMini()
+    {
+        if (_mini is not { } mini) return;
+        _closed = Viewer.State == ViewerState.Closed ? _closed + 1 : 0;
+        if (_closed > 6) { LeaveMini(); return; }
+        mini.Say(Viewer.State == ViewerState.Failed ? Viewer.Problem ?? "" : Tr("Abriendo la capturadora…"));
+        Refresh();
+    }
+
+    private void LeaveMini()
+    {
+        if (_mini is not { } mini) return;
+        _mini = null;
+        _miniWatch.Stop();
+        mini.Closing -= OnMiniClosing;
+        Host.Settings.Update(x => x.MiniWindow = new(mini.Left, mini.Top, mini.Width, mini.Height));
+        mini.Release();
+        Stage.Children.Add(Video);
+        try { mini.Close(); } catch (InvalidOperationException) { } // Ya se estaba cerrando.
+        Refresh();
+        Viewer.Redraw();
+    }
+
     // Pantalla completa
 
     private void OnFull(object s, RoutedEventArgs e) => SetFull(!_full);
-    private void OnScreenClick(object s, MouseButtonEventArgs e) { if (e.ClickCount == 2 && Viewer.State == ViewerState.Open) SetFull(!_full); }
+    private void OnScreenClick(object s, MouseButtonEventArgs e) { if (e.ClickCount == 2 && Viewer.State == ViewerState.Open && _mini is null) SetFull(!_full); }
 
     /// <returns>True si la tecla era para esta página.</returns>
     public bool Key(Key key)
     {
-        if (key == System.Windows.Input.Key.F11 && (_full || Viewer.State == ViewerState.Open)) SetFull(!_full);
+        var letters = Viewer.State == ViewerState.Open && Keyboard.FocusedElement is not ComboBox and not ComboBoxItem;
+        if (key == System.Windows.Input.Key.F11 && (_full || Viewer.State == ViewerState.Open)) { if (_mini is not null) Back(); SetFull(!_full); }
         else if (key == System.Windows.Input.Key.Escape && _full) SetFull(false);
-        else if (key == System.Windows.Input.Key.M && Viewer.State == ViewerState.Open && Keyboard.FocusedElement is not ComboBox and not ComboBoxItem) Mute();
+        else if (key == System.Windows.Input.Key.Escape && _mini is not null) Back();
+        else if (key == System.Windows.Input.Key.M && letters) Mute();
+        else if (key == System.Windows.Input.Key.F && letters) _ = Run(PhotoAsync);
+        else if (key == System.Windows.Input.Key.C && letters && Settings.ClipsEnabled) _ = Run(ClipAsync);
+        else if (key == System.Windows.Input.Key.V && letters) OnMini(this, new RoutedEventArgs());
         else return false;
         return true;
     }
@@ -438,6 +596,7 @@ public partial class ConsolePage : UserControl, IPage
     {
         LeaveFull();
         _shut = true;
+        LeaveMini();
         Viewer.Changed -= WatchPower;
         KeepAwake(false);
         if (_save.IsEnabled) { _save.Stop(); Host.Settings.Update(_ => { }); }

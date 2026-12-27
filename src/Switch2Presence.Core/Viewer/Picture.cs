@@ -54,12 +54,12 @@ public static class ViewerFormats
             var exact = same.Where(f => f.Name != "P010").OrderBy(Rank).FirstOrDefault();
             // Algunas pasan de 60 a 144 Hz: ese modo recoge también los 120 de la consola.
             var above = exact ?? formats.Where(f => f.Width == w && f.Height == h && f.Fps > fps && f.Fps <= fps * 1.25 && f.Name != "P010").OrderBy(f => f.Fps).ThenBy(Rank).FirstOrDefault();
-            main.Add(new($"{name} a {fps} Hz" + (exact is null && above is not null ? $" (modo de {above.Fps:0})" : ""), above, true));
-            if (same.FirstOrDefault(f => f.Name == "P010") is { } high) hdr.Add(new($"{name} a {fps} Hz, HDR", high, true));
+            main.Add(new(Tf($"{name} a {fps} Hz") + (exact is null && above is not null ? Tf($" (modo de {above.Fps:0})") : ""), above, true));
+            if (same.FirstOrDefault(f => f.Name == "P010") is { } high) hdr.Add(new(Tf($"{name} a {fps} Hz, HDR"), high, true));
         }
         main.AddRange(hdr);
         var used = main.Select(m => m.Format).ToHashSet();
-        return [.. main, .. formats.Where(f => !used.Contains(f)).Select(f => new Entry($"{Size(f)} a {f.Fps:0.##} Hz, {f.Name switch { "MJPEG" => "comprimida", "P010" => "HDR", _ => f.Name }}", f, false))];
+        return [.. main, .. formats.Where(f => !used.Contains(f)).Select(f => new Entry(Tf($"{Size(f)} a {f.Fps:0.##} Hz, {f.Name switch { "MJPEG" => Tr("comprimida"), "P010" => "HDR", _ => f.Name }}"), f, false))];
     }
 
     private static string Size(VideoFormat f) => (f.Width, f.Height) switch { (3840, 2160) => "4K", (2560, 1440) => "1440p", (1920, 1080) => "1080p", (1280, 720) => "720p", var (w, h) => $"{w}×{h}" };
