@@ -30,7 +30,7 @@
 - **New releases on their own**: both apps check Nintendo's website twice a day, without updating LinkPulse. There are sections for what is new and what is coming soon.
 - **Add your own games** if one is missing.
 - **Game cards**: backlog, playing, finished or dropped, your rating from one to five stars and private notes.
-- **The whole catalog offline, if you want**: update it the quick way, or download every cover to keep it on your device, about 1.6 GB on Windows and 550 MB on Android. If the connection drops it continues on its own, and later updates only download what is missing.
+- **The whole catalog offline, if you want**: update it the quick way, or download every cover to keep it on your device, about 1.6 GB on Windows and 550 MB on Android. If the connection drops it continues on its own, and later updates only download what is missing. Saved covers show at once, even when you scroll fast.
 
 ### Your history
 

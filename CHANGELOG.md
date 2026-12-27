@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.13.2
+
+- **Covers appear at once while you scroll the library on Windows.** Saved covers waited for the list to stop moving, so you saw empty squares even with the whole catalog downloaded. They are now read ahead of you, also when you jump with the scroll bar, and scrolling is smoother.
+- If only the second picture of a game was saved, it is shown right away and replaced with its main cover when it arrives. A cover damaged by a power cut is detected and downloaded again.
+- **The game in progress is safer.** On Android, a full phone no longer closes the app when you play or stop, the notification comes back if the system had closed the app, and an update that Discord rejects is sent again after 30 seconds.
+- Full screen in the Console page stays open when the capture card disconnects for a moment.
+- "Today" and the weekly chart change at midnight with the app open, on both apps. On Android, a session you stop from the notification always shows in the history, and rotating the phone no longer closes the open game card.
+- LinkPulse recovers on its own if Discord rejects the connection for a moment, and settings survive a power cut while they are being saved.
+- Updated components: Vortice 3.9 for the console picture, and the test tools of both apps.
+
 ## 1.13.1
 
 - Removed the Android home screen widget. The Quick Settings button and the notification still let you pause or stop your game.

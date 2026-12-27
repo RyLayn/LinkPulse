@@ -14,12 +14,13 @@ public sealed class CoverCache(HttpClient http, string folder)
     public const int MaxBytes = 10 * 1024 * 1024;
     /// <summary>Longitud máxima prudente: Discord no publica un límite; el catálogo no pasa de 240 caracteres.</summary>
     public const int MaxUrlLength = 256;
-    private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(5);
+    /// <summary>Tras un fallo de la red se prueba pronto; si el servidor dijo que esa imagen no existe, mucho después.</summary>
+    private static TimeSpan RetryAfter(bool gone) => gone ? TimeSpan.FromHours(6) : TimeSpan.FromMinutes(5);
     private const int AtOnce = 8;
     private readonly Stack<TaskCompletionSource> _waiting = new();
     private int _downloading;
     private readonly ConcurrentDictionary<string, Lazy<Task<string?>>> _running = new();
-    private readonly ConcurrentDictionary<string, (DateTime When, string Problem, bool Offline, bool Again)> _failed = new();
+    private readonly ConcurrentDictionary<string, (DateTime When, string Problem, bool Offline, bool Again, bool Gone)> _failed = new();
 
     /// <summary>Devuelve la ruta local de la imagen, o null si no se puede obtener.</summary>
     public Task<string?> GetAsync(string? url)
@@ -27,8 +28,34 @@ public sealed class CoverCache(HttpClient http, string folder)
         if (url is null || ValidateUrl(url) is { Ok: false }) return Task.FromResult<string?>(null);
         var file = FileFor(url);
         if (File.Exists(file)) { Touch(file); return Task.FromResult<string?>(file); }
-        if (_failed.TryGetValue(url, out var f) && DateTime.UtcNow - f.When < RetryAfter) return Task.FromResult<string?>(null);
+        if (_failed.TryGetValue(url, out var f) && DateTime.UtcNow - f.When < RetryAfter(f.Gone)) return Task.FromResult<string?>(null);
         return _running.GetOrAdd(url, u => new Lazy<Task<string?>>(() => DownloadAsync(u, file))).Value;
+    }
+
+    /// <summary>La ruta si ya está guardada; no descarga nada.</summary>
+    public string? Local(string? url)
+    {
+        if (string.IsNullOrEmpty(url)) return null;
+        var file = FileFor(url);
+        if (!File.Exists(file)) return null;
+        Touch(file);
+        return file;
+    }
+
+    /// <summary>Borra una portada guardada cuyo contenido no es una imagen, por ejemplo tras un apagón a media escritura.</summary>
+    public bool DropIfDamaged(string file)
+    {
+        try
+        {
+            var head = new byte[12];
+            int n;
+            using (var f = File.OpenRead(file)) n = f.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+            if (DetectFormat(head.AsSpan(0, n)) is not null) return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        TryDelete(file);
+        Log.Warn($"Portada dañada en el disco; se descargará otra vez: {Path.GetFileName(file)}");
+        return true;
     }
 
     /// <summary>Comprueba en la red que la URL sigue sirviendo una imagen válida (Discord la leerá de ahí, no de la caché).</summary>
@@ -128,7 +155,7 @@ public sealed class CoverCache(HttpClient http, string folder)
     {
         // Restos de una descarga cortada al apagar el equipo.
         foreach (var f in new DirectoryInfo(folder).EnumerateFiles("*.tmp")) if (f.LastWriteTimeUtc < DateTime.UtcNow.AddHours(-1)) TryDelete(f.FullName);
-        var saved = Directory.EnumerateFiles(folder, "*.img").Select(Path.GetFileName).ToHashSet();
+        var saved = new DirectoryInfo(folder).EnumerateFiles("*.img").Where(f => f.Length >= 12).Select(f => f.Name).ToHashSet();
         bool Has(string? url) => url is not null && saved.Contains(Path.GetFileName(FileFor(url)));
         return [.. covers.Where(c => (c.Url ?? c.Alt) is not null && !Has(c.Url) && !Has(c.Alt)).DistinctBy(c => c.Url ?? c.Alt)];
     }
@@ -269,7 +296,8 @@ public sealed class CoverCache(HttpClient http, string folder)
         }
         catch (Exception ex) when (IsExpected(ex))
         {
-            _failed[url] = (DateTime.UtcNow, Describe(ex), IsOffline(ex), Again: ex is not InvalidDataException && !(ex is HttpRequestException { StatusCode: { } s } && (int)s is >= 400 and < 500 and not (408 or 429)));
+            _failed[url] = (DateTime.UtcNow, Describe(ex), IsOffline(ex), Again: ex is not InvalidDataException && !(ex is HttpRequestException { StatusCode: { } s } && (int)s is >= 400 and < 500 and not (408 or 429)),
+                Gone: ex is HttpRequestException { StatusCode: HttpStatusCode.NotFound or HttpStatusCode.Gone });
             if (!_quiet || !IsOffline(ex)) Log.Warn($"Portada no disponible ({Describe(ex)}): {url}");
             return null;
         }

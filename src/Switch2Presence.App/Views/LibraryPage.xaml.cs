@@ -17,6 +17,9 @@ public partial class LibraryPage : UserControl, IPage
 
     public static readonly DependencyProperty CardWidthProperty = DependencyProperty.Register(nameof(CardWidth), typeof(double), typeof(LibraryPage), new PropertyMetadata(170.0));
     public static readonly DependencyProperty CoverSizeProperty = DependencyProperty.Register(nameof(CoverSize), typeof(double), typeof(LibraryPage), new PropertyMetadata(154.0));
+    public static readonly DependencyProperty CoverPixelsProperty = DependencyProperty.Register(nameof(CoverPixels), typeof(int), typeof(LibraryPage), new PropertyMetadata(240));
+    /// <summary>Tamaño al que se leen las portadas, por escalones: nítidas también con portadas grandes o la pantalla ampliada.</summary>
+    public int CoverPixels { get => (int)GetValue(CoverPixelsProperty); set => SetValue(CoverPixelsProperty, value); }
     public double CardWidth { get => (double)GetValue(CardWidthProperty); set => SetValue(CardWidthProperty, value); }
     public double CoverSize { get => (double)GetValue(CoverSizeProperty); set => SetValue(CoverSizeProperty, value); }
 
@@ -105,6 +108,7 @@ public partial class LibraryPage : UserControl, IPage
         var columns = Math.Max(2, (int)(width / tile));
         CardWidth = Math.Floor(width / columns);
         CoverSize = CardWidth - 16;
+        CoverPixels = (CoverSize * System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX) switch { <= 250 => 240, <= 340 => 330, _ => 500 };
         if (columns == _columns && !force) return;
         // Al cambiar el número de columnas se sigue viendo la misma parte de la lista.
         var scroll = columns != _columns ? Rows.Template.FindName("Scroll", Rows) as ScrollViewer : null;
@@ -112,6 +116,17 @@ public partial class LibraryPage : UserControl, IPage
         _columns = columns;
         Rows.ItemsSource = _games.Chunk(columns).ToArray();
         if (place > 0) Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => scroll!.ScrollToVerticalOffset(place * scroll.ExtentHeight));
+    }
+
+    /// <summary>Prepara las dos pantallas siguientes en el sentido en que se va, y la anterior: al llegar, las portadas ya están.</summary>
+    private void OnScroll(object s, ScrollChangedEventArgs e)
+    {
+        if (e.OriginalSource is not ScrollViewer { ExtentHeight: > 0 } scroll || scroll.TemplatedParent != Rows || Rows.ItemsSource is not Game[][] rows || rows.Length == 0) return;
+        var height = scroll.ExtentHeight / rows.Length;
+        var (first, last) = ((int)(scroll.VerticalOffset / height), (int)((scroll.VerticalOffset + scroll.ViewportHeight) / height));
+        var (page, down) = (last - first + 1, e.VerticalChange >= 0);
+        IEnumerable<int> below = Enumerable.Range(last + 1, down ? page * 2 : page), above = Enumerable.Range(1, down ? page : page * 2).Select(n => first - n);
+        Controls.CoverLoader.Prepare((down ? below.Concat(above) : above.Concat(below)).Where(n => n >= 0 && n < rows.Length).SelectMany(n => rows[n]).Select(g => (g.CoverUrl, g.AltCoverUrl)), CoverPixels, page * _columns);
     }
 
     private void OnSize(object s, SizeChangedEventArgs e) => Layout(force: false);

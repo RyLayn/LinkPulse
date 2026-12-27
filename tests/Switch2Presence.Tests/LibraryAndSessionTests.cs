@@ -369,8 +369,42 @@ public class LibraryAndSessionTests
         await cache.GetAsync("https://e.com/404.png");
         Assert.Equal(3, h.Calls);
         Assert.False(await cache.IsAvailableAsync("https://e.com/404.png"));
+        // Lo ya guardado se encuentra sin tocar la red, también cuando solo está la portada alternativa.
+        Assert.Equal(files[0], cache.Local("https://e.com/ok.png"));
+        Assert.Null(cache.Local("https://e.com/404.png"));
+        Assert.Null(cache.Local(null));
+        Assert.Equal(4, h.Calls);
         cache.Clear();
         Assert.Equal(0, cache.SizeBytes());
+    }
+
+    [Fact]
+    public async Task Una_portada_danada_por_un_apagon_se_descarga_otra_vez()
+    {
+        using var t = new TempFolder();
+        byte[] png = [0x89, 0x50, 0x4E, 0x47, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+        var h = new Handler(_ => new(HttpStatusCode.OK) { Content = new ByteArrayContent(png) });
+        var cache = new CoverCache(new HttpClient(h), t.Path);
+        var (a, b) = ((await cache.GetAsync("https://e.com/a.png"))!, (await cache.GetAsync("https://e.com/b.png"))!);
+        Assert.False(cache.DropIfDamaged(a));
+        File.WriteAllBytes(a, []);
+        File.WriteAllBytes(b, new byte[5000]);
+        Assert.Equal([("https://e.com/a.png", null)], cache.Missing([("https://e.com/a.png", null), ("https://e.com/b.png", null)])); // Vacía: falta.
+        Assert.True(cache.DropIfDamaged(a));
+        Assert.True(cache.DropIfDamaged(b)); // A ceros: se nota al abrirla.
+        Assert.Equal(png, File.ReadAllBytes((await cache.GetAsync("https://e.com/b.png"))!));
+        Assert.Equal(3, h.Calls);
+    }
+
+    [Fact]
+    public void La_configuracion_espera_a_que_otro_programa_suelte_el_archivo()
+    {
+        using var t = new TempFolder();
+        new SettingsStore(t.File("c.json")).Update(s => s.CustomHue = 77);
+        using var busy = new FileStream(t.File("c.json"), FileMode.Open, FileAccess.Read, FileShare.None);
+        _ = Task.Delay(400).ContinueWith(_ => busy.Dispose(), TaskScheduler.Default);
+        Assert.Equal(77, new SettingsStore(t.File("c.json")).Current.CustomHue);
+        Assert.False(File.Exists(t.File("c.json.tmp")));
     }
 
     [Fact]

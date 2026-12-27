@@ -106,6 +106,7 @@
  "No se pudo consultar GitHub. Comprueba tu conexión.": "GitHub could not be reached. Check your connection.",
  "El PC no responde.": "The PC is not responding.",
  "No se pudo completar.": "Could not be completed.",
+ "No queda espacio en el móvil: no se pudo guardar.": "Your phone is out of space: this could not be saved.",
  "No se pudo descargar ninguna portada. Prueba más tarde.": "No covers could be downloaded. Try again later.",
  "Vinculado con {0}": "Paired with {0}",
  "No se pudo vincular.": "Could not pair.",

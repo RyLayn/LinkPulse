@@ -30,7 +30,7 @@
 - **Los juegos nuevos llegan solos**: las dos apps consultan la web de Nintendo dos veces al día, sin actualizar LinkPulse. Hay apartados para lo recién salido y lo que está por salir.
 - **Añade tus propios juegos** si falta alguno.
 - **Fichas de juego**: pendiente, jugando, terminado o abandonado, tu puntuación de una a cinco estrellas y notas privadas.
-- **Todo el catálogo sin Internet, si quieres**: actualízalo de forma rápida o descarga todas las portadas para guardarlas en tu dispositivo, unos 1,6 GB en Windows y 550 MB en Android. Si se corta la conexión sigue sola, y las siguientes veces solo descarga lo que falta.
+- **Todo el catálogo sin Internet, si quieres**: actualízalo de forma rápida o descarga todas las portadas para guardarlas en tu dispositivo, unos 1,6 GB en Windows y 550 MB en Android. Si se corta la conexión sigue sola, y las siguientes veces solo descarga lo que falta. Las portadas guardadas se ven al momento, aunque bajes deprisa.
 
 ### Tu historial
 

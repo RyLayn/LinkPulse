@@ -47,6 +47,7 @@ import java.util.Date
 @Composable
 fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
     val cards by hub.cards.collectAsStateWithLifecycle()
+    val pcName by hub.pc.pcName.collectAsStateWithLifecycle()
     var wanted by rememberSaveable { mutableStateOf(CardState.NONE) }
     val record by hub.record.collectAsStateWithLifecycle()
     var byGame by rememberSaveable { mutableStateOf(hub.store.historyByGame) }
@@ -58,7 +59,8 @@ fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
     // También al llegar partidas nuevas: lo que está a la vista se pone al día.
     LaunchedEffect(r, spread) { spread.forEach { days[it] = hub.daysOf(it) } }
     fun choose(games: Boolean) { byGame = games; hub.store.historyByGame = games }
-    val byDay = remember(r) { val zone = ZoneId.systemDefault(); r.sessions.groupBy { Instant.ofEpochSecond(it.start).atZone(zone).toLocalDate() }.toList() }
+    val zone = ZoneId.systemDefault()
+    val byDay = remember(r, zone) { r.sessions.groupBy { Instant.ofEpochSecond(it.start).atZone(zone).toLocalDate() }.toList() }
     LazyColumn(Modifier.fillMaxHeight().widthIn(max = 840.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
@@ -66,7 +68,7 @@ fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
                 if (r.count > 0) IconButton({ clearing = true }, Modifier.offset(x = 12.dp)) { Icon(painterResource(R.drawable.ic_delete), tr("Borrar todo el historial"), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
-        item { Note(if (r.fromPc || hub.store.shared) tr("Partidas del PC y de este móvil.") else if (hub.pc.pcName.value != null) tr("Partidas de este móvil. Las del PC aparecen al conectarlo.") else tr("Partidas de este móvil.")) }
+        item { Note(if (r.fromPc || hub.store.shared) tr("Partidas del PC y de este móvil.") else if (pcName != null) tr("Partidas de este móvil. Las del PC aparecen al conectarlo.") else tr("Partidas de este móvil.")) }
         if (r.sessions.isEmpty() && cards.isEmpty()) { item { Note(tr("Todavía no hay partidas. Cuando detengas o cambies de juego, aparecerán aquí.")) }; return@LazyColumn }
         item { Summary(r, Modifier.enter(1)) }
         item { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip(!byGame, { choose(false) }, { Text(tr("Partidas")) }); Chip(byGame, { choose(true) }, { Text(tr("Por juego")) }) } }
@@ -108,7 +110,7 @@ fun History(hub: Hub, play: (Game) -> Unit, see: (Game) -> Unit) {
         }
     }
     if (clearing) Confirm(tr("¿Borrar todo el historial?"), (if (r.count == 1) tr("1 partida") else tr("{0} partidas", count(r.count))) + ", " + tr("{0} en total.", duration(r.total)) + " " + tr("Tus fichas (estado, estrellas y comentario) se conservan. No se puede deshacer.") +
-        if (hub.pc.pcName.value == null) "" else if (hub.store.shared) tr(" También se borrará en el PC.") else tr(" Lo que haya en el PC seguirá allí."), tr("Borrar todo"), { clearing = false }) { spread = emptyList(); hub.forgetAll() }
+        if (pcName == null) "" else if (hub.store.shared) tr(" También se borrará en el PC.") else tr(" Lo que haya en el PC seguirá allí."), tr("Borrar todo"), { clearing = false }) { spread = emptyList(); hub.forgetAll() }
     open?.let { s -> SessionSheet(hub, s, play, { open = null; see(it) }) { open = null } }
 }
 
@@ -207,7 +209,7 @@ internal fun Week(days: List<Long>, modifier: Modifier) {
                 Spacer(Modifier.height(3.dp))
                 Box(Modifier.width(24.dp).height(if (s > 0) (64f * s / max * part).coerceAtLeast(4f).dp else 2.dp).clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).background(if (s > 0) LocalSkin.current.accent else MaterialTheme.colorScheme.outlineVariant))
                 Spacer(Modifier.height(5.dp))
-                Text(if (now) tr("Hoy") else names[i].getDisplayName(TextStyle.SHORT, Spoken).trimEnd('.'), fontSize = 12.sp, maxLines = 1, softWrap = false, fontWeight = if (now) FontWeight.SemiBold else null, color = if (now) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (now) tr("Hoy") else names[i].getDisplayName(TextStyle.SHORT, Spoken).trimEnd('.'), fontSize = small * 1.09f, maxLines = 1, softWrap = false, fontWeight = if (now) FontWeight.SemiBold else null, color = if (now) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -223,8 +225,9 @@ private fun SessionSheet(hub: Hub, s: Session, play: (Game) -> Unit, see: (Game)
         }
         MainButton({ close(); play(s.game) }, Modifier.fillMaxWidth()) { Text(tr("Volver a jugar")) }
         FilledTonalButton({ see(s.game) }, Modifier.fillMaxWidth()) { Text(tr("Ficha del juego")) }
+        val pcName by hub.pc.pcName.collectAsStateWithLifecycle()
         var sure by remember { mutableStateOf(false) }
         if (s.removable) TextButton({ sure = true }, Modifier.fillMaxWidth()) { Text(tr("Eliminar partida"), color = MaterialTheme.colorScheme.error) }
-        if (sure) Confirm(tr("¿Eliminar esta partida?"), tr("{0}, {1}. No se puede deshacer.", s.game.title, duration(s.seconds)) + if (hub.pc.pcName.value == null) "" else if (hub.store.shared) tr(" También se borrará en el PC.") else if (s.pcId == null) tr(" Si ya se copió al PC, allí seguirá.") else "", tr("Eliminar"), { sure = false }) { close(); hub.forget(s) }
+        if (sure) Confirm(tr("¿Eliminar esta partida?"), tr("{0}, {1}. No se puede deshacer.", s.game.title, duration(s.seconds)) + if (pcName == null) "" else if (hub.store.shared) tr(" También se borrará en el PC.") else if (s.pcId == null) tr(" Si ya se copió al PC, allí seguirá.") else "", tr("Eliminar"), { sure = false }) { close(); hub.forget(s) }
     }
 }

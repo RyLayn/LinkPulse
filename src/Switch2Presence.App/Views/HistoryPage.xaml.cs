@@ -46,7 +46,9 @@ public partial class HistoryPage : UserControl, IPage
         Load();
     }
 
-    public void Tick() { }
+    private DateTime _day = DateTime.Today;
+    /// <summary>Al pasar la medianoche, «Hoy» y la gráfica son otros.</summary>
+    public void Tick() { if (_day != DateTime.Today) { _day = DateTime.Today; Load(); } }
 
     private void Adapt()
     {

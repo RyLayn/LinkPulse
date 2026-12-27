@@ -37,7 +37,7 @@ public sealed class RemoteIdentity : IDisposable
         var request = new CertificateRequest("CN=Switch 2 Discord Presence", key, HashAlgorithmName.SHA256);
         using var created = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(30));
         var bytes = created.Export(X509ContentType.Pkcs12);
-        File.WriteAllBytes(file, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
+        SafeFile.Write(file, ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser));
         return new(X509CertificateLoader.LoadPkcs12(bytes, null, X509KeyStorageFlags.UserKeySet));
     }
 

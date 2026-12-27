@@ -16,6 +16,8 @@ public partial class HomePage : UserControl, IPage
     private string? _recentKey, _favoritesKey;
     private (string?, ActivityStatus, DateTime)? _playedKey;
     private string? _shownId;
+    private DateTime _day = DateTime.Today;
+    private (int, int, string?, ActivityStatus)? _listsKey;
     private (StatusInfo, StatusInfo, StatusInfo)? _status;
     /// <summary>Juego al que pertenece lo escrito en el mensaje.</summary>
     private string? _noteGame;
@@ -49,7 +51,7 @@ public partial class HomePage : UserControl, IPage
     }
 
     /// <summary>Desde el móvil se pueden borrar o recibir partidas con esta página a la vista.</summary>
-    private void OnHistory() => Dispatcher.BeginInvoke(() => { (_playedKey, _shelvesKey) = (null, null); Refresh(); });
+    private void OnHistory() => Dispatcher.BeginInvoke(() => { (_playedKey, _shelvesKey, _listsKey) = (null, null, null); Refresh(); });
 
     /// <summary>Reparte el espacio según el tamaño de la ventana: la portada crece o encoge y los bloques pasan de fila a columna.</summary>
     private void Adapt()
@@ -182,6 +184,10 @@ public partial class HomePage : UserControl, IPage
 
         RefreshPreview();
 
+        // Con la consola abierta esta página se actualiza cada segundo: sin cambios no se recorre la biblioteca.
+        var lists = (h.Library.Revision, h.Library.FavoritesRevision, game?.Id, a.Status);
+        if (_listsKey == lists) return;
+        _listsKey = lists;
         var recent = h.Library.Query(null, LibraryFilter.Recent, LibrarySort.TitleAscending).Take(8).ToList();
         var favorites = h.Library.Query(null, LibraryFilter.Favorites, LibrarySort.TitleAscending).Take(8).ToList();
         static string Key(List<Game> games) => string.Join('|', games.Select(g => g.Id + g.CoverUrl));
@@ -249,6 +255,7 @@ public partial class HomePage : UserControl, IPage
 
     public void Tick()
     {
+        if (_day != DateTime.Today) { _day = DateTime.Today; Refresh(); }
         var a = App.Host.Activity;
         Clock.Text = PlayClock.Format(a.Elapsed);
         PreviewTime.Text = a.Status == ActivityStatus.Playing && App.Host.Settings.Current.ShowTime ? Clock.Text : "";

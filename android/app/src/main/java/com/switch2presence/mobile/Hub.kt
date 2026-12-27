@@ -1,6 +1,8 @@
 package com.switch2presence.mobile
 
 import android.app.Application
+import android.database.sqlite.SQLiteException
+import android.util.Log
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
@@ -132,14 +134,18 @@ class Hub(private val context: Context) {
     fun resumeCovers() { if (store.allCovers) covers.start() }
 
     private val reading = Mutex()
-    private var recordDay: LocalDate? = null
+    private var recordDay: Pair<LocalDate, ZoneId>? = null
+    /** Terminó una partida, quizá desde la notificación o el botón rápido, y el historial leído aún no la tiene. */
+    private var behind = false
+    private fun today() = LocalDate.now() to ZoneId.systemDefault()
 
     /** La semana y la racha dependen del día: con la app en memoria desde ayer hay que contarlas otra vez. */
-    fun refreshDay() { if (record.value != null && recordDay != LocalDate.now()) scope.launch { loadRecord() } }
+    fun refreshDay() { if (record.value != null && (behind || recordDay != today())) scope.launch { loadRecord() } }
 
     /** Las partidas de aquí se ven ya; las del PC, al llegar. De una en una: una lectura vieja no debe pisar a otra más nueva. */
     suspend fun loadRecord() = reading.withLock {
-        recordDay = LocalDate.now()
+        recordDay = today()
+        behind = false
         val old = pc.connection.value == PcConnection.CONNECTED && pc.historyRevision.value == -1L
         if (record.value == null || !old) record.value = withContext(Dispatchers.IO) { summarize(store.sessions(limit = 20_000), LocalDate.now(), ZoneId.systemDefault()) }
         if (old) runCatching { pc.history() }.onSuccess { record.value = it }
@@ -175,7 +181,7 @@ class Hub(private val context: Context) {
         unsaved[card.game.id] = new
         cards.value = if (new.empty) cards.value - card.game.id else cards.value + (card.game.id to new)
         scope.launch {
-            writing.withLock { withContext(Dispatchers.IO) { store.saveCard(new) }; if (unsaved[card.game.id] === new) unsaved.remove(card.game.id) }
+            writing.withLock { withContext(Dispatchers.IO) { keep { store.saveCard(new) } }; if (unsaved[card.game.id] === new) unsaved.remove(card.game.id) }
             syncHistory()
         }
     }
@@ -281,6 +287,7 @@ class Hub(private val context: Context) {
             try { block() }
             catch (e: kotlinx.coroutines.TimeoutCancellationException) { message.value = tr("El PC no responde.") }
             catch (e: java.io.IOException) { message.value = e.message ?: tr("No se pudo completar.") }
+            catch (e: SQLiteException) { message.value = tr("No queda espacio en el móvil: no se pudo guardar.") }
             finally { busy.value = false }
         }
     }
@@ -337,7 +344,12 @@ class Hub(private val context: Context) {
     fun publish() { local.value?.let { if (it.status == Status.PLAYING) DiscordDirect.publish(context, scope, it.game, store.platformText, (it.detail ?: Detail()).text(store.friendCode), if (store.showTime) it.since else 0, store.linkButton) } }
 
     private fun session(p: Playing) = System.currentTimeMillis().let { now -> Session(uid, p.game, began / 1000, now / 1000, (p.elapsedNow(now) - carried) / 1000).sane() }
-    private fun closeSession() { local.value?.let { store.saveSession(session(it), closed = true) } }
+    private fun closeSession() { local.value?.let { keep { store.saveSession(session(it), closed = true) }; behind = true } }
+
+    /** Con el almacenamiento lleno no se puede guardar, pero la partida sigue y se puede detener. */
+    private fun keep(write: () -> Unit) {
+        try { write() } catch (e: SQLiteException) { Log.e("S2DP", "Guardar", e); message.value = tr("No queda espacio en el móvil: no se pudo guardar.") }
+    }
 
     /** Lo llama el servicio cada minuto: guarda y, si la partida parece olvidada, la detiene. Devuelve lo jugado si la detuvo. */
     fun minute(): Playing? {
@@ -351,7 +363,7 @@ class Hub(private val context: Context) {
     /** Guarda el progreso. */
     fun save() {
         val p = local.value ?: return
-        store.saveSession(session(p), closed = false)
+        keep { store.saveSession(session(p), closed = false) }
         store.active = JSONObject().put("uid", uid).put("began", began).put("game", p.game.toJson()).put("status", p.status.name).put("since", p.since).put("elapsed", p.elapsed).put("touched", touched).put("carried", carried).put("started", started).put("saved", System.currentTimeMillis()).also { (p.detail ?: Detail()).write(it) }.toString()
     }
 
@@ -360,7 +372,7 @@ class Hub(private val context: Context) {
         if (local.value != null) return true
         val o = store.active?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (o == null || System.currentTimeMillis() - o.getLong("saved") > 40 * 60_000) {
-            store.closeInterrupted(null)
+            keep { store.closeInterrupted(null) }
             store.active = null
             return false
         }
@@ -370,7 +382,7 @@ class Hub(private val context: Context) {
         carried = o.optLong("carried")
         started = o.optLong("started", began)
         local.value = Playing(Source.PHONE, Status.valueOf(o.getString("status")), Game.fromJson(o.getJSONObject("game")), o.getLong("since"), o.getLong("elapsed"), detail = Detail.read(o) ?: Detail(store.consoleMode))
-        store.closeInterrupted(uid)
+        keep { store.closeInterrupted(uid) }
         if (show) publish()
         return true
     }

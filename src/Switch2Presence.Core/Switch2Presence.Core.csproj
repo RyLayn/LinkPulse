@@ -12,7 +12,7 @@
   <ItemGroup><EmbeddedResource Include="../../data/en.json" LogicalName="en.json" /><Using Include="Switch2Presence.Core.Infrastructure.Lang" Static="true" /></ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="Switch2Presence.Tests" /></ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.*" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.*" />
     <None Include="../../data/catalog.json.gz" Link="data/catalog.json.gz" CopyToOutputDirectory="PreserveNewest" />

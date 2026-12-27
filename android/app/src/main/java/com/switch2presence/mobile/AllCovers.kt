@@ -104,6 +104,8 @@ class AllCovers(private val context: Context, private val store: Store, private 
     private fun file(url: String) = File(folder, MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).let { b -> String(CharArray(40) { HEX[b[it / 2].toInt() shr (if (it % 2 == 0) 4 else 0) and 15] }) } + ".webp")
     /** La guardada de ese juego, o null. */
     fun find(game: Game): File? = if (!store.anyCovers) null else listOfNotNull(game.cover, game.alt).map(::file).firstOrNull { it.exists() }
+    /** Un apagón puede dejar un archivo vacío o a ceros: se borra para descargarla otra vez. */
+    fun check(f: File) { if (f.parentFile == folder) scope.launch(Dispatchers.IO) { runCatching { if (ByteArray(4).also { head -> f.inputStream().use { it.read(head) } }.decodeToString() != "RIFF") { f.delete(); complete = null } } } }
     private fun List<Game>.unsaved(): List<Game> { val names = folder.list().orEmpty().toHashSet(); return filter { g -> listOfNotNull(g.cover, g.alt).let { u -> u.isNotEmpty() && u.none { file(it).name in names } } }.distinctBy { it.cover ?: it.alt } }
     suspend fun missing() = withContext(Dispatchers.IO) { games().orEmpty().unsaved().size }
     fun size() = folder.listFiles().orEmpty().sumOf { it.length() }

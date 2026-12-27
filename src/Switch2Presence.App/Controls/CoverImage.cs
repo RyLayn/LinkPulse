@@ -1,8 +1,8 @@
-using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Switch2Presence.Core.Infrastructure;
 
 namespace Switch2Presence.App.Controls;
@@ -12,12 +12,11 @@ public sealed class CoverImage : Border
 {
     public static readonly DependencyProperty UrlProperty = DependencyProperty.Register(nameof(Url), typeof(string), typeof(CoverImage), new PropertyMetadata(null, Reload));
     public static readonly DependencyProperty AltUrlProperty = DependencyProperty.Register(nameof(AltUrl), typeof(string), typeof(CoverImage), new PropertyMetadata(null, Reload));
+    public static readonly DependencyProperty DecodeWidthProperty = DependencyProperty.Register(nameof(DecodeWidth), typeof(int), typeof(CoverImage), new PropertyMetadata(240, Reload));
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(nameof(Title), typeof(string), typeof(CoverImage), new PropertyMetadata("", (d, e) => ((CoverImage)d)._fallback.Text = (string?)e.NewValue ?? ""));
 
-    // Referencias débiles: acelera el desplazamiento sin retener memoria cuando la ventana se cierra.
-    private static readonly Dictionary<string, WeakReference<BitmapSource>> Decoded = [];
     private readonly TextBlock _fallback = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis };
-    private int _version;
+    private volatile int _version;
     private bool _queued;
 
     public CoverImage()
@@ -31,73 +30,68 @@ public sealed class CoverImage : Border
     public string? Url { get => (string?)GetValue(UrlProperty); set => SetValue(UrlProperty, value); }
     public string? AltUrl { get => (string?)GetValue(AltUrlProperty); set => SetValue(AltUrlProperty, value); }
     public string? Title { get => (string?)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
-    public int DecodeWidth { get; set; } = 240;
+    /// <summary>Píxeles del lado corto. Al ampliarlo se vuelve a leer del disco.</summary>
+    public int DecodeWidth { get => (int)GetValue(DecodeWidthProperty); set => SetValue(DecodeWidthProperty, value); }
 
     private static void Reload(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var c = (CoverImage)d;
         c._version++;
-        if (c.Url is { } url && Decoded.TryGetValue($"{c.DecodeWidth}|{url}", out var weak) && weak.TryGetTarget(out var ready)) { c.Show(ready); return; } // Ya preparada: sin pasar por el recuadro vacío.
-        c.Show(null);
+        if (CoverLoader.Find(c.Url, c.AltUrl, c.DecodeWidth) is { } ready) { c.Show(ready.Image); if (!ready.Alternate) return; } // Ya preparada: sin pasar por el recuadro vacío.
+        else if (e.Property != DecodeWidthProperty) c.Show(null);
         if (c._queued) return;
-        // Agrupa los cambios de Url y AltUrl y da prioridad al desplazamiento.
-        c._queued = true;
-        c.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, async () => { c._queued = false; await c.LoadAsync(); });
+        c._queued = true; // Url y AltUrl cambian una detrás de otra: se pide cuando están las dos.
+        c.Dispatcher.BeginInvoke(DispatcherPriority.DataBind, () => { c._queued = false; _ = c.LoadAsync(); });
     }
 
     private async Task LoadAsync()
     {
-        var version = _version;
+        var (version, url, alt, width) = (_version, Url, AltUrl, DecodeWidth);
         try
         {
-            foreach (var url in new[] { Url, AltUrl })
+            if (CoverLoader.Find(url, alt, width) is { } ready) { Show(ready.Image); if (ready.Alternate) await PreferMainAsync(version, url!, alt, width); return; }
+            if (string.IsNullOrEmpty(url) && string.IsNullOrEmpty(alt)) { ShowName(); return; }
+            var asked = Environment.TickCount64;
+            var image = await CoverLoader.LoadAsync(url, alt, width, () => version == _version);
+            if (version != _version) return;
+            if (image is null)
             {
-                if (string.IsNullOrEmpty(url)) continue;
-                var key = $"{DecodeWidth}|{url}";
-                if (Decoded.TryGetValue(key, out var weak) && weak.TryGetTarget(out var ready)) { if (version == _version) Show(ready); return; }
-                var file = await App.Host.Covers.GetAsync(url);
-                if (version != _version) return;
-                if (file is null) continue;
-                var width = DecodeWidth;
-                var image = await Task.Run(() => Decode(file, width));
-                if (version != _version) return;
-                if (image is null) continue;
-                if (Decoded.Count > 600)
-                    foreach (var dead in Decoded.Where(p => !p.Value.TryGetTarget(out _)).Select(p => p.Key).ToList()) Decoded.Remove(dead);
-                Decoded[key] = new(image);
-                Show(image);
-                Motion.Fade(this, 0.2);
-                return;
+                ShowName();
+                // Primero la principal; la otra, solo si esa no existe.
+                foreach (var one in new[] { url, alt })
+                {
+                    if (string.IsNullOrEmpty(one)) continue;
+                    var file = await App.Host.Covers.GetAsync(one);
+                    if (version != _version) return;
+                    if (file is null) continue;
+                    image = await CoverLoader.LoadAsync(url, alt, width, () => version == _version);
+                    if (version != _version) return;
+                    if (image is not null) break;
+                }
+                if (image is null) return;
             }
+            Show(image.Image);
+            if (Environment.TickCount64 - asked > 150) Motion.Fade(this, 0.2); // Lo que llega enseguida no parpadea.
+            if (image.Alternate) await PreferMainAsync(version, url!, alt, width);
         }
         catch (Exception ex) { Log.Error("Mostrar portada", ex); }
     }
 
+    /// <summary>Mientras tanto se ve la alternativa, que suele ser apaisada. Si la principal no existe, la caché lo recuerda y no insiste.</summary>
+    private async Task PreferMainAsync(int version, string url, string? alt, int width)
+    {
+        if (await App.Host.Covers.GetAsync(url) is null) return;
+        CoverLoader.Forget(url, alt, width);
+        if (version == _version && await CoverLoader.LoadAsync(url, alt, width, () => version == _version) is { } main && version == _version) Show(main.Image);
+    }
+
     private void Show(BitmapSource? image)
     {
-        Child = image is null ? _fallback : null;
+        Child = null;
         if (image is null) SetResourceReference(BackgroundProperty, "Raised");
         else Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
     }
 
-    private static BitmapSource? Decode(string file, int width)
-    {
-        try
-        {
-            var b = new BitmapImage();
-            b.BeginInit();
-            b.CacheOption = BitmapCacheOption.OnLoad;
-            b.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            b.DecodePixelWidth = width;
-            b.UriSource = new Uri(file);
-            b.EndInit();
-            b.Freeze();
-            return b;
-        }
-        catch (Exception ex) when (ex is NotSupportedException or IOException or FileFormatException or System.Runtime.InteropServices.COMException or ArgumentException or OverflowException)
-        {
-            Log.Warn($"Windows no puede mostrar {Path.GetFileName(file)}: {ex.Message}");
-            return null;
-        }
-    }
+    /// <summary>El nombre del juego en el hueco. Solo si la imagen falta o hay que descargarla: por un instante sería un parpadeo.</summary>
+    private void ShowName() { SetResourceReference(BackgroundProperty, "Raised"); Child = _fallback; }
 }

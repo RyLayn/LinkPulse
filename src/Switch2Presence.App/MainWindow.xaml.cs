@@ -46,6 +46,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _timer.Stop();
+            Controls.CoverLoader.Release();
             h.Discord.Changed -= QueueRefresh;
             h.Activity.Changed -= QueueRefresh;
             h.Capture.Changed -= QueueRefresh;
@@ -206,6 +207,7 @@ public partial class MainWindow : Window
     private void Navigate(object sender, RoutedEventArgs e)
     {
         _navigatedAt = Environment.TickCount64;
+        (Page.Content as SettingsPage)?.Commit(); // Con los atajos de teclado, lo que se está escribiendo no pierde el foco a tiempo.
         Page.Content = sender == NavLibrary ? _library ??= new LibraryPage() : sender == NavHistory ? new HistoryPage() : sender == NavConsole ? _console ??= new ConsolePage() : sender == NavSettings ? new SettingsPage() : new HomePage();
         Refresh();
         Motion.Enter((FrameworkElement)Page.Content);

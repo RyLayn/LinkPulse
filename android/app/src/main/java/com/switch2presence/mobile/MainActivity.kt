@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         val bars = SystemBarStyle.dark(0)
         enableEdgeToEdge(bars, bars)
         hub.loadGames()
-        if (hub.local.value == null && hub.restore()) ContextCompat.startForegroundService(this, Intent(this, PresenceService::class.java))
+        hub.restore()
         if (savedInstanceState == null) read(intent)
         setContent { MainScreen(hub) { if (Build.VERSION.SDK_INT >= 33) askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) } }
     }
@@ -39,6 +39,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Tras cerrarse la app, Android pudo negar el servicio: sin él no hay notificación ni se guarda el tiempo cada minuto.
+        if (hub.local.value != null && !PresenceService.running) ContextCompat.startForegroundService(this, Intent(this, PresenceService::class.java))
         DiscordDirect.refresh(this)
         // Discord pudo instalarse con la partida ya empezada.
         if (DiscordDirect.state.value == DiscordDirect.State.IDLE) hub.publish()

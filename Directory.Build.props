@@ -1,11 +1,11 @@
 <Project>
   <PropertyGroup>
-    <!-- Con las API de Windows 10 (2004) o posterior: el reconocimiento de texto de Windows. -->
+    <!-- Con las API de Windows 10 (2004) o posterior: saber si hay conexión a Internet. -->
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
-    <Version>1.13.1</Version>
+    <Version>1.13.2</Version>
     <Product>LinkPulse</Product>
     <NeutralLanguage>es-ES</NeutralLanguage>
     <SatelliteResourceLanguages>es</SatelliteResourceLanguages>

@@ -80,7 +80,8 @@ public sealed partial class HistoryRepository(Database db)
         while (r.Read())
         {
             var (start, end, seconds) = (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2));
-            for (var i = 0; i < count; i++)
+            var from = Array.BinarySearch(edges, start);
+            for (var i = Math.Max(0, from >= 0 ? from : ~from - 1); i < count && edges[i] < end; i++) // Solo los días que toca.
                 if (Math.Min(end, edges[i + 1]) - Math.Max(start, edges[i]) is > 0 and var part) days[i] += TimeSpan.FromSeconds(Math.Round(seconds * ((double)part / (end - start))));
         }
         return days;

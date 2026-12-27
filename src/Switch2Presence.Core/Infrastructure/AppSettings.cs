@@ -160,17 +160,19 @@ public sealed class SettingsStore
         lock (_gate)
         {
             change(Current);
-            // Escritura atómica: un corte de luz no deja el archivo a medias.
-            var temp = _file + ".tmp";
-            try
-            {
-                File.WriteAllText(temp, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
-                File.Move(temp, _file, overwrite: true);
-            }
+            try { SafeFile.Write(_file, JsonSerializer.SerializeToUtf8Bytes(Current, SettingsJson.Default.AppSettings)); }
             // Con el disco lleno el cambio vale hasta cerrar; el siguiente guardado lo vuelve a intentar.
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("Configuración sin guardar", ex); }
         }
         Changed?.Invoke();
+    }
+
+    /// <summary>Un antivirus o una copia de seguridad pueden tenerlo ocupado un instante. Empezar de cero borraría los ajustes buenos.</summary>
+    private string ReadText()
+    {
+        for (var n = 0; ; n++)
+            try { return File.ReadAllText(_file); }
+            catch (IOException) when (n < 15) { Thread.Sleep(100); }
     }
 
     private AppSettings Load()
@@ -178,7 +180,7 @@ public sealed class SettingsStore
         if (!File.Exists(_file)) return new AppSettings();
         try
         {
-            return JsonSerializer.Deserialize(File.ReadAllText(_file), SettingsJson.Default.AppSettings) ?? new AppSettings();
+            return JsonSerializer.Deserialize(ReadText(), SettingsJson.Default.AppSettings) ?? new AppSettings();
         }
         catch (JsonException ex)
         {

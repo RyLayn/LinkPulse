@@ -127,7 +127,7 @@ public sealed class DiscordAccount
     /// <returns>False si Discord no confirmó la anulación.</returns>
     public async Task<bool> SignOutAsync(CancellationToken ct = default)
     {
-        Saved? old;
+        Saved? old = null;
         await _busy.WaitAsync(ct);
         try
         {
@@ -136,6 +136,8 @@ public sealed class DiscordAccount
             State = AccountState.SignedOut;
             File.Delete(_file);
         }
+        // Aunque el archivo esté ocupado, Discord anula el permiso y deja de servir.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("No se pudo borrar la cuenta guardada", ex); }
         finally { _busy.Release(); }
         Changed?.Invoke();
         if (old is null || old.Refresh.Length == 0) return true;
@@ -197,12 +199,7 @@ public sealed class DiscordAccount
         var json = new JsonObject { ["app"] = s.ApplicationId, ["access"] = s.Access, ["refresh"] = s.Refresh, ["expires"] = s.Expires.ToUnixTimeSeconds(), ["name"] = s.Name, ["avatar"] = s.Avatar };
         // Primero en memoria: Discord ya anuló el permiso anterior, así que un disco lleno no debe hacer perder el nuevo.
         (_saved, State) = (s, state);
-        var temp = _file + ".tmp";
-        try
-        {
-            File.WriteAllBytes(temp, ProtectedData.Protect(Encoding.UTF8.GetBytes(json.ToJsonString()), null, DataProtectionScope.CurrentUser));
-            File.Move(temp, _file, overwrite: true);
-        }
+        try { SafeFile.Write(_file, ProtectedData.Protect(Encoding.UTF8.GetBytes(json.ToJsonString()), null, DataProtectionScope.CurrentUser)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Error("No se pudo guardar la cuenta de Discord; valdrá hasta cerrar LinkPulse", ex); }
     }
 

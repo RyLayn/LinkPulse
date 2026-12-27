@@ -431,7 +431,7 @@ public partial class SettingsPage : UserControl, IPage
             if (choice == 1) Host.Settings.Update(x => x.KeepAllCovers = true); // Desde ya: si se cierra LinkPulse a medias, seguirá al abrirlo.
             int added;
             try { (added, _) = await Host.UpdateCatalogAsync(new Progress<string>(t => CatalogNote.Text = t), all: choice == 1); }
-            finally { if (choice == 1) KeepCovers(); } // Aunque el catálogo falle, las portadas de los juegos que ya hay sí se guardan.
+            finally { if (choice == 1 && Host.Settings.Current.KeepAllCovers) KeepCovers(); } // Aunque el catálogo falle, las portadas de los juegos que ya hay sí se guardan.
             ShowCatalog();
             CatalogNote.Text = (added == 0 ? Tr("No hay juegos nuevos. ") : added == 1 ? Tr("1 juego nuevo. ") : Tf($"{added} juegos nuevos. ")) + CatalogNote.Text;
         }

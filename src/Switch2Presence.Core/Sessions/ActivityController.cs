@@ -110,9 +110,9 @@ public sealed class ActivityController : IDisposable
             if (Status != ActivityStatus.Playing) return;
             _clock.Pause();
             Status = ActivityStatus.Paused;
-            SaveProgress();
             _publish(null);
         }
+        SaveProgress(); // Fuera del candado: la base puede estar ocupada.
         Changed?.Invoke();
     }
 

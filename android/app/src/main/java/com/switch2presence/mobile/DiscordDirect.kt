@@ -133,7 +133,8 @@ object DiscordDirect {
                 while (send != null && link == 3) {
                     nativePump()
                     val now = SystemClock.elapsedRealtime()
-                    if (waiting && now - asked > 15_000) { state.value = State.FAILED; send?.invoke(); asked = now }
+                    // Sin respuesta, o si Discord la rechazó un momento, se vuelve a enviar.
+                    if (now - asked > if (waiting) 15_000 else if (state.value == State.FAILED) RESEND else Long.MAX_VALUE) { state.value = State.FAILED; send?.invoke(); asked = now }
                     if (now - since > 6 * 3_600_000L) { runCatching { account.token(false) }.getOrNull()?.let(::nativeRenew); break }
                     delay(if (waiting) 200 else 2000)
                 }

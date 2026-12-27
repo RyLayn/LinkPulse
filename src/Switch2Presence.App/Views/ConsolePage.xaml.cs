@@ -132,7 +132,7 @@ public partial class ConsolePage : UserControl, IPage
             FullButton.IsEnabled = PhotoButton.IsEnabled = MiniButton.IsEnabled = open;
             CloseButton.IsEnabled = state != ViewerState.Closed;
             if (IsLoaded) _ = Run(FillDevicesAsync);
-            if (_full && state is ViewerState.Closed or ViewerState.Failed) SetFull(false);
+            if (state == ViewerState.Closed || state == ViewerState.Failed && !Viewer.Retrying) SetFull(false); // Un corte breve no saca de la pantalla completa.
         }
         // Al cambiar de dispositivo puede no verse el estado intermedio: se mira la lista, no el estado.
         if (!ReferenceEquals(_formats, Viewer.Formats)) FillFormats();
@@ -183,8 +183,7 @@ public partial class ConsolePage : UserControl, IPage
         AudioNote.SetResourceReference(TextBlock.ForegroundProperty, open && (Viewer.AudioProblem is not null || Viewer.OutputIsBluetooth) ? "Warn" : "Muted");
     }
 
-    /// <summary>La pantalla no debe apagarse por estar jugando con el mando.</summary>
-    /// <summary>Llega cada segundo con la consola abierta, también desde otra página. Sin imagen, la pantalla puede apagarse como siempre.</summary>
+    /// <summary>La pantalla no debe apagarse por estar jugando con el mando. Llega cada segundo con la consola abierta, también desde otra página. Sin imagen, la pantalla puede apagarse como siempre.</summary>
     private void WatchPower() => Dispatcher.BeginInvoke(() => KeepAwake(!_shut && Viewer.State == ViewerState.Open && Viewer.Receiving));
 
     private void KeepAwake(bool on)
@@ -563,6 +562,7 @@ public partial class ConsolePage : UserControl, IPage
         _full = on;
         _idle.Stop();
         Bar.IsOpen = false;
+        Bar.PopupAnimation = Motion.Enabled ? System.Windows.Controls.Primitives.PopupAnimation.Slide : System.Windows.Controls.Primitives.PopupAnimation.None;
         Mouse.OverrideCursor = null;
         window.SetFullScreen(on);
         Adapt();

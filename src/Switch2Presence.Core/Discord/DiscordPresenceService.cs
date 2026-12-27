@@ -107,7 +107,8 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             var appId = _settings.Current.ActiveApplicationId;
             if (!IsValidApplicationId(appId)) { SetState(DiscordState.NotConfigured); await WaitAsync(wake, Timeout.InfiniteTimeSpan, ct); continue; }
             if (UsesAccount) { await ServeAccountAsync(appId, ct); continue; }
-            if (appId == rejectedId) { await WaitAsync(wake, Timeout.InfiniteTimeSpan, ct); continue; }
+            // Puede ser un tropiezo de Discord al arrancar: se vuelve a probar de vez en cuando, sin alternar el aviso.
+            if (appId == rejectedId) { rejectedId = null; await WaitAsync(wake, TimeSpan.FromMinutes(1), ct); continue; }
 
             var pipes = DiscordIpcConnection.FindPipes(_pipePrefix);
             if (pipes.Length == 0) { SetState(DiscordState.DiscordNotRunning); await WaitAsync(wake, _pollInterval, ct); continue; }
@@ -117,7 +118,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             {
                 try
                 {
-                    if (State != DiscordState.NotResponding) SetState(DiscordState.Connecting); // Si ya no contestaba, no se alterna el aviso en cada intento.
+                    if (State is not (DiscordState.NotResponding or DiscordState.InvalidApplicationId)) SetState(DiscordState.Connecting); // Si ya no contestaba, no se alterna el aviso en cada intento.
                     await using var connection = await DiscordIpcConnection.ConnectAsync(pipe, appId, ct);
                     _nameIgnored = false;
                     warned = null;
@@ -131,7 +132,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
                 {
                     rejectedId = appId;
                     SetState(DiscordState.InvalidApplicationId);
-                    Log.Warn(ex.Message);
+                    if (warned != ex.Message) Log.Warn(warned = ex.Message);
                     break;
                 }
                 catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or ObjectDisposedException)
@@ -147,7 +148,7 @@ public sealed class DiscordPresenceService : IAsyncDisposable
             if (UsesAccount) continue;
             // Discord está abierto, pero su canal local se ha quedado colgado: decir que está cerrado confundiría.
             if (silent && !ct.IsCancellationRequested) { SetState(DiscordState.NotResponding); await WaitAsync(CurrentSignal(), _pollInterval * 2, ct); }
-            else if (State is DiscordState.Connected or DiscordState.Connecting or DiscordState.NotResponding)
+            else if (rejectedId is null && State is DiscordState.Connected or DiscordState.Connecting or DiscordState.NotResponding or DiscordState.InvalidApplicationId)
             {
                 SetState(DiscordState.DiscordNotRunning);
                 await WaitAsync(CurrentSignal(), TimeSpan.FromSeconds(Math.Min(2, _pollInterval.TotalSeconds)), ct);

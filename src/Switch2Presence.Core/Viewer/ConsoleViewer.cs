@@ -38,6 +38,8 @@ public sealed class ConsoleViewer : IAsyncDisposable
     /// <summary>Se pasó al procesador solo porque no llegaba imagen. Puede que la consola estuviera apagada: al llegar la primera, se vuelve a probar la gráfica una vez.</summary>
     private bool _guess, _retried;
     private bool _stallTried;
+    /// <summary>Tras un fallo, volverá a intentarlo sola.</summary>
+    public bool Retrying => State == ViewerState.Failed && Interlocked.Read(ref _reopenAt) != 0;
     /// <summary>Puntos por segundo que aguanta este equipo. Se aprende si no da abasto y solo cuenta al elegir el formato solo.</summary>
     private double _limit = double.MaxValue;
     private LoadGuard _load = new();

@@ -15,7 +15,7 @@ public partial class App : System.Windows.Application
     private TrayIcon? _tray;
     private HwndSource? _messages;
     private MainWindow? _window;
-    private bool _exiting, _reloading;
+    private bool _exiting, _reloading, _warning;
 
     public static AppHost Host { get; private set; } = null!;
 
@@ -33,7 +33,10 @@ public partial class App : System.Windows.Application
         {
             Log.Error("Error no controlado en la interfaz", a.Exception);
             a.Handled = true;
-            System.Windows.MessageBox.Show(Tr("Ha ocurrido un error inesperado. La aplicación sigue funcionando y el detalle está en el registro.\n\n") + a.Exception.Message, "LinkPulse", MessageBoxButton.OK, MessageBoxImage.Warning);
+            if (_warning) return; // Si se repite cada segundo, un solo aviso.
+            _warning = true;
+            try { System.Windows.MessageBox.Show(Tr("Ha ocurrido un error inesperado. La aplicación sigue funcionando y el detalle está en el registro.\n\n") + a.Exception.Message, "LinkPulse", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            finally { _warning = false; }
         };
         AppDomain.CurrentDomain.UnhandledException += (_, a) => Log.Error("Error fatal", a.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, a) => { Log.Error("Tarea con error", a.Exception); a.SetObserved(); };

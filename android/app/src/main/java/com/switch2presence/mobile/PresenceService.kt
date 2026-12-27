@@ -49,6 +49,7 @@ class PresenceService : Service() {
         scheduleSave()
         if (!watching) {
             watching = true
+            running = true
             scope.launch {
                 combine(hub.local, DiscordDirect.state) { p, _ -> p }.collect { p ->
                     if (p == null) end() else getSystemService(NotificationManager::class.java).notify(1, notification(p))
@@ -75,6 +76,7 @@ class PresenceService : Service() {
     private fun end() { getSystemService(AlarmManager::class.java).cancel(action(SAVE)); stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
 
     override fun onDestroy() {
+        running = false
         scope.cancel()
         // Si ya hay otra partida, este cierre es el de la anterior: no debe cortar su conexión.
         if (hub.local.value?.status != Status.PLAYING) DiscordDirect.stopPump()
@@ -96,6 +98,9 @@ class PresenceService : Service() {
     private fun action(name: String) = PendingIntent.getService(this, 0, Intent(this, PresenceService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
 
     companion object {
+        /** Si hay un servicio cuidando de la partida. */
+        @Volatile var running = false
+            private set
         private const val CHANNEL = "partida"
         private const val NOTICES = "avisos"
         const val AGAIN = "otra"
