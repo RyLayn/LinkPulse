@@ -119,7 +119,7 @@ internal static partial class ConsoleTest
                     Say($"  Imagen : {fps.Average():0.0} por segundo (mínimo {fps.Min():0.0}), LinkPulse añade {delay.Average():0.0} ms (peor {worst:0.0}){(end.Timed ? "" : ", sin contar la descompresión")}, descartadas {end.Skipped - start.Skipped}");
                     Say(viewer.AudioProblem is { } problem ? "  Sonido : " + problem : $"  Sonido : {sound.Average():0} ms, cortes {end.AudioCuts - start.AudioCuts}, {viewer.AudioDetail}, salida {(viewer.OutputIsBluetooth ? "Bluetooth" : "por cable o altavoces")}");
                     Say($"  Procesador: LinkPulse ocupa {(used.Own - cpu.Own) / passed:0.0} hilos; todo el equipo, {(used.All - cpu.All) / passed:0.0} de {Environment.ProcessorCount}{rate}. {PowerUse.Describe()}");
-                    Say("  Color  : " + await colors.StepAsync());
+                    Say("  Color  : " + await colors.StepAsync($"{format.Name} {format.Width}x{format.Height}@{format.Fps:0.##}"));
                     if (viewer.Declared is { } said) Say("  Señal  : " + said);
                     if (viewer.Reduced) Say($"  Este equipo no pudo con el máximo: bajó a {viewer.Format}");
                 }

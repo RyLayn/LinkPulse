@@ -3,41 +3,48 @@ using Switch2Presence.Core.Viewer;
 
 namespace Switch2Presence.Diagnostics;
 
-/// <summary>Compara el color medio por zonas de cada modo con el del primero. Necesita que la consola esté en una pantalla quieta. No guarda ninguna imagen.</summary>
+/// <summary>
+/// Compara el color medio por zonas de cada modo con el de los anteriores y mide qué niveles de negro llegan de verdad.
+/// Si la imagen cambia entre un modo y otro, lo dice en vez de culpar al color. No guarda ninguna imagen.
+/// </summary>
 internal sealed class ColorCheck(ConsoleViewer viewer, SettingsStore settings)
 {
     private const int Columns = 32, Rows = 18;
-    private double[]? _first;
+    private readonly List<(string Mode, double[] Zones)> _seen = [];
     /// <summary>Diferencia, de 0 a 255, a partir de la cual se nota a simple vista en el conjunto de la imagen.</summary>
     private const double Visible = 4;
 
-    public async Task<string> StepAsync()
+    public async Task<string> StepAsync(string mode)
     {
         try
         {
-            var now = await ZonesAsync();
-            if (_first is null)
-            {
-                if (now.Max() - now.Min() < 40) return "la imagen es casi toda del mismo color: repite la prueba con un juego en pantalla";
-                _first = now;
-                return "es la referencia";
-            }
-            var gap = Gap(now, _first);
-            if (gap < Visible) return $"igual que la referencia (diferencia {gap:0.0} de 255)";
-            await Task.Delay(700);
-            if (Gap(await ZonesAsync(), now) > Visible / 2) return "la imagen se mueve y no se puede comparar: repite la prueba con el juego en pausa";
+            var before = Zones(await viewer.ShotAsync(640, 360));
+            await Task.Delay(500);
+            var now = Zones(await viewer.ShotAsync(640, 360));
+            if (now.Max() - now.Min() < 40) return "la imagen es casi toda del mismo color: repite la prueba con un juego en pantalla";
+            if (Gap(before, now) > Visible / 2) return "la imagen se mueve y no se puede comparar: repite la prueba con el juego en pausa";
+            Set(ColorRange.Full, ColorMatrix.Bt709);
+            await Task.Delay(200);
+            var levels = Levels(await viewer.ShotAsync(640, 360));
+            if (_seen.Count == 0) { _seen.Add((mode, now)); return "es la referencia. " + levels; }
+            var near = _seen.Select(s => (s.Mode, Gap: Gap(now, s.Zones))).MinBy(s => s.Gap);
+            if (near.Gap < Visible) return $"igual que {near.Mode} (diferencia {near.Gap:0.0} de 255). {levels}";
 
-            // Sale distinto: se prueba cada ajuste para saber cuál lo iguala.
-            var tries = new List<(double Gap, string Name)>();
+            // Sale distinto: se prueba cada ajuste. Si ninguno lo iguala, lo que ha cambiado es la imagen de la consola.
+            var tries = new List<(double Gap, string Text)>();
             foreach (var matrix in new[] { ColorMatrix.Bt709, ColorMatrix.Bt601, ColorMatrix.Hdr10 })
                 foreach (var range in new[] { ColorRange.Limited, ColorRange.Full })
                 {
                     Set(range, matrix);
                     await Task.Delay(200);
-                    tries.Add((Gap(await ZonesAsync(), _first), $"{(matrix switch { ColorMatrix.Bt709 => "BT.709", ColorMatrix.Bt601 => "BT.601", _ => "HDR10" })} con niveles {(range == ColorRange.Full ? "completos" : "limitados")}"));
+                    var zones = Zones(await viewer.ShotAsync(640, 360));
+                    var best = _seen.Select(s => (s.Mode, Gap: Gap(zones, s.Zones))).MinBy(s => s.Gap);
+                    tries.Add((best.Gap, $"{matrix switch { ColorMatrix.Bt709 => "BT.709", ColorMatrix.Bt601 => "BT.601", _ => "HDR10" }} con niveles {(range == ColorRange.Full ? "completos" : "limitados")} lo deja como {best.Mode} ({best.Gap:0.0})"));
                 }
-            var best = tries.MinBy(t => t.Gap);
-            return $"DISTINTO de la referencia (diferencia {gap:0.0} de 255). Lo más parecido: {best.Name} ({best.Gap:0.0}). Todos: {string.Join("; ", tries.Select(t => $"{t.Name} {t.Gap:0.0}"))}";
+            var closest = tries.MinBy(t => t.Gap);
+            if (closest.Gap < Visible && closest.Gap < near.Gap / 2) return $"DISTINTO de {near.Mode} (diferencia {near.Gap:0.0} de 255). {closest.Text}. {levels}";
+            _seen.Add((mode, now));
+            return "la imagen de la consola ha cambiado desde el modo anterior: se toma como referencia nueva. " + levels;
         }
         catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or OperationCanceledException) { return "no se pudo leer la imagen: " + ex.Message; }
         finally { Set(ColorRange.Auto, ColorMatrix.Auto); }
@@ -45,10 +52,19 @@ internal sealed class ColorCheck(ConsoleViewer viewer, SettingsStore settings)
 
     private void Set(ColorRange range, ColorMatrix matrix) { settings.Update(s => (s.ViewerRange, s.ViewerMatrix) = (range, matrix)); viewer.Apply(); }
 
-    /// <summary>La media de rojo, verde y azul de cada zona: así no importan la resolución ni los detalles finos.</summary>
-    private async Task<double[]> ZonesAsync()
+    /// <summary>Con niveles limitados, el negro llega como 16 y el blanco como 235; con completos, como 0 y 255.</summary>
+    private static string Levels(Shot shot)
     {
-        var shot = await viewer.ShotAsync(640, 360);
+        var count = new int[256];
+        for (var i = 0; i < shot.Width * shot.Height; i++) count[(int)Math.Round(0.0722 * shot.Pixels[i * 4] + 0.7152 * shot.Pixels[i * 4 + 1] + 0.2126 * shot.Pixels[i * 4 + 2])]++;
+        int At(double part) { long sum = 0, want = (long)(shot.Width * shot.Height * part); for (var v = 0; v < 256; v++) if ((sum += count[v]) > want) return v; return 255; }
+        var (dark, light) = (At(0.0005), At(0.9995));
+        return $"Llega de {dark} a {light}: {(dark < 12 || light > 240 ? "niveles completos" : dark < 40 && light > 200 ? "niveles limitados" : "no basta para saber los niveles")}";
+    }
+
+    /// <summary>La media de rojo, verde y azul de cada zona: así no importan la resolución ni los detalles finos.</summary>
+    private static double[] Zones(Shot shot)
+    {
         var (sum, count) = (new double[Columns * Rows * 3], new int[Columns * Rows]);
         for (var y = 0; y < shot.Height; y++)
             for (var x = 0; x < shot.Width; x++)

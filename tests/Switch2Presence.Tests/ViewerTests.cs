@@ -72,7 +72,7 @@ public class ViewerTests
         // Lo que da de verdad una UGREEN 25173: de 1440p a 60 salta a 144, y también anuncia 1080p a 240.
         VideoFormat[] ugreen = [F("NV12", 3840, 2160, 60), F("MJPEG", 3840, 2160, 60), F("NV12", 2560, 1440, 144), F("MJPEG", 2560, 1440, 144), F("NV12", 2560, 1440, 60), F("NV12", 1920, 1080, 240), F("NV12", 1920, 1080, 120), F("MJPEG", 1920, 1080, 120), F("NV12", 1920, 1080, 60), F("P010", 1920, 1080, 60), F("NV12", 1280, 720, 60)];
         var real = ViewerFormats.Menu(ViewerFormats.List(ugreen));
-        Assert.Equal([("4K a 60 Hz", ugreen[0]), ("1440p a 120 Hz (modo de 144)", ugreen[2]), ("1440p a 60 Hz", ugreen[4]), ("1080p a 120 Hz", ugreen[6]), ("1080p a 60 Hz", ugreen[8]), ("720p a 60 Hz", ugreen[10]), ("1080p a 60 Hz, 10 bits (HDR)", ugreen[9])], real.Where(m => m.Main).Select(m => (m.Name, m.Format!)));
+        Assert.Equal([("4K a 60 Hz", ugreen[0]), ("1440p a 120 Hz (modo de 144)", ugreen[3]), ("1440p a 60 Hz", ugreen[4]), ("1080p a 120 Hz", ugreen[6]), ("1080p a 60 Hz", ugreen[8]), ("720p a 60 Hz", ugreen[10]), ("1080p a 60 Hz, 10 bits (HDR)", ugreen[9])], real.Where(m => m.Main).Select(m => (m.Name, m.Format!)));
         Assert.Equal((ugreen[6], ugreen[0]), (ViewerFormats.Choose(ugreen, null), ViewerFormats.Choose(ugreen, ViewerFormats.Detail)));
         VideoFormat[] full = [F("MJPEG", 1920, 1080, 120), F("NV12", 1920, 1080, 120), F("YUY2", 1920, 1080, 120), F("YUY2", 2560, 1440, 60), F("NV12", 2560, 1440, 60)];
         Assert.Equal((full[1], full[4]), (ViewerFormats.Choose(full, null), ViewerFormats.Choose(full, ViewerFormats.Detail))); // Estos sí caben en NV12, y en YUY2 no.
@@ -102,6 +102,13 @@ public class ViewerTests
         Assert.True(Math.Abs(red.R - Sdr(0.5)) <= 4 && Math.Abs(red.G - Sdr(0.05)) <= 6 && Math.Abs(red.B - Sdr(0.05)) <= 6, red.ToString());
         var (white, sun) = (Show(203, 203, 203).R, Show(1000, 1000, 1000).R);
         Assert.True(white > 235 && sun > white && sun <= 255, $"{white} {sun}"); // El brillo extra se distingue del blanco.
+    }
+
+    [Fact]
+    public void La_UGREEN_25173_siempre_manda_niveles_limitados()
+    {
+        Assert.True(ViewerFormats.LimitedOnly(@"\\?\usb#vid_3188&pid_1000&mi_00#7&1&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global"));
+        Assert.False(ViewerFormats.LimitedOnly(@"\\?\usb#vid_3188&pid_1001&mi_00#7&1&0&0000#{65e8773d-8f56-11d0-a3b9-00a0c9223196}\global"));
     }
 
     /// <summary>Una UGREEN 25173 manda por el modo de 10 bits la imagen normal: tratarla como HDR10 quema los colores.</summary>

@@ -38,9 +38,12 @@ internal sealed class VideoStream : IDisposable
     /// <summary>El controlador indica cuándo capturó cada imagen, así que el retraso medido incluye la descompresión.</summary>
     public bool Timed => _receiver.Timed;
 
-    private VideoStream(ComPtr? source, ComPtr reader, Receiver receiver, AutoResetEvent arrived, string? wanted, bool device, bool hardware, double limit = double.MaxValue)
+    /// <summary>La capturadora dice que manda niveles completos, pero son limitados.</summary>
+    private readonly bool _limited;
+
+    private VideoStream(ComPtr? source, ComPtr reader, Receiver receiver, AutoResetEvent arrived, string? wanted, bool device, bool hardware, double limit = double.MaxValue, bool limited = false)
     {
-        (_source, _reader, _receiver, Arrived, Hardware) = (source, reader, receiver, arrived, hardware);
+        (_source, _reader, _receiver, Arrived, Hardware, _limited) = (source, reader, receiver, arrived, hardware, limited);
         try
         {
             Formats = Mf.NativeFormats(reader);
@@ -57,7 +60,7 @@ internal sealed class VideoStream : IDisposable
                 receiver.Paced = true;
                 if (Formats.Count > 0 && ViewerFormats.Layout(Formats[0].Name) is not null) native = Formats[0].Name;
             }
-            if (!hardware && (device ? Format : Formats.FirstOrDefault()) is { Name: "MJPEG" } jpeg && StartTeam(jpeg)) { Info = Read(_team!.First.Type, "MJPEG"); Declared = (_team.First.Type.Matrix, _team.First.Type.Range, _team.First.Type.Transfer); receiver.Begin(reader); return; }
+            if (!hardware && (device ? Format : Formats.FirstOrDefault()) is { Name: "MJPEG" } jpeg && StartTeam(jpeg)) { Info = Read(_team!.First.Type, "MJPEG", _limited); Declared = (_team.First.Type.Matrix, _team.First.Type.Range, _team.First.Type.Transfer); receiver.Begin(reader); return; }
             if (ViewerFormats.Layout(native) is null) Mf.DecodeTo(reader, device
                 // Primero lo que la capturadora no da por sí misma en este modo: así Windows tiene que descomprimir, en vez de cambiar a su versión sin comprimir.
                 ? [.. new[] { "NV12", "YUY2" }.OrderBy(n => Formats.Any(f => f.Name == n && ViewerFormats.Same(Format!, f.Width, f.Height, f.Fps)))]
@@ -104,7 +107,7 @@ internal sealed class VideoStream : IDisposable
         ComPtr reader;
         try { reader = Mf.CreateViewReader(source, receiver, hardware); }
         catch { Mf.ShutdownSource(source); source.Dispose(); throw; }
-        return new(source, reader, receiver, arrived, wanted, device: true, hardware, limit);
+        return new(source, reader, receiver, arrived, wanted, device: true, hardware, limit, ViewerFormats.LimitedOnly(path));
     }
 
     /// <summary>Un archivo de vídeo en lugar de la capturadora, para las pruebas.</summary>
@@ -118,15 +121,15 @@ internal sealed class VideoStream : IDisposable
     private void ReadInfo(string native)
     {
         var type = Mf.CurrentVideoType(_reader);
-        (Info, Declared) = (Read(type, native), (type.Matrix, type.Range, type.Transfer));
+        (Info, Declared) = (Read(type, native, _limited), (type.Matrix, type.Range, type.Transfer));
     }
 
-    private static FrameInfo Read((string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range, uint Transfer) t, string native)
+    private static FrameInfo Read((string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range, uint Transfer) t, string native, bool limited)
     {
         var layout = ViewerFormats.Layout(t.Subtype) ?? throw new NotSupportedException(Tf($"Formato de vídeo no compatible: {t.Subtype}."));
         // Si el dispositivo no lo indica: MJPEG usa el rango completo y la matriz BT.601; el HD sin comprimir, el limitado y BT.709.
         var jpeg = native == "MJPEG";
-        var full = t.Range switch { 1 => true, 2 => false, _ => jpeg };
+        var full = !limited && t.Range switch { 1 => true, 2 => false, _ => jpeg };
         var bt709 = t.Matrix switch { 1 => true, 2 => false, _ => native == "HDYC" || !jpeg && t.Height >= 720 };
         // Los 10 bits no implican HDR: muchas capturadoras mandan por ahí la imagen normal. Solo es HDR10 si lo indican.
         return new(layout, t.Width, t.Height, t.CropWidth, t.CropHeight, full, bt709, layout == PixelLayout.Bgra && t.Stride <= 0, layout == PixelLayout.P010 && t.Transfer == 15);

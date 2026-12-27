@@ -28,6 +28,9 @@ public static class ViewerFormats
     /// <summary>Los que se pueden mostrar. MJPEG se descomprime con el decodificador de Windows.</summary>
     public static bool Usable(VideoFormat f) => f is { Width: >= 320, Height: >= 200, Fps: >= 20 } && (f.Name == "MJPEG" || Layout(f.Name) is not null);
 
+    /// <summary>Capturadoras que en algunos modos anuncian niveles completos y mandan los mismos limitados que en los demás: con lo que dicen, el negro sale gris.</summary>
+    public static bool LimitedOnly(string path) => path.Contains("vid_3188&pid_1000", StringComparison.OrdinalIgnoreCase); // UGREEN 25173, medido el 26-12-2026.
+
     /// <summary>Clave estable: la posición en la lista puede cambiar entre conexiones.</summary>
     public static string Key(VideoFormat f) => f.ToString();
 
@@ -53,7 +56,9 @@ public static class ViewerFormats
             var same = formats.Where(f => f.Width == w && f.Height == h && Math.Abs(f.Fps - fps) < 1).ToList();
             var exact = same.Where(f => f.Name != "P010").OrderBy(Rank).FirstOrDefault();
             // Algunas pasan de 60 a 144 Hz: ese modo recoge también los 120 de la consola.
-            var above = exact ?? formats.Where(f => f.Width == w && f.Height == h && f.Fps > fps && f.Fps <= fps * 1.25 && f.Name != "P010").OrderBy(f => f.Fps).ThenBy(Rank).FirstOrDefault();
+            var above = exact ?? formats.Where(f => f.Width == w && f.Height == h && f.Fps > fps && f.Fps <= fps * 1.25 && f.Name != "P010").OrderBy(f => f.Fps)
+                // Por encima de 4K a 60, sin comprimir no cabe por el USB: una UGREEN 25173 da 58 de 144 así y 142 comprimido.
+                .ThenByDescending(f => f.Name == "MJPEG" && Load(f) > 3840.0 * 2160 * 60.5).ThenBy(Rank).FirstOrDefault();
             main.Add(new(Tf($"{name} a {fps} Hz") + (exact is null && above is not null ? Tf($" (modo de {above.Fps:0})") : ""), above, true));
             if (same.FirstOrDefault(f => f.Name == "P010") is { } high) hdr.Add(new(Tf($"{name} a {fps} Hz, 10 bits (HDR)"), high, true));
         }

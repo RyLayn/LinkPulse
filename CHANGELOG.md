@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.3
+
+- Fixed: with the UGREEN 25173, black looked gray in 4K, 1440p at 144 Hz and the compressed modes, because the card reports the wrong black levels there.
+- "1440p at 120 Hz" now uses the compressed mode when the card only reaches that speed through its 144 Hz mode, which does not fit uncompressed.
+- The console test measures the real black levels and tells you when the picture changed during the test, instead of blaming the colors.
+
 ## 1.12.2
 
 - The console test in `Diagnostico.exe` now describes every monitor (refresh rate, HDR, graphics card), opens on the external one, and compares the colors of each capture mode, telling you which setting matches if one looks different.
