@@ -61,16 +61,13 @@
         </ComboBox>
         <Label Content="Norma de _color" Target="{Binding ElementName=MatrixBox}" Padding="0,10,0,4"/>
         <ComboBox x:Name="MatrixBox" AutomationProperties.Name="Norma de color" SelectionChanged="OnRange">
-          <ComboBoxItem Content="Automática"/><ComboBoxItem Content="BT.709 (alta definición)"/><ComboBoxItem Content="BT.601"/>
+          <ComboBoxItem Content="Automática"/><ComboBoxItem Content="BT.709 (alta definición)"/><ComboBoxItem Content="BT.601"/><ComboBoxItem Content="HDR10 (si se ve apagada)"/>
         </ComboBox>
         <TextBlock Style="{StaticResource H2}" Text="Fotos y clips" Margin="0,20,0,6"/>
         <CheckBox x:Name="ClipsOn" Checked="OnClips" Unchecked="OnClips"><TextBlock Text="Poder guardar los últimos segundos" TextWrapping="Wrap"/></CheckBox>
         <WrapPanel x:Name="ClipLengths" Margin="0,6,0,0"/>
         <TextBlock x:Name="ClipNote" Style="{StaticResource Note}" Margin="0,4,0,8"/>
         <Button Style="{StaticResource Btn}" Content="Abrir la carpeta" Click="OpenCaptures" HorizontalAlignment="Left"/>
-        <TextBlock Style="{StaticResource H2}" Text="Juego" Margin="0,20,0,6"/>
-        <CheckBox x:Name="SuggestOn" Checked="OnSuggest" Unchecked="OnSuggest"><TextBlock Text="Preguntarme al abrir un juego en la consola" TextWrapping="Wrap"/></CheckBox>
-        <TextBlock x:Name="SuggestNote" Style="{StaticResource Note}" Margin="0,4,0,0"/>
         <TextBlock Style="{StaticResource Note}" Margin="0,16,0,0" Text="La imagen y el sonido no salen de tu PC. Solo se guarda lo que tú pidas."/>
       </StackPanel></ScrollViewer>
     </Border>

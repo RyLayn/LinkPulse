@@ -63,8 +63,6 @@ public sealed class AppSettings
     public int ClipSeconds { get; set; } = 30;
     /// <summary>Vacío = LinkPulse, dentro de Vídeos.</summary>
     public string CapturesFolder { get; set; } = "";
-    /// <summary>Leer el nombre del juego en el menú HOME para proponer publicarlo. Desactivado hasta que lo pidas.</summary>
-    public bool SuggestGame { get; set; }
     /// <summary>Último sitio de la mini ventana.</summary>
     public Area? MiniWindow { get; set; }
 

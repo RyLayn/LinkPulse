@@ -10,7 +10,7 @@ namespace Switch2Presence.Core.Viewer;
 public sealed record Shot(byte[] Pixels, int Width, int Height);
 
 /// <summary>
-/// Copia lo que se está viendo, para una foto, un clip o leer el menú. Todo se pide a la gráfica después de mandar la imagen a la pantalla y se recoge
+/// Copia lo que se está viendo, para una foto o un clip. Todo se pide a la gráfica después de mandar la imagen a la pantalla y se recoge
 /// en un fotograma posterior, cuando ya está listo: así no se retrasa lo que se ve.
 /// </summary>
 internal sealed unsafe class FrameTap(ID3D11Device device, ID3D11DeviceContext context, FramePainter painter) : IDisposable

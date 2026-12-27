@@ -61,7 +61,7 @@ public class ViewerTests
         var menu = ViewerFormats.Menu(ViewerFormats.List(all));
         Assert.Equal(["4K a 60 Hz", "1440p a 120 Hz", "1440p a 60 Hz", "1080p a 120 Hz", "1080p a 60 Hz", "720p a 60 Hz"], menu.Take(6).Select(m => m.Name));
         Assert.Equal([all[1], null, null, all[3], null, all[4]], menu.Take(6).Select(m => m.Format)); // Sin comprimir, a igualdad.
-        Assert.Equal([("4K a 60 Hz, HDR", true), ("4K a 60 Hz, comprimida", false), ("1080p a 30 Hz, YUY2", false)], menu.Skip(6).Select(m => (m.Name, m.Main)));
+        Assert.Equal([("4K a 60 Hz, 10 bits (HDR)", true), ("4K a 60 Hz, comprimida", false), ("1080p a 30 Hz, YUY2", false)], menu.Skip(6).Select(m => (m.Name, m.Main)));
         Assert.Equal(all[0], ViewerFormats.Compressed(all[1], all));
         Assert.Null(ViewerFormats.Compressed(all[5], all));
         Assert.Equal(all[1], ViewerFormats.Choose(all, ViewerFormats.Detail));
@@ -72,7 +72,7 @@ public class ViewerTests
         // Lo que da de verdad una UGREEN 25173: de 1440p a 60 salta a 144, y también anuncia 1080p a 240.
         VideoFormat[] ugreen = [F("NV12", 3840, 2160, 60), F("MJPEG", 3840, 2160, 60), F("NV12", 2560, 1440, 144), F("MJPEG", 2560, 1440, 144), F("NV12", 2560, 1440, 60), F("NV12", 1920, 1080, 240), F("NV12", 1920, 1080, 120), F("MJPEG", 1920, 1080, 120), F("NV12", 1920, 1080, 60), F("P010", 1920, 1080, 60), F("NV12", 1280, 720, 60)];
         var real = ViewerFormats.Menu(ViewerFormats.List(ugreen));
-        Assert.Equal([("4K a 60 Hz", ugreen[0]), ("1440p a 120 Hz (modo de 144)", ugreen[2]), ("1440p a 60 Hz", ugreen[4]), ("1080p a 120 Hz", ugreen[6]), ("1080p a 60 Hz", ugreen[8]), ("720p a 60 Hz", ugreen[10]), ("1080p a 60 Hz, HDR", ugreen[9])], real.Where(m => m.Main).Select(m => (m.Name, m.Format!)));
+        Assert.Equal([("4K a 60 Hz", ugreen[0]), ("1440p a 120 Hz (modo de 144)", ugreen[2]), ("1440p a 60 Hz", ugreen[4]), ("1080p a 120 Hz", ugreen[6]), ("1080p a 60 Hz", ugreen[8]), ("720p a 60 Hz", ugreen[10]), ("1080p a 60 Hz, 10 bits (HDR)", ugreen[9])], real.Where(m => m.Main).Select(m => (m.Name, m.Format!)));
         Assert.Equal((ugreen[6], ugreen[0]), (ViewerFormats.Choose(ugreen, null), ViewerFormats.Choose(ugreen, ViewerFormats.Detail)));
         VideoFormat[] full = [F("MJPEG", 1920, 1080, 120), F("NV12", 1920, 1080, 120), F("YUY2", 1920, 1080, 120), F("YUY2", 2560, 1440, 60), F("NV12", 2560, 1440, 60)];
         Assert.Equal((full[1], full[4]), (ViewerFormats.Choose(full, null), ViewerFormats.Choose(full, ViewerFormats.Detail))); // Estos sí caben en NV12, y en YUY2 no.
@@ -93,7 +93,7 @@ public class ViewerTests
             var data = new ushort[64 * 32 * 3 / 2];
             Array.Fill(data, Ten(64 + 876 * y), 0, 64 * 32);
             for (var i = 64 * 32; i < data.Length; i += 2) (data[i], data[i + 1]) = (Ten(512 + 896 * u), Ten(512 + 896 * v));
-            return Paint(MemoryMarshal.AsBytes<ushort>(data).ToArray(), new(PixelLayout.P010, 64, 32, 64, 32, false, true, false), new());
+            return Paint(MemoryMarshal.AsBytes<ushort>(data).ToArray(), new(PixelLayout.P010, 64, 32, 64, 32, false, true, false, Hdr: true), new());
         }
         int Sdr(double x) => (int)Math.Round(255 * Math.Pow(x, 1 / 2.2));
         Assert.InRange(Show(0, 0, 0).R, 0, 1);
@@ -102,6 +102,25 @@ public class ViewerTests
         Assert.True(Math.Abs(red.R - Sdr(0.5)) <= 4 && Math.Abs(red.G - Sdr(0.05)) <= 6 && Math.Abs(red.B - Sdr(0.05)) <= 6, red.ToString());
         var (white, sun) = (Show(203, 203, 203).R, Show(1000, 1000, 1000).R);
         Assert.True(white > 235 && sun > white && sun <= 255, $"{white} {sun}"); // El brillo extra se distingue del blanco.
+    }
+
+    /// <summary>Una UGREEN 25173 manda por el modo de 10 bits la imagen normal: tratarla como HDR10 quema los colores.</summary>
+    [Theory]
+    [InlineData(45, 90, 146)]
+    [InlineData(235, 228, 121)]
+    [InlineData(216, 202, 193)]
+    [InlineData(186, 126, 81)]
+    [InlineData(255, 255, 255)]
+    [InlineData(0, 0, 0)]
+    public void Los_10_bits_sin_HDR_conservan_el_color(int r, int g, int b)
+    {
+        double y = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255, u = (b / 255.0 - y) / 1.8556, v = (r / 255.0 - y) / 1.5748;
+        ushort Ten(double d) => (ushort)((int)Math.Round(d) << 6);
+        var data = new ushort[64 * 32 * 3 / 2];
+        Array.Fill(data, Ten(64 + 876 * y), 0, 64 * 32);
+        for (var i = 64 * 32; i < data.Length; i += 2) (data[i], data[i + 1]) = (Ten(512 + 896 * u), Ten(512 + 896 * v));
+        var (R, G, B) = Paint(MemoryMarshal.AsBytes<ushort>(data).ToArray(), new(PixelLayout.P010, 64, 32, 64, 32, false, true, false), new());
+        Assert.True(Math.Abs(R - r) <= 1 && Math.Abs(G - g) <= 1 && Math.Abs(B - b) <= 1, $"({R},{G},{B})");
     }
 
     [Fact]

@@ -21,7 +21,7 @@ internal sealed unsafe partial class JpegDecoder : IDisposable
     private readonly List<ComPtr> _pool = [];
 
     /// <summary>Cómo salen las imágenes descomprimidas.</summary>
-    public (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) Type { get; }
+    public (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range, uint Transfer) Type { get; }
 
     /// <param name="input">Tipo exacto en que las manda la capturadora.</param>
     public JpegDecoder(ComPtr input)

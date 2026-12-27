@@ -49,20 +49,12 @@ public partial class App : System.Windows.Application
         _exitWait = ThreadPool.RegisterWaitForSingleObject(_exitRequest, (_, _) => Dispatcher.BeginInvoke(() => _ = ExitAsync()), null, Timeout.Infinite, true);
         SessionEnding += (_, _) => Host.Activity.Stop(); // Guarda la sesión al apagar Windows.
         _ = StartHostAsync();
-        Host.Menu.Suggested += game => Dispatcher.BeginInvoke(() => Suggest(game));
         if (!e.Args.Contains("--minimized")) ShowWindow();
         // El icono de la bandeja espera a que la ventana esté pintada.
         Dispatcher.BeginInvoke(DispatcherPriority.Background, ShowTray);
     }
 
     private void ShowTray() { if (!_exiting) _tray = new TrayIcon(Host, ShowWindow, () => _ = ExitAsync()); }
-
-    /// <summary>Nunca cambia el juego por su cuenta: solo pregunta.</summary>
-    private void Suggest(Core.Library.Game game)
-    {
-        if (_exiting) return;
-        Toast.Show(_window, Tf($"¿Estás jugando a {game.Title}?"), Tr("Parece que lo acabas de abrir en la consola."), (Tr("Publicar"), () => Host.Activity.Play(game)), 15);
-    }
 
     /// <summary>Vuelve a crear la ventana y la bandeja en el idioma elegido.</summary>
     public void ReloadLanguage()

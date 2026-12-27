@@ -5,7 +5,7 @@ using Switch2Presence.Core.Capture;
 namespace Switch2Presence.Core.Viewer;
 
 /// <summary>Características de los fotogramas que entrega el lector.</summary>
-public readonly record struct FrameInfo(PixelLayout Layout, int Width, int Height, int CropWidth, int CropHeight, bool FullRange, bool Bt709, bool BottomUp);
+public readonly record struct FrameInfo(PixelLayout Layout, int Width, int Height, int CropWidth, int CropHeight, bool FullRange, bool Bt709, bool BottomUp, bool Hdr = false);
 
 /// <summary>Recibe vídeo de la capturadora y conserva solo el último fotograma: si la pantalla se retrasa, se saltan los viejos en vez de hacer cola.</summary>
 internal sealed class VideoStream : IDisposable
@@ -115,14 +115,15 @@ internal sealed class VideoStream : IDisposable
 
     private void ReadInfo(string native) => Info = Read(Mf.CurrentVideoType(_reader), native);
 
-    private static FrameInfo Read((string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) t, string native)
+    private static FrameInfo Read((string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range, uint Transfer) t, string native)
     {
         var layout = ViewerFormats.Layout(t.Subtype) ?? throw new NotSupportedException(Tf($"Formato de vídeo no compatible: {t.Subtype}."));
         // Si el dispositivo no lo indica: MJPEG usa el rango completo y la matriz BT.601; el HD sin comprimir, el limitado y BT.709.
         var jpeg = native == "MJPEG";
         var full = t.Range switch { 1 => true, 2 => false, _ => jpeg };
         var bt709 = t.Matrix switch { 1 => true, 2 => false, _ => native == "HDYC" || !jpeg && t.Height >= 720 };
-        return new(layout, t.Width, t.Height, t.CropWidth, t.CropHeight, full, bt709, layout == PixelLayout.Bgra && t.Stride <= 0);
+        // Los 10 bits no implican HDR: muchas capturadoras mandan por ahí la imagen normal. Solo es HDR10 si lo indican.
+        return new(layout, t.Width, t.Height, t.CropWidth, t.CropHeight, full, bt709, layout == PixelLayout.Bgra && t.Stride <= 0, layout == PixelLayout.P010 && t.Transfer == 15);
     }
 
     /// <summary>Quien lo pide debe liberarlo. Null si no hay ninguno nuevo.</summary>

@@ -40,7 +40,6 @@ public sealed class AppHost : IAsyncDisposable
     public CaptureMonitor Capture { get; }
     public ConsoleViewer Viewer { get; }
     public RemoteServer Remote { get; }
-    public MenuReader Menu { get; }
     /// <summary>Carpeta de fotos y clips. Una copia de prueba usa la suya.</summary>
     public string CapturesFolder => Settings.Current.CapturesFolder is { Length: > 0 } own ? own
         : Environment.GetEnvironmentVariable("S2DP_DATA") is { Length: > 0 } ? Path.Combine(Paths.Root, "capturas") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "LinkPulse");
@@ -70,7 +69,6 @@ public sealed class AppHost : IAsyncDisposable
         Viewer = new ConsoleViewer(Settings, Capture);
         Capture.Transition += Activity.OnSignal;
         Capture.Changed += () => Activity.OnCapture(Capture.State, Capture.Mode == OperatingMode.WithCard, Capture.FramesProveSignal);
-        Menu = new MenuReader(Viewer, Library, Settings, () => Activity.Status == ActivityStatus.Playing ? Activity.Game : null);
         Remote = new RemoteServer(Settings, Activity, Library, History, Discord, Capture, Paths.RemoteIdentity);
         Library.Changed += () => Activity.Refresh(Library);
         (_presenceSettings, _captureSettings) = (PresenceKey(), CaptureKey());
@@ -214,7 +212,6 @@ public sealed class AppHost : IAsyncDisposable
         async Task Close(Func<ValueTask> piece) { try { await piece(); } catch (Exception ex) { Log.Error("Cierre", ex); } }
         await Close(Remote.DisposeAsync);
         await Close(() => { Activity.Dispose(); return default; }); // Antes que el visor, que puede tardar en cerrar: la partida es lo primero.
-        await Close(Menu.DisposeAsync);
         await Close(Viewer.DisposeAsync);
         await Close(Capture.DisposeAsync);
         await Close(Discord.DisposeAsync);

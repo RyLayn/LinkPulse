@@ -45,6 +45,7 @@ internal static unsafe partial class Mf
     private static readonly Guid DefaultStride = new("644b4e48-1e02-4516-b0eb-c01ca9d49ac6");
     private static readonly Guid YuvMatrix = new("3e23d450-2c75-4d25-a00e-b91670d12327");
     private static readonly Guid NominalRange = new("c21b8ee5-b956-4071-8daf-325edf5cab11");
+    private static readonly Guid TransferFunction = new("5fb0fce9-be5c-4935-a811-ec838f8eed93");
     private static readonly Guid DisplayAperture = new("d7388766-18fe-48c6-a177-ee894867c8c4");
     private static readonly Guid DisableConverters = new("98d5b065-1374-4847-8d5d-31520fee7156");
 
@@ -227,8 +228,8 @@ internal static unsafe partial class Mf
     public static Guid SubtypeGuid(string name) =>
         new(name == "RGB32" ? 22 : BitConverter.ToInt32([.. name.Select(c => (byte)c)]), 0, 0x10, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71);
 
-    /// <summary>Tipo de los fotogramas que se están entregando. Matriz: 1 = BT.709, 2 = BT.601. Rango: 1 = completo, 2 = limitado.</summary>
-    public static (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) CurrentVideoType(ComPtr reader)
+    /// <summary>Tipo de los fotogramas que se están entregando. Matriz: 1 = BT.709, 2 = BT.601. Rango: 1 = completo, 2 = limitado. Curva: 15 = PQ (HDR10).</summary>
+    public static (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range, uint Transfer) CurrentVideoType(ComPtr reader)
     {
         nint p;
         Check(((delegate* unmanaged<nint, uint, nint*, int>)reader.VTable[6])(reader.Ptr, FirstVideoStream, &p));
@@ -244,7 +245,7 @@ internal static unsafe partial class Mf
         return new ComPtr(p);
     }
 
-    public static (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range) ReadVideoType(ComPtr type)
+    public static (string Subtype, int Width, int Height, int CropWidth, int CropHeight, int Stride, uint Matrix, uint Range, uint Transfer) ReadVideoType(ComPtr type)
     {
         Guid key = Subtype, subtype;
         Check(((delegate* unmanaged<nint, Guid*, Guid*, int>)type.VTable[10])(type.Ptr, &key, &subtype));
@@ -255,7 +256,7 @@ internal static unsafe partial class Mf
         uint read;
         key = DisplayAperture;
         var cropped = ((delegate* unmanaged<nint, Guid*, void*, uint, uint*, int>)type.VTable[15])(type.Ptr, &key, area, 16, &read) >= 0 && read == 16 && area[2] > 0 && area[2] <= width && area[3] > 0 && area[3] <= height;
-        return (SubtypeName(subtype), width, height, cropped ? area[2] : width, cropped ? area[3] : height, (int)UInt32(type, DefaultStride), UInt32(type, YuvMatrix), UInt32(type, NominalRange));
+        return (SubtypeName(subtype), width, height, cropped ? area[2] : width, cropped ? area[3] : height, (int)UInt32(type, DefaultStride), UInt32(type, YuvMatrix), UInt32(type, NominalRange), UInt32(type, TransferFunction));
     }
 
     /// <summary>Da acceso a los bytes de un fotograma mientras dura la llamada.</summary>

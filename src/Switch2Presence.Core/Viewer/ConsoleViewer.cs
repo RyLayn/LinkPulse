@@ -76,7 +76,9 @@ public sealed class ConsoleViewer : IAsyncDisposable
     /// <summary>Lo que hay conectado ahora, sin abrirlo.</summary>
     public IReadOnlyList<CaptureDevice> Devices() => Enumerate();
     /// <summary>Cómo llega la imagen y quién la descomprime, para diagnosticar colores y rendimiento.</summary>
-    public string? Detail => _stream is { } s ? $"{s.Info.Layout} {s.Info.CropWidth}x{s.Info.CropHeight}, {(s.Info.FullRange ? Tr("niveles completos") : Tr("niveles limitados"))}, {(s.Info.Bt709 ? "BT.709" : "BT.601")}, {(s.Format is { Name: not "MJPEG" } ? Tr("sin comprimir") : s.Hardware ? Tr("descomprime la gráfica") : s.Workers > 0 ? Tf($"descomprime el procesador con {s.Workers} hilos") : Tr("descomprime el procesador"))}" : null;
+    public string? Detail => _stream is { } s ? $"{s.Info.Layout} {s.Info.CropWidth}x{s.Info.CropHeight}, {(s.Info.FullRange ? Tr("niveles completos") : Tr("niveles limitados"))}, {(s.Info.Hdr ? "HDR10" : s.Info.Bt709 ? "BT.709" : "BT.601")}, {(s.Format is { Name: not "MJPEG" } ? Tr("sin comprimir") : s.Hardware ? Tr("descomprime la gráfica") : s.Workers > 0 ? Tf($"descomprime el procesador con {s.Workers} hilos") : Tr("descomprime el procesador"))}" : null;
+    /// <summary>La imagen se está tratando como HDR10, porque lo indica la capturadora o porque se ha elegido.</summary>
+    public bool Hdr => _settings.Current.ViewerMatrix switch { ColorMatrix.Hdr10 => true, ColorMatrix.Auto => _stream?.Info.Hdr == true, _ => false };
     public string? AudioDetail => _audio?.Path;
     public string? OutputName => _audio?.OutputName;
     public bool OutputIsBluetooth => _audio?.Bluetooth == true;

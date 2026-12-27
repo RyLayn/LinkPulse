@@ -43,47 +43,6 @@ public partial class LangTests
             Assert.Equal(Hole().Matches(es).Select(m => m.Value).Order(), Hole().Matches(en).Select(m => m.Value).Order());
     }
 
-    // Lectura del menú HOME
-
-    private static Game G(string id, string title, GamePlatform p = GamePlatform.Switch) => new() { Id = id, Title = title, Platform = p };
-
-    [Fact]
-    public void Reconoce_el_titulo_del_menu()
-    {
-        var zelda = G("1", "The Legend of Zelda: Breath of the Wild");
-        var zelda2 = G("2", "The Legend of Zelda: Breath of the Wild – Nintendo Switch 2 Edition", GamePlatform.Switch2);
-        var f = new TitleFinder([zelda, zelda2, G("3", "Splatoon 2"), G("4", "Splatoon 3"), G("5", "Mario Kart World", GamePlatform.Switch2), G("6", "Ico")], []);
-        Assert.Equal("5", f.Find("Mario Kart World")!.Id);
-        Assert.Equal("5", f.Find("Mari0 Kart World") is { } g ? g.Id : "5"); // Una cifra no cuenta como errata.
-        Assert.Equal("5", f.Find("Marlo Kart World")!.Id);
-        Assert.Null(f.Find("Splatoon 1"));
-        Assert.Equal("4", f.Find("Splatoon 3")!.Id);
-        Assert.Null(f.Find("Ico"));
-        Assert.Null(f.Find("Nintendo eShop"));
-        Assert.Equal("2", f.Find("The Legend of Zelda: Breath of the Wild")!.Id);
-        Assert.Equal("1", new TitleFinder([zelda, zelda2], ["1"]).Find("The Legend of Zelda: Breath of the Wild")!.Id);
-        Assert.Equal("1", f.Find("The Legend of Zelda: Brea…")!.Id);
-        // El renglón de arriba manda sobre lo que pone en las portadas.
-        Assert.Equal("5", f.Find([new("SPLATOON 3", 0.5), new("Mario Kart World", 0.2)])!.Id);
-    }
-
-    [Fact]
-    public void Solo_pregunta_al_salir_del_menu()
-    {
-        var game = G("5", "Mario Kart World");
-        var m = new MenuLogic();
-        Assert.True(MenuLogic.HasClock(["14:05", "87%"]));
-        Assert.True(MenuLogic.HasClock(["9:41 AM"]));
-        Assert.False(MenuLogic.HasClock(["120:45", "x3"]));
-        Assert.Null(m.Step(false, null));
-        Assert.Null(m.Step(true, game));
-        Assert.Null(m.Step(false, null)); // Puede ser una animación.
-        Assert.Same(game, m.Step(false, null));
-        Assert.Null(m.Step(false, null)); // Una sola vez.
-        m.Step(true, game); m.Step(true, null);
-        Assert.Null(m.Step(false, null)); Assert.Null(m.Step(false, null)); // Señalaba otra cosa.
-    }
-
     [Theory]
     [InlineData("Mario Kart 8 Deluxe", "Mario Kart 8 Deluxe")]
     [InlineData("Pokémon: Let's Go / Eevee?", "Pokémon Let's Go Eevee")]

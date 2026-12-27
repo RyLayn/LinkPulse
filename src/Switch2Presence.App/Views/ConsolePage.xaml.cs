@@ -88,7 +88,7 @@ public partial class ConsolePage : UserControl, IPage
             chip.Checked += (_, _) => { if (_filling) return; Host.Settings.Update(x => x.ClipSeconds = seconds); _ = Run(Viewer.ApplyClipsAsync); };
             ClipLengths.Children.Add(chip);
         }
-        (ClipsOn.IsChecked, SuggestOn.IsChecked) = (Settings.ClipsEnabled, Settings.SuggestGame);
+        ClipsOn.IsChecked = Settings.ClipsEnabled;
         FillPicture();
         (RangeBox.SelectedIndex, MatrixBox.SelectedIndex) = ((int)Settings.ViewerRange, (int)Settings.ViewerMatrix);
         Volume.Value = BarVolume.Value = Settings.ViewerVolume;
@@ -168,7 +168,7 @@ public partial class ConsolePage : UserControl, IPage
             : Short && ViewerFormats.Compressed(now, Viewer.Formats) is not null ? Tf($"Solo llegan {Viewer.Stats.Fps:0} de {now.Fps:0} imágenes por segundo. Prueba el mismo modo con «comprimida»: suele ir más fluido.")
             : Short && Viewer.Stats is { Timed: true, VideoMs: > 40 } ? Tr("Este equipo no llega a esta resolución y la imagen va con retraso. ") + (PowerUse.Saver ? Tr("Desactiva el ahorro de batería") : PowerUse.OnBattery ? Tr("Conecta el cargador") : Tr("Pon el modo de energía de Windows en «Mejor rendimiento»")) + Tr(" o usa la automática.")
             : refresh is > 0 and < 100 && now.Fps >= 100 ? Tf($"Tu pantalla va a {refresh} Hz: verás {refresh} imágenes por segundo de las {now.Fps:0} que llegan.")
-            : now.Name == "P010" ? Tr("HDR adaptado a una pantalla normal. Si los colores se ven raros, elige otra resolución.")
+            : now.Name == "P010" ? Viewer.Hdr ? Tr("HDR adaptado a una pantalla normal.") : Tr("Color de 10 bits. Si juegas en HDR y la imagen se ve apagada, elige «HDR10» en Norma de color.")
             : ViewerFormats.Menu(Viewer.Formats).Any(m => m.Format is null) ? Tr("Lo que aparece en gris no lo ofrece tu capturadora.") + (ViewerFormats.Menu(Viewer.Formats)[0].Format is null ? Tr(" Si esperabas verlo, conéctala a un puerto USB 3.") : "") : "";
         FormatNote.Visibility = FormatNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var clips = Settings.ClipsEnabled;
@@ -178,8 +178,6 @@ public partial class ConsolePage : UserControl, IPage
         ClipNote.Text = !clips ? Tr("Guarda en un vídeo lo que acaba de pasar, con un botón o la tecla C. Actívalo antes de jugar.")
             : Viewer.ClipsFailed ? Tr("Este equipo no pudo comprimir el vídeo. Las fotos sí funcionan.") : Tr("Los últimos segundos se tienen en memoria mientras ves la consola. Solo van al disco si los guardas.");
         ClipNote.SetResourceReference(TextBlock.ForegroundProperty, clips && Viewer.ClipsFailed ? "Warn" : "Muted");
-        SuggestNote.Text = SuggestOn.IsChecked == true && !_canRead.Value ? Tr("Windows no tiene el reconocimiento de texto de tu idioma. Añádelo en Configuración > Hora e idioma > Idioma y región.")
-            : Tr("Lee el nombre del juego en el menú HOME, sin salir de tu PC, y te pregunta si quieres publicarlo. Nunca lo cambia solo.");
         AudioNote.Text = !open ? "" : Viewer.AudioProblem ?? (Viewer.OutputIsBluetooth ? Tr("Los auriculares Bluetooth retrasan el sonido por su cuenta. Con cable o altavoces irá a la par de la imagen.") : Viewer.OutputName is { } n ? Tf($"Suena por {n}.") : "");
         AudioNote.Visibility = AudioNote.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AudioNote.SetResourceReference(TextBlock.ForegroundProperty, open && (Viewer.AudioProblem is not null || Viewer.OutputIsBluetooth) ? "Warn" : "Muted");
@@ -397,9 +395,7 @@ public partial class ConsolePage : UserControl, IPage
         await Run(Viewer.RestartAsync);
     }
 
-    // Fotos, clips y sugerencia
-
-    private static readonly Lazy<bool> _canRead = new(() => MenuReader.Available);
+    // Fotos y clips
 
     private void OnPhoto(object s, RoutedEventArgs e) => _ = Run(PhotoAsync);
     private void OnClip(object s, RoutedEventArgs e) => _ = Run(ClipAsync);
@@ -454,8 +450,6 @@ public partial class ConsolePage : UserControl, IPage
         Tick();
         _ = Run(Viewer.ApplyClipsAsync);
     }
-
-    private void OnSuggest(object s, RoutedEventArgs e) { if (_filling) return; Host.Settings.Update(x => x.SuggestGame = SuggestOn.IsChecked == true); Tick(); }
 
     private void OpenCaptures(object s, RoutedEventArgs e)
     {

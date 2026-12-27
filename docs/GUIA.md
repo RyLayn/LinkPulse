@@ -90,7 +90,7 @@ Cierra OBS durante la calibración. Después, mientras OBS use la capturadora, e
 2. Abre **Consola** y pulsa **Ver la consola**. Si la desconectas y la vuelves a conectar, se abre sola.
 3. **Pantalla completa**: botón, F11 o doble clic en la imagen. Se sale con Esc. La barra del volumen aparece al llevar el ratón arriba y se oculta sola a los dos segundos. La tecla M silencia.
 
-En **Imagen y sonido** eliges los altavoces o auriculares, el volumen, el aspecto (Original, Viva, Cine o Nítida) y cada ajuste por separado. Doble clic en un mando lo devuelve a cero. Si la imagen se ve lavada o se pierden las sombras, cambia **Niveles de negro**; si los rojos y verdes no parecen los de la consola, **Norma de color**. Si todo se ve apagado con cualquier ajuste, prueba a desactivar HDR en la consola: LinkPulse muestra imagen SDR.
+En **Imagen y sonido** eliges los altavoces o auriculares, el volumen, el aspecto (Original, Viva, Cine o Nítida) y cada ajuste por separado. Doble clic en un mando lo devuelve a cero. Si la imagen se ve lavada o se pierden las sombras, cambia **Niveles de negro**; si los rojos y verdes no parecen los de la consola, **Norma de color**. Si juegas en HDR y todo se ve apagado, elige **HDR10** en **Norma de color** o desactiva el HDR en la consola.
 
 - Debajo de la imagen aparece el retraso que añade LinkPulse. La capturadora, el monitor y los altavoces suman el suyo, y los auriculares Bluetooth bastante más: para jugar, mejor con cable.
 - **Dispositivo**, arriba, elige qué se muestra. LinkPulse nunca abre una cámara por su cuenta; si elegiste una por error, escoge tu capturadora o **Buscar la capturadora**.
@@ -99,17 +99,15 @@ En **Imagen y sonido** eliges los altavoces o auriculares, el volumen, el aspect
 - **Menos retraso**: usa 1080p a 120 Hz y auriculares o altavoces con cable. Mientras ves la consola, LinkPulse puede reservar el sonido de la capturadora y otros programas no podrán usarlo.
 - Para llegar a 120 Hz hacen falta también la consola (su configuración de pantalla), un juego compatible, una capturadora que lo admita por USB y una pantalla de 120 Hz. En una de 60 Hz verás 60.
 - **En un portátil**, conecta el cargador y quita el ahorro de batería para usar 4K, 1440p a 120 Hz o los modos comprimidos: exigen más al procesador.
-- Si juegas en **HDR** y la imagen se ve apagada, elige un formato **HDR** en **Resolución** o desactiva el HDR en la consola.
+- Si juegas en **HDR** y la imagen se ve apagada, elige **HDR10** en **Norma de color** o desactiva el HDR en la consola. Los modos de **10 bits (HDR)** dan degradados más suaves; si tu capturadora manda por ellos la imagen normal, los colores se respetan.
 - Si el sonido va por delante de la imagen, sube **Retrasar el sonido** hasta que coincidan. Si va por detrás, déjalo en 0 y usa altavoces o auriculares con cable.
 - Si no se oye, elige la entrada de tu capturadora en **Entrada**. LinkPulse nunca usa un micrófono por su cuenta.
 - El sonido sigue al cambiar de página y se detiene al cerrar la ventana.
-- La imagen y el sonido no salen de tu PC. Solo se guarda lo que tú pidas y solo se lee el menú HOME si lo activas.
+- La imagen y el sonido no salen de tu PC. Solo se guarda lo que tú pidas.
 
 **Fotos y clips.** La cámara (o la tecla **F**) guarda una foto. Activa **Poder guardar los últimos segundos** en **Imagen y sonido** y el botón de guardar (o **C**) convierte en un vídeo MP4 los últimos 15, 30, 60 o 120 segundos. Mientras está activado, esos segundos se tienen en memoria, hasta unos 250 MB con 2 minutos a 1080p. Todo queda en **Vídeos\LinkPulse**, en una carpeta por juego.
 
 **Mini ventana.** El botón de la flecha (o **V**) deja la consola en una ventana pequeña siempre visible. Arrástrala por la imagen, agrándala por los bordes y vuelve con doble clic.
-
-**Que te pregunte al abrir un juego.** Activa **Preguntarme al abrir un juego en la consola**. LinkPulse lee el nombre del juego señalado en el menú HOME y, al entrar en él, te pregunta si quieres publicarlo. Nunca lo cambia solo. La página Consola tiene que estar viendo la imagen.
 
 ## 5. Usar el móvil Android
 

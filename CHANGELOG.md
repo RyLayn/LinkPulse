@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.1
+
+- Fixed: colors looked burnt in the HDR modes of the Console page with capture cards that send a normal picture through them. If you play in HDR and the picture looks washed out, there is a new HDR10 option in Color standard, for every resolution.
+- Removed the option that read the game's name on the HOME menu. You always choose the game yourself.
+
 ## 1.12.0
 
 - **Game cards.** Mark each game as backlog, playing, finished or dropped, rate it from one to five stars and write a private comment, next to its play time and latest sessions. Open a card from the home page, the library or the history, on Windows and Android.

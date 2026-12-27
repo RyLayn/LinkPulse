@@ -14,7 +14,7 @@ internal sealed unsafe partial class FramePainter : IDisposable
     private const string Shader = """
         cbuffer C : register(b0)
         {
-            float layout, fullRange, bt709, bottomUp;
+            float layout, fullRange, norm, bottomUp; // norm: 0 = BT.601, 1 = BT.709, 2 = HDR10
             float brightness, contrast, saturation, gammaPower;
             float hueSin, hueCos, sharpness, shrink;
             float2 texel, crop;
@@ -65,22 +65,26 @@ internal sealed unsafe partial class FramePainter : IDisposable
             float4 around = 0;
             if (sharpness > 0) around = a.Sample(s, min(uv + float2(texel.x, 0), lim)) + a.Sample(s, uv - float2(texel.x, 0)) + a.Sample(s, min(uv + float2(0, texel.y), lim)) + a.Sample(s, uv - float2(0, texel.y));
             if (layout > 2.5 && layout < 3.5) { m.r = m.g; around.r = around.g; }
-            if (layout > 3.5)
-            {
-                // 10 bits en la parte alta de 16.
-                float y = (m.r + (m.r - around.r * 0.25) * sharpness) * 65535.0 / 65472.0;
-                float2 q = b.Sample(s, uv).rg * 65535.0 / 65472.0 - 512.0 / 1023.0;
-                if (fullRange < 0.5) { y = (y - 64.0 / 1023.0) * 1023.0 / 876.0; q *= 1023.0 / 896.0; }
-                c = hdr(float3(y + 1.4746 * q.y, y - 0.16455 * q.x - 0.57135 * q.y, y + 1.8814 * q.x));
-            }
-            else if (layout > 1.5 && layout < 2.5) c = m.rgb + (m.rgb - around.rgb * 0.25) * sharpness;
+            if (layout > 1.5 && layout < 2.5) c = m.rgb + (m.rgb - around.rgb * 0.25) * sharpness;
             else
             {
                 float y = m.r + (m.r - around.r * 0.25) * sharpness;
                 float4 d = b.Sample(s, uv);
-                float2 q = (layout > 2.5 ? d.rb : layout > 0.5 ? d.ga : d.rg) - 128.0 / 255.0;
-                if (fullRange < 0.5) { y = (y - 16.0 / 255.0) * 255.0 / 219.0; q *= 255.0 / 224.0; }
-                c = bt709 > 0.5 ? float3(y + 1.5748 * q.y, y - 0.1873 * q.x - 0.4681 * q.y, y + 1.8556 * q.x)
+                float2 q;
+                if (layout > 3.5)
+                {
+                    // 10 bits en la parte alta de 16.
+                    y *= 65535.0 / 65472.0;
+                    q = d.rg * 65535.0 / 65472.0 - 512.0 / 1023.0;
+                    if (fullRange < 0.5) { y = (y - 64.0 / 1023.0) * 1023.0 / 876.0; q *= 1023.0 / 896.0; }
+                }
+                else
+                {
+                    q = (layout > 2.5 ? d.rb : layout > 0.5 ? d.ga : d.rg) - 128.0 / 255.0;
+                    if (fullRange < 0.5) { y = (y - 16.0 / 255.0) * 255.0 / 219.0; q *= 255.0 / 224.0; }
+                }
+                c = norm > 1.5 ? hdr(float3(y + 1.4746 * q.y, y - 0.16455 * q.x - 0.57135 * q.y, y + 1.8814 * q.x))
+                  : norm > 0.5 ? float3(y + 1.5748 * q.y, y - 0.1873 * q.x - 0.4681 * q.y, y + 1.8556 * q.x)
                                 : float3(y + 1.402 * q.y, y - 0.344136 * q.x - 0.714136 * q.y, y + 1.772 * q.x);
             }
             c = pow(saturate(c), gammaPower);
@@ -96,7 +100,7 @@ internal sealed unsafe partial class FramePainter : IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct Constants
     {
-        public float Layout, FullRange, Bt709, BottomUp, Brightness, Contrast, Saturation, Gamma, HueSin, HueCos, Sharpness, Shrink, TexelX, TexelY, CropX, CropY;
+        public float Layout, FullRange, Norm, BottomUp, Brightness, Contrast, Saturation, Gamma, HueSin, HueCos, Sharpness, Shrink, TexelX, TexelY, CropX, CropY;
     }
 
     [LibraryImport("d3dcompiler_47.dll", StringMarshalling = StringMarshalling.Utf8)]
@@ -227,7 +231,7 @@ internal sealed unsafe partial class FramePainter : IDisposable
         var hue = picture.Hue / 100f * MathF.PI;
         var c = new Constants
         {
-            Layout = _info.Layout switch { PixelLayout.I420 or PixelLayout.Yv12 => 0, PixelLayout.P010 => 4, var l => (float)l }, Bt709 = matrix switch { ColorMatrix.Bt709 => 1, ColorMatrix.Bt601 => 0, _ => _info.Bt709 ? 1 : 0 }, Shrink = scale < 0.7 ? 1 : scale > 1.01 ? -1 : 0, BottomUp = _info.BottomUp ? 1 : 0,
+            Layout = _info.Layout switch { PixelLayout.I420 or PixelLayout.Yv12 => 0, PixelLayout.P010 => 4, var l => (float)l }, Norm = matrix switch { ColorMatrix.Hdr10 => 2, ColorMatrix.Bt709 => 1, ColorMatrix.Bt601 => 0, _ => _info.Hdr ? 2 : _info.Bt709 ? 1 : 0 }, Shrink = scale < 0.7 ? 1 : scale > 1.01 ? -1 : 0, BottomUp = _info.BottomUp ? 1 : 0,
             FullRange = range switch { ColorRange.Full => 1, ColorRange.Limited => 0, _ => _info.FullRange ? 1 : 0 },
             Brightness = picture.Brightness / 200f, Contrast = Curve(picture.Contrast), Saturation = 1 + picture.Saturation / 100f,
             Gamma = 1 / Curve(picture.Gamma), HueSin = MathF.Sin(hue), HueCos = MathF.Cos(hue), Sharpness = picture.Sharpness / 50f,
